@@ -30,7 +30,14 @@
     "irrigation": "after",
     "matureOnly": false,
     "expectedAr": "تقليل الحشرات القشرية والبيض",
-    "expectedEn": "Fewer scale insects and eggs"
+    "expectedEn": "Fewer scale insects and eggs",
+    "risk": "pest",
+    "tiers": {
+     "best": {"brandAr": "منتج تجريبي أ", "brandEn": "Sample product A", "unit": "ml", "packSize": 1000, "price": 220, "rate": null, "basis": "per100L", "placeholder": true},
+     "mid": {"brandAr": "منتج تجريبي ب", "brandEn": "Sample product B", "unit": "ml", "packSize": 1000, "price": 170, "rate": null, "basis": "per100L", "placeholder": true},
+     "budget": {"brandAr": "منتج تجريبي ج", "brandEn": "Sample product C", "unit": "ml", "packSize": 1000, "price": 130, "rate": null, "basis": "per100L", "placeholder": true}
+    },
+    "diy": []
    },
    {
     "month": 3,
@@ -43,7 +50,14 @@
     "irrigation": "",
     "matureOnly": true,
     "expectedAr": "تزهير وعقد أفضل",
-    "expectedEn": "Better flowering and fruit set"
+    "expectedEn": "Better flowering and fruit set",
+    "risk": "blossom",
+    "tiers": {
+     "best": {"brandAr": "منتج تجريبي أ", "brandEn": "Sample product A", "unit": "g", "packSize": 1000, "price": 180, "rate": null, "basis": "per100L", "placeholder": true},
+     "mid": {"brandAr": "منتج تجريبي ب", "brandEn": "Sample product B", "unit": "g", "packSize": 1000, "price": 140, "rate": null, "basis": "per100L", "placeholder": true},
+     "budget": {"brandAr": "منتج تجريبي ج", "brandEn": "Sample product C", "unit": "g", "packSize": 1000, "price": 100, "rate": null, "basis": "per100L", "placeholder": true}
+    },
+    "diy": []
    },
    {
     "month": 4,
@@ -56,7 +70,14 @@
     "irrigation": "",
     "matureOnly": false,
     "expectedAr": "تقليل المن",
-    "expectedEn": "Fewer aphids"
+    "expectedEn": "Fewer aphids",
+    "risk": "pest",
+    "tiers": {
+     "best": {"brandAr": "منتج تجريبي أ", "brandEn": "Sample product A", "unit": "ml", "packSize": 1000, "price": 180, "rate": null, "basis": "per100L", "placeholder": true},
+     "mid": {"brandAr": "منتج تجريبي ب", "brandEn": "Sample product B", "unit": "ml", "packSize": 1000, "price": 140, "rate": null, "basis": "per100L", "placeholder": true},
+     "budget": {"brandAr": "منتج تجريبي ج", "brandEn": "Sample product C", "unit": "ml", "packSize": 1000, "price": 100, "rate": null, "basis": "per100L", "placeholder": true}
+    },
+    "diy": []
    },
    {
     "month": 5,
@@ -82,7 +103,14 @@
     "irrigation": "after",
     "matureOnly": false,
     "expectedAr": "تقليل الأكاروس",
-    "expectedEn": "Fewer mites"
+    "expectedEn": "Fewer mites",
+    "risk": "pest",
+    "tiers": {
+     "best": {"brandAr": "منتج تجريبي أ", "brandEn": "Sample product A", "unit": "ml", "packSize": 250, "price": 200, "rate": null, "basis": "per100L", "placeholder": true},
+     "mid": {"brandAr": "منتج تجريبي ب", "brandEn": "Sample product B", "unit": "ml", "packSize": 250, "price": 150, "rate": null, "basis": "per100L", "placeholder": true},
+     "budget": {"brandAr": "منتج تجريبي ج", "brandEn": "Sample product C", "unit": "ml", "packSize": 250, "price": 110, "rate": null, "basis": "per100L", "placeholder": true}
+    },
+    "diy": []
    },
    {
     "month": 7,
@@ -108,7 +136,14 @@
     "irrigation": "",
     "matureOnly": true,
     "expectedAr": "تقليل إصابة الثمار بالذبابة",
-    "expectedEn": "Less fruit fly damage"
+    "expectedEn": "Less fruit fly damage",
+    "risk": "pest",
+    "tiers": {
+     "best": {"brandAr": "منتج تجريبي أ", "brandEn": "Sample product A", "unit": "ml", "packSize": 1000, "price": 900, "rate": null, "basis": "per100L", "placeholder": true},
+     "mid": {"brandAr": "منتج تجريبي ب", "brandEn": "Sample product B", "unit": "ml", "packSize": 1000, "price": 750, "rate": null, "basis": "per100L", "placeholder": true},
+     "budget": {"brandAr": "منتج تجريبي ج", "brandEn": "Sample product C", "unit": "ml", "packSize": 1000, "price": 600, "rate": null, "basis": "per100L", "placeholder": true}
+    },
+    "diy": []
    },
    {
     "month": 12,
@@ -121,7 +156,14 @@
     "irrigation": "",
     "matureOnly": false,
     "expectedAr": "تقليل الأعفان",
-    "expectedEn": "Less rot"
+    "expectedEn": "Less rot",
+    "risk": "rot",
+    "tiers": {
+     "best": {"brandAr": "منتج تجريبي أ", "brandEn": "Sample product A", "unit": "g", "packSize": 1000, "price": 550, "rate": null, "basis": "per100L", "placeholder": true},
+     "mid": {"brandAr": "منتج تجريبي ب", "brandEn": "Sample product B", "unit": "g", "packSize": 1000, "price": 420, "rate": null, "basis": "per100L", "placeholder": true},
+     "budget": {"brandAr": "منتج تجريبي ج", "brandEn": "Sample product C", "unit": "g", "packSize": 1000, "price": 320, "rate": null, "basis": "per100L", "placeholder": true}
+    },
+    "diy": []
    }
   ],
   "extras": []
@@ -161,7 +203,14 @@
     "irrigation": "after",
     "matureOnly": false,
     "expectedAr": "تقليل الحشرات القشرية والبيض",
-    "expectedEn": "Fewer scale insects and eggs"
+    "expectedEn": "Fewer scale insects and eggs",
+    "risk": "pest",
+    "tiers": {
+     "best": {"brandAr": "منتج تجريبي أ", "brandEn": "Sample product A", "unit": "ml", "packSize": 1000, "price": 220, "rate": null, "basis": "per100L", "placeholder": true},
+     "mid": {"brandAr": "منتج تجريبي ب", "brandEn": "Sample product B", "unit": "ml", "packSize": 1000, "price": 170, "rate": null, "basis": "per100L", "placeholder": true},
+     "budget": {"brandAr": "منتج تجريبي ج", "brandEn": "Sample product C", "unit": "ml", "packSize": 1000, "price": 130, "rate": null, "basis": "per100L", "placeholder": true}
+    },
+    "diy": []
    },
    {
     "month": 3,
@@ -174,7 +223,14 @@
     "irrigation": "",
     "matureOnly": true,
     "expectedAr": "تزهير وعقد أفضل",
-    "expectedEn": "Better flowering and fruit set"
+    "expectedEn": "Better flowering and fruit set",
+    "risk": "blossom",
+    "tiers": {
+     "best": {"brandAr": "منتج تجريبي أ", "brandEn": "Sample product A", "unit": "g", "packSize": 1000, "price": 180, "rate": null, "basis": "per100L", "placeholder": true},
+     "mid": {"brandAr": "منتج تجريبي ب", "brandEn": "Sample product B", "unit": "g", "packSize": 1000, "price": 140, "rate": null, "basis": "per100L", "placeholder": true},
+     "budget": {"brandAr": "منتج تجريبي ج", "brandEn": "Sample product C", "unit": "g", "packSize": 1000, "price": 100, "rate": null, "basis": "per100L", "placeholder": true}
+    },
+    "diy": []
    },
    {
     "month": 4,
@@ -187,7 +243,14 @@
     "irrigation": "",
     "matureOnly": false,
     "expectedAr": "تقليل المن",
-    "expectedEn": "Fewer aphids"
+    "expectedEn": "Fewer aphids",
+    "risk": "pest",
+    "tiers": {
+     "best": {"brandAr": "منتج تجريبي أ", "brandEn": "Sample product A", "unit": "ml", "packSize": 1000, "price": 180, "rate": null, "basis": "per100L", "placeholder": true},
+     "mid": {"brandAr": "منتج تجريبي ب", "brandEn": "Sample product B", "unit": "ml", "packSize": 1000, "price": 140, "rate": null, "basis": "per100L", "placeholder": true},
+     "budget": {"brandAr": "منتج تجريبي ج", "brandEn": "Sample product C", "unit": "ml", "packSize": 1000, "price": 100, "rate": null, "basis": "per100L", "placeholder": true}
+    },
+    "diy": []
    },
    {
     "month": 5,
@@ -213,7 +276,14 @@
     "irrigation": "after",
     "matureOnly": false,
     "expectedAr": "تقليل الأكاروس",
-    "expectedEn": "Fewer mites"
+    "expectedEn": "Fewer mites",
+    "risk": "pest",
+    "tiers": {
+     "best": {"brandAr": "منتج تجريبي أ", "brandEn": "Sample product A", "unit": "ml", "packSize": 250, "price": 200, "rate": null, "basis": "per100L", "placeholder": true},
+     "mid": {"brandAr": "منتج تجريبي ب", "brandEn": "Sample product B", "unit": "ml", "packSize": 250, "price": 150, "rate": null, "basis": "per100L", "placeholder": true},
+     "budget": {"brandAr": "منتج تجريبي ج", "brandEn": "Sample product C", "unit": "ml", "packSize": 250, "price": 110, "rate": null, "basis": "per100L", "placeholder": true}
+    },
+    "diy": []
    },
    {
     "month": 7,
@@ -239,7 +309,14 @@
     "irrigation": "",
     "matureOnly": true,
     "expectedAr": "تقليل إصابة الثمار بالذبابة",
-    "expectedEn": "Less fruit fly damage"
+    "expectedEn": "Less fruit fly damage",
+    "risk": "pest",
+    "tiers": {
+     "best": {"brandAr": "منتج تجريبي أ", "brandEn": "Sample product A", "unit": "ml", "packSize": 1000, "price": 900, "rate": null, "basis": "per100L", "placeholder": true},
+     "mid": {"brandAr": "منتج تجريبي ب", "brandEn": "Sample product B", "unit": "ml", "packSize": 1000, "price": 750, "rate": null, "basis": "per100L", "placeholder": true},
+     "budget": {"brandAr": "منتج تجريبي ج", "brandEn": "Sample product C", "unit": "ml", "packSize": 1000, "price": 600, "rate": null, "basis": "per100L", "placeholder": true}
+    },
+    "diy": []
    },
    {
     "month": 12,
@@ -252,7 +329,14 @@
     "irrigation": "",
     "matureOnly": false,
     "expectedAr": "تقليل الأعفان",
-    "expectedEn": "Less rot"
+    "expectedEn": "Less rot",
+    "risk": "rot",
+    "tiers": {
+     "best": {"brandAr": "منتج تجريبي أ", "brandEn": "Sample product A", "unit": "g", "packSize": 1000, "price": 550, "rate": null, "basis": "per100L", "placeholder": true},
+     "mid": {"brandAr": "منتج تجريبي ب", "brandEn": "Sample product B", "unit": "g", "packSize": 1000, "price": 420, "rate": null, "basis": "per100L", "placeholder": true},
+     "budget": {"brandAr": "منتج تجريبي ج", "brandEn": "Sample product C", "unit": "g", "packSize": 1000, "price": 320, "rate": null, "basis": "per100L", "placeholder": true}
+    },
+    "diy": []
    }
   ],
   "extras": [
@@ -268,7 +352,14 @@
     "matureOnly": true,
     "variety": "Clementina",
     "expectedAr": "عقد ثمار أفضل",
-    "expectedEn": "Better fruit set"
+    "expectedEn": "Better fruit set",
+    "risk": "blossom",
+    "tiers": {
+     "best": {"brandAr": "منتج تجريبي أ", "brandEn": "Sample product A", "unit": "g", "packSize": 10, "price": 90, "rate": null, "basis": "per100L", "placeholder": true},
+     "mid": {"brandAr": "منتج تجريبي ب", "brandEn": "Sample product B", "unit": "g", "packSize": 10, "price": 70, "rate": null, "basis": "per100L", "placeholder": true},
+     "budget": {"brandAr": "منتج تجريبي ج", "brandEn": "Sample product C", "unit": "g", "packSize": 10, "price": 50, "rate": null, "basis": "per100L", "placeholder": true}
+    },
+    "diy": []
    }
   ]
  },
@@ -294,7 +385,14 @@
     "irrigation": "",
     "matureOnly": false,
     "expectedAr": "حماية الأزهار من البياض",
-    "expectedEn": "Blossoms protected from mildew"
+    "expectedEn": "Blossoms protected from mildew",
+    "risk": "blossom",
+    "tiers": {
+     "best": {"brandAr": "منتج تجريبي أ", "brandEn": "Sample product A", "unit": "g", "packSize": 1000, "price": 150, "rate": null, "basis": "per100L", "placeholder": true},
+     "mid": {"brandAr": "منتج تجريبي ب", "brandEn": "Sample product B", "unit": "g", "packSize": 1000, "price": 110, "rate": null, "basis": "per100L", "placeholder": true},
+     "budget": {"brandAr": "منتج تجريبي ج", "brandEn": "Sample product C", "unit": "g", "packSize": 1000, "price": 80, "rate": null, "basis": "per100L", "placeholder": true}
+    },
+    "diy": []
    },
    {
     "month": 3,
@@ -307,7 +405,14 @@
     "irrigation": "",
     "matureOnly": false,
     "expectedAr": "وقف انتشار البياض",
-    "expectedEn": "Mildew spread held back"
+    "expectedEn": "Mildew spread held back",
+    "risk": "blossom",
+    "tiers": {
+     "best": {"brandAr": "منتج تجريبي أ", "brandEn": "Sample product A", "unit": "ml", "packSize": 100, "price": 150, "rate": null, "basis": "per100L", "placeholder": true},
+     "mid": {"brandAr": "منتج تجريبي ب", "brandEn": "Sample product B", "unit": "ml", "packSize": 100, "price": 110, "rate": null, "basis": "per100L", "placeholder": true},
+     "budget": {"brandAr": "منتج تجريبي ج", "brandEn": "Sample product C", "unit": "ml", "packSize": 100, "price": 80, "rate": null, "basis": "per100L", "placeholder": true}
+    },
+    "diy": []
    },
    {
     "month": 4,
@@ -346,7 +451,14 @@
     "irrigation": "",
     "matureOnly": true,
     "expectedAr": "تقليل إصابة الثمار بالذبابة",
-    "expectedEn": "Less fruit fly damage"
+    "expectedEn": "Less fruit fly damage",
+    "risk": "pest",
+    "tiers": {
+     "best": {"brandAr": "منتج تجريبي أ", "brandEn": "Sample product A", "unit": "ml", "packSize": 1000, "price": 900, "rate": null, "basis": "per100L", "placeholder": true},
+     "mid": {"brandAr": "منتج تجريبي ب", "brandEn": "Sample product B", "unit": "ml", "packSize": 1000, "price": 750, "rate": null, "basis": "per100L", "placeholder": true},
+     "budget": {"brandAr": "منتج تجريبي ج", "brandEn": "Sample product C", "unit": "ml", "packSize": 1000, "price": 600, "rate": null, "basis": "per100L", "placeholder": true}
+    },
+    "diy": []
    },
    {
     "month": 9,
@@ -372,7 +484,14 @@
     "irrigation": "",
     "matureOnly": false,
     "expectedAr": "تقليل الحشرات القشرية والبيض",
-    "expectedEn": "Fewer scale insects and eggs"
+    "expectedEn": "Fewer scale insects and eggs",
+    "risk": "pest",
+    "tiers": {
+     "best": {"brandAr": "منتج تجريبي أ", "brandEn": "Sample product A", "unit": "ml", "packSize": 1000, "price": 220, "rate": null, "basis": "per100L", "placeholder": true},
+     "mid": {"brandAr": "منتج تجريبي ب", "brandEn": "Sample product B", "unit": "ml", "packSize": 1000, "price": 170, "rate": null, "basis": "per100L", "placeholder": true},
+     "budget": {"brandAr": "منتج تجريبي ج", "brandEn": "Sample product C", "unit": "ml", "packSize": 1000, "price": 130, "rate": null, "basis": "per100L", "placeholder": true}
+    },
+    "diy": []
    }
   ],
   "extras": []
@@ -421,7 +540,14 @@
     "irrigation": "",
     "matureOnly": false,
     "expectedAr": "تقليل المن",
-    "expectedEn": "Fewer aphids"
+    "expectedEn": "Fewer aphids",
+    "risk": "pest",
+    "tiers": {
+     "best": {"brandAr": "منتج تجريبي أ", "brandEn": "Sample product A", "unit": "ml", "packSize": 1000, "price": 220, "rate": null, "basis": "per100L", "placeholder": true},
+     "mid": {"brandAr": "منتج تجريبي ب", "brandEn": "Sample product B", "unit": "ml", "packSize": 1000, "price": 170, "rate": null, "basis": "per100L", "placeholder": true},
+     "budget": {"brandAr": "منتج تجريبي ج", "brandEn": "Sample product C", "unit": "ml", "packSize": 1000, "price": 130, "rate": null, "basis": "per100L", "placeholder": true}
+    },
+    "diy": []
    },
    {
     "month": 6,
@@ -434,7 +560,14 @@
     "irrigation": "",
     "matureOnly": false,
     "expectedAr": "تقليل الأكاروس",
-    "expectedEn": "Fewer mites"
+    "expectedEn": "Fewer mites",
+    "risk": "pest",
+    "tiers": {
+     "best": {"brandAr": "منتج تجريبي أ", "brandEn": "Sample product A", "unit": "ml", "packSize": 250, "price": 200, "rate": null, "basis": "per100L", "placeholder": true},
+     "mid": {"brandAr": "منتج تجريبي ب", "brandEn": "Sample product B", "unit": "ml", "packSize": 250, "price": 150, "rate": null, "basis": "per100L", "placeholder": true},
+     "budget": {"brandAr": "منتج تجريبي ج", "brandEn": "Sample product C", "unit": "ml", "packSize": 250, "price": 110, "rate": null, "basis": "per100L", "placeholder": true}
+    },
+    "diy": []
    },
    {
     "month": 8,
@@ -447,7 +580,14 @@
     "irrigation": "",
     "matureOnly": true,
     "expectedAr": "ثمار أكبر وأكثر امتلاءً",
-    "expectedEn": "Larger, fuller fruit"
+    "expectedEn": "Larger, fuller fruit",
+    "risk": "size",
+    "tiers": {
+     "best": {"brandAr": "منتج تجريبي أ", "brandEn": "Sample product A", "unit": "g", "packSize": 25000, "price": 1800, "rate": null, "basis": "per100L", "placeholder": true},
+     "mid": {"brandAr": "منتج تجريبي ب", "brandEn": "Sample product B", "unit": "g", "packSize": 25000, "price": 1500, "rate": null, "basis": "per100L", "placeholder": true},
+     "budget": {"brandAr": "منتج تجريبي ج", "brandEn": "Sample product C", "unit": "g", "packSize": 25000, "price": 1250, "rate": null, "basis": "per100L", "placeholder": true}
+    },
+    "diy": []
    },
    {
     "month": 11,

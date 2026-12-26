@@ -1,10 +1,7 @@
 package com.agroplan
 import android.Manifest
 import android.content.Context
-import android.content.Intent
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,17 +59,13 @@ class MainActivity : ComponentActivity() {
     private fun tr(ar: String, en: String) = if (lang() == "ar") ar else en
     private fun save(k: String, v: String) = prefs().edit().putString(k, v).apply()
 
-    @Composable
-    fun Field(key: String, label: String, onChange: () -> Unit = {}) {
-        var v by remember(key) { mutableStateOf(prefs().getString(key, "")!!) }
-        OutlinedTextField(v, { v = it; save(key, it); onChange() }, label = { Text(label) }, singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
-    }
-
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     fun App(crops: List<JSONObject>) {
         var selected by rememberSaveable { mutableStateOf<String?>(null) }
+        var farm by remember { mutableStateOf(Farm(
+            prefs().getString("area_f", "1")!!, prefs().getString("area_k", "")!!,
+            prefs().getString("tank_l", "200")!!, prefs().getString("water_l", "")!!)) }
         val crop = crops.firstOrNull { it.getString("id") == selected }
         BackHandler(crop != null) { selected = null }
         Scaffold(topBar = {
@@ -84,10 +77,16 @@ class MainActivity : ComponentActivity() {
                     }
                 })
         }) { pad ->
-            Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (crop == null) crops.forEach { Block(it) { selected = it.getString("id") } }
-                else key(selected) { Detail(crop) }
+            Column(Modifier.padding(pad).fillMaxSize()) {
+                FarmCard(farm, lang() == "ar") {
+                    farm = it
+                    save("area_f", it.feddan); save("area_k", it.kirat); save("tank_l", it.tank); save("water_l", it.water)
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (crop == null) crops.forEach { Block(it) { selected = it.getString("id") } }
+                    else key(selected) { Detail(crop, farm) }
+                }
             }
         }
     }
@@ -109,13 +108,12 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    fun Detail(c: JSONObject) {
+    fun Detail(c: JSONObject, farm: Farm) {
         val id = c.getString("id")
         val month = today.get(Calendar.MONTH) + 1
         var full by rememberSaveable { mutableStateOf(false) }
         var low by remember { mutableStateOf(prefs().getBoolean("low_$id", false)) }
         var young by remember { mutableStateOf(prefs().getBoolean("young_$id", false)) }
-        var rev by remember { mutableStateOf(0) }
         val owned = remember { mutableStateListOf<String>().apply { addAll(prefs().getStringSet("var_$id", emptySet())!!) } }
 
         val varieties = c.getJSONArray("varieties")
@@ -134,17 +132,6 @@ class MainActivity : ComponentActivity() {
             FilterChip(young, { young = !young; prefs().edit().putBoolean("young_$id", young).apply() }, { Text(stringResource(R.string.young)) })
         }
 
-        Text(tr("مساحة الأرض", "Plot area"), style = MaterialTheme.typography.titleMedium)
-        var plots by remember { mutableStateOf(prefs().getInt("plots_$id", 1)) }
-        for (p in 0 until plots) {
-            Field("f_${id}_$p", tr("فدان (قطعة ${p + 1})", "Feddan (plot ${p + 1})")) { rev++ }
-            Field("k_${id}_$p", tr("قيراط", "Kirat")) { rev++ }
-        }
-        OutlinedButton({ plots++; prefs().edit().putInt("plots_$id", plots).apply() }) { Text("+ " + tr("قطعة أرض", "Plot")) }
-        val area = rev.let { (0 until plots).sumOf { p ->
-            prefs().getString("f_${id}_$p", "")!!.num() + prefs().getString("k_${id}_$p", "")!!.num() / 24 } }
-        Text(tr("الإجمالي (فدان): ", "Total feddan: ") + "%.2f".format(area))
-
         val all = c.getJSONArray("plan").objects() +
             c.getJSONArray("extras").objects().filter { it.getString("variety") in owned }
         val list = all.filter {
@@ -153,7 +140,7 @@ class MainActivity : ComponentActivity() {
         }
         Track(c.getString("icon"), month)
         if (list.isEmpty()) Text(tr("لا يوجد رش مطلوب", "No spray needed"))
-        list.forEach { Treatment(id, it, area) }
+        list.forEach { key(id, it.getString("en")) { SprayCard(id, c.getString("icon"), it, farm, lang() == "ar", low) } }
         OutlinedButton({ full = !full }) { Text(tr("الخطة كاملة", "Full Plan") + if (full) " ▲" else " ▼") }
         if (full) for (m in 1..12) {
             val items = all.filter {
@@ -185,46 +172,6 @@ class MainActivity : ComponentActivity() {
             Box(Modifier.weight(f).height(10.dp).background(Color(0xFF3DA35D), RoundedCornerShape(5.dp)))
             Text(icon, style = MaterialTheme.typography.headlineSmall)
             Box(Modifier.weight(1f - f).height(6.dp).background(Color.Gray.copy(alpha = 0.3f), RoundedCornerShape(3.dp)))
-        }
-    }
-
-    @Composable
-    fun Treatment(crop: String, t: JSONObject, area: Double) {
-        val ai = t.getString("activeIngredient")
-        val name = t.getString(lang())
-        val uid = "${crop}_${t.getInt("month")}_${t.getString("en")}"
-        val key = "done_${Calendar.getInstance().get(Calendar.YEAR)}_$uid"
-        var done by remember(key) { mutableStateOf(prefs().getBoolean(key, false)) }
-        var rev by remember(uid) { mutableStateOf(0) }
-        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(name, style = MaterialTheme.typography.titleMedium)
-                Text(tr("السبب: ", "Why: ") + t.getString(tr("whyAr", "whyEn")))
-                val expected = t.getString(tr("expectedAr", "expectedEn"))
-                if (expected.isNotEmpty()) Text(tr("النتيجة المتوقعة: ", "Expected result: ") + expected)
-                if (ai.isNotEmpty()) {
-                    Text(tr("المادة الفعالة: ", "Active ingredient: ") + ai, color = MaterialTheme.colorScheme.primary)
-                    if (t.getString("irrigation") == "after") Text("💧 " + tr("رش بعد الري والأرض رطبة", "Spray after irrigation, on moist soil"))
-                    if (crop == "mandarin") Text(stringResource(R.string.unsafe), color = Color(0xFFC93B3B))
-                    Field("dose_$uid", tr("الجرعة للفدان من الملصق (مل/جم)", "Label dose per feddan (ml/g)")) { rev++ }
-                    Field("pack_$uid", tr("حجم العبوة (مل/جم)", "Pack size (ml/g)")) { rev++ }
-                    val total = rev.let { area * prefs().getString("dose_$uid", "")!!.num() }
-                    val pack = prefs().getString("pack_$uid", "")!!.num()
-                    if (total > 0 && pack > 0) {
-                        val line = "$name ($ai): ${kotlin.math.ceil(total / pack - 1e-9).toInt()} × ${pack.toInt()}"
-                        Text(line)
-                        OutlinedButton({
-                            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, line)
-                            startActivity(Intent.createChooser(send, null))
-                        }) { Text(tr("مشاركة على واتساب", "Share")) }
-                    }
-                }
-                Button(enabled = !done, onClick = {
-                    done = true
-                    prefs().edit().putBoolean(key, true).apply()
-                    if (ai.isNotEmpty()) scheduleFollowUp(this@MainActivity, JSONObject(t.toString()).put("id", uid).put("followUpDays", 7))
-                }) { Text(stringResource(R.string.done)) }
-            }
         }
     }
 }
