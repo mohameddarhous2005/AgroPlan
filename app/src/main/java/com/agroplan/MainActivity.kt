@@ -22,6 +22,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -42,6 +44,8 @@ fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 fun String.num() = map { if (it.isDigit()) Character.getNumericValue(it).toString() else if (it == '٫') "." else it.toString() }.joinToString("").toDoubleOrNull() ?: 0.0
 
 class MainActivity : ComponentActivity() {
+    private var today by mutableStateOf(Calendar.getInstance())
+    override fun onResume() { super.onResume(); today = Calendar.getInstance() }
     override fun attachBaseContext(base: Context) = super.attachBaseContext(base.localized())
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -107,8 +111,8 @@ class MainActivity : ComponentActivity() {
     @Composable
     fun Detail(c: JSONObject) {
         val id = c.getString("id")
-        val month = Calendar.getInstance().get(Calendar.MONTH) + 1
-        var shown by rememberSaveable { mutableStateOf(month) }
+        val month = today.get(Calendar.MONTH) + 1
+        var full by rememberSaveable { mutableStateOf(false) }
         var low by remember { mutableStateOf(prefs().getBoolean("low_$id", false)) }
         var young by remember { mutableStateOf(prefs().getBoolean("young_$id", false)) }
         var rev by remember { mutableStateOf(0) }
@@ -141,20 +145,47 @@ class MainActivity : ComponentActivity() {
             prefs().getString("f_${id}_$p", "")!!.num() + prefs().getString("k_${id}_$p", "")!!.num() / 24 } }
         Text(tr("الإجمالي (فدان): ", "Total feddan: ") + "%.2f".format(area))
 
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (m in 1..12) FilterChip(shown == m, { shown = m }, { Text(if (m == month) "● $m" else "$m") })
-        }
         val all = c.getJSONArray("plan").objects() +
             c.getJSONArray("extras").objects().filter { it.getString("variety") in owned }
         val list = all.filter {
-            it.getInt("month") == shown && !(young && it.getBoolean("matureOnly")) &&
+            it.getInt("month") == month && !(young && it.getBoolean("matureOnly")) &&
                 !(low && it.getString("priority") != "essential")
         }
+        Track(c.getString("icon"), month)
         if (list.isEmpty()) Text(tr("لا يوجد رش مطلوب", "No spray needed"))
         list.forEach { Treatment(id, it, area) }
+        OutlinedButton({ full = !full }) { Text(tr("الخطة كاملة", "Full Plan") + if (full) " ▲" else " ▼") }
+        if (full) for (m in 1..12) {
+            val items = all.filter {
+                it.getInt("month") == m && !(young && it.getBoolean("matureOnly")) &&
+                    !(low && it.getString("priority") != "essential")
+            }
+            val faded = Modifier.alpha(if (m < month) 0.45f else 1f)
+            Text(tr("شهر $m", "Month $m") + if (m > month) " 🔒" else "", faded, style = MaterialTheme.typography.titleSmall)
+            if (items.isEmpty()) Text(tr("لا يوجد رش", "No spray needed"), faded)
+            items.forEach {
+                val isDone = prefs().getBoolean("done_${today.get(Calendar.YEAR)}_${id}_${m}_${it.getString("en")}", false)
+                val mark = if (isDone) "✅" else if (m < month) tr("(لم يُسجّل)", "(not recorded)") else if (m == month) "⏳" else ""
+                Text("${it.getString(lang())} $mark", faded)
+            }
+        }
         Text(tr("إرشادات عامة غير معتمدة: اتبع ملصق العبوة وفترة الأمان، وراجع مهندسًا زراعيًا.",
             "General unverified guidance: follow the product label and pre-harvest interval, and ask an agronomist."),
             color = Color(0xFFC93B3B))
+    }
+
+    @Composable
+    fun Track(icon: String, month: Int) {
+        val day = today.get(Calendar.DAY_OF_MONTH)
+        val days = today.getActualMaximum(Calendar.DAY_OF_MONTH)
+        val f = (day.toFloat() / days).coerceIn(0.01f, 0.99f)
+        Text(tr("الشهر $month — يوم $day من $days", "Month $month, day $day of $days"),
+            style = MaterialTheme.typography.titleLarge)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(f).height(10.dp).background(Color(0xFF3DA35D), RoundedCornerShape(5.dp)))
+            Text(icon, style = MaterialTheme.typography.headlineSmall)
+            Box(Modifier.weight(1f - f).height(6.dp).background(Color.Gray.copy(alpha = 0.3f), RoundedCornerShape(3.dp)))
+        }
     }
 
     @Composable
@@ -169,6 +200,8 @@ class MainActivity : ComponentActivity() {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(name, style = MaterialTheme.typography.titleMedium)
                 Text(tr("السبب: ", "Why: ") + t.getString(tr("whyAr", "whyEn")))
+                val expected = t.getString(tr("expectedAr", "expectedEn"))
+                if (expected.isNotEmpty()) Text(tr("النتيجة المتوقعة: ", "Expected result: ") + expected)
                 if (ai.isNotEmpty()) {
                     Text(tr("المادة الفعالة: ", "Active ingredient: ") + ai, color = MaterialTheme.colorScheme.primary)
                     if (t.getString("irrigation") == "after") Text("💧 " + tr("رش بعد الري والأرض رطبة", "Spray after irrigation, on moist soil"))
