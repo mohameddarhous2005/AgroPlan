@@ -1,0 +1,3746 @@
+[
+ {
+  "id": "orange_mature",
+  "crop": "orange",
+  "stage": "mature",
+  "ar": "البرتقال",
+  "en": "Orange",
+  "months": [
+   {
+    "month": 1,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_mature_1"
+     }
+    ]
+   },
+   {
+    "month": 2,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_mature_2"
+     }
+    ]
+   },
+   {
+    "month": 3,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_mature_3"
+     }
+    ]
+   },
+   {
+    "month": 4,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_mature_4"
+     }
+    ]
+   },
+   {
+    "month": 5,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_mature_5"
+     }
+    ]
+   },
+   {
+    "month": 6,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_mature_6"
+     }
+    ]
+   },
+   {
+    "month": 7,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_mature_7"
+     }
+    ]
+   },
+   {
+    "month": 8,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_mature_8"
+     }
+    ]
+   },
+   {
+    "month": 9,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_mature_9"
+     }
+    ]
+   },
+   {
+    "month": 10,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_mature_10"
+     }
+    ]
+   },
+   {
+    "month": 11,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_mature_11"
+     }
+    ]
+   },
+   {
+    "month": 12,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_mature_12"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "orange_young",
+  "crop": "orange",
+  "stage": "young",
+  "ar": "البرتقال",
+  "en": "Orange",
+  "months": [
+   {
+    "month": 1,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_young_1"
+     }
+    ]
+   },
+   {
+    "month": 2,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_young_2"
+     }
+    ]
+   },
+   {
+    "month": 3,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_young_3"
+     }
+    ]
+   },
+   {
+    "month": 4,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_young_4"
+     }
+    ]
+   },
+   {
+    "month": 5,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_young_5"
+     }
+    ]
+   },
+   {
+    "month": 6,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_young_6"
+     }
+    ]
+   },
+   {
+    "month": 7,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_young_7"
+     }
+    ]
+   },
+   {
+    "month": 8,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_young_8"
+     }
+    ]
+   },
+   {
+    "month": 9,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_young_9"
+     }
+    ]
+   },
+   {
+    "month": 10,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_young_10"
+     }
+    ]
+   },
+   {
+    "month": 11,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_young_11"
+     }
+    ]
+   },
+   {
+    "month": 12,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "orange_young_12"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "m_baladi_mature",
+  "crop": "m_baladi",
+  "stage": "mature",
+  "ar": "يوسفي بلدي",
+  "en": "Mandarin Baladi",
+  "months": [
+   {
+    "month": 1,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_mature_1"
+     }
+    ]
+   },
+   {
+    "month": 2,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_mature_2"
+     }
+    ]
+   },
+   {
+    "month": 3,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_mature_3"
+     }
+    ]
+   },
+   {
+    "month": 4,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_mature_4"
+     }
+    ]
+   },
+   {
+    "month": 5,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_mature_5"
+     }
+    ]
+   },
+   {
+    "month": 6,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_mature_6"
+     }
+    ]
+   },
+   {
+    "month": 7,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_mature_7"
+     }
+    ]
+   },
+   {
+    "month": 8,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_mature_8"
+     }
+    ]
+   },
+   {
+    "month": 9,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_mature_9"
+     }
+    ]
+   },
+   {
+    "month": 10,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_mature_10"
+     }
+    ]
+   },
+   {
+    "month": 11,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_mature_11"
+     }
+    ]
+   },
+   {
+    "month": 12,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_mature_12"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "m_baladi_young",
+  "crop": "m_baladi",
+  "stage": "young",
+  "ar": "يوسفي بلدي",
+  "en": "Mandarin Baladi",
+  "months": [
+   {
+    "month": 1,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_young_1"
+     }
+    ]
+   },
+   {
+    "month": 2,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_young_2"
+     }
+    ]
+   },
+   {
+    "month": 3,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_young_3"
+     }
+    ]
+   },
+   {
+    "month": 4,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_young_4"
+     }
+    ]
+   },
+   {
+    "month": 5,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_young_5"
+     }
+    ]
+   },
+   {
+    "month": 6,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_young_6"
+     }
+    ]
+   },
+   {
+    "month": 7,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_young_7"
+     }
+    ]
+   },
+   {
+    "month": 8,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_young_8"
+     }
+    ]
+   },
+   {
+    "month": 9,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_young_9"
+     }
+    ]
+   },
+   {
+    "month": 10,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_young_10"
+     }
+    ]
+   },
+   {
+    "month": 11,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_young_11"
+     }
+    ]
+   },
+   {
+    "month": 12,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_baladi_young_12"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "m_sini_mature",
+  "crop": "m_sini",
+  "stage": "mature",
+  "ar": "يوسفي صيني",
+  "en": "Mandarin Sini",
+  "months": [
+   {
+    "month": 1,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_mature_1"
+     }
+    ]
+   },
+   {
+    "month": 2,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_mature_2"
+     }
+    ]
+   },
+   {
+    "month": 3,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_mature_3"
+     }
+    ]
+   },
+   {
+    "month": 4,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_mature_4"
+     }
+    ]
+   },
+   {
+    "month": 5,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_mature_5"
+     }
+    ]
+   },
+   {
+    "month": 6,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_mature_6"
+     }
+    ]
+   },
+   {
+    "month": 7,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_mature_7"
+     }
+    ]
+   },
+   {
+    "month": 8,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_mature_8"
+     }
+    ]
+   },
+   {
+    "month": 9,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_mature_9"
+     }
+    ]
+   },
+   {
+    "month": 10,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_mature_10"
+     }
+    ]
+   },
+   {
+    "month": 11,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_mature_11"
+     }
+    ]
+   },
+   {
+    "month": 12,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_mature_12"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "m_sini_young",
+  "crop": "m_sini",
+  "stage": "young",
+  "ar": "يوسفي صيني",
+  "en": "Mandarin Sini",
+  "months": [
+   {
+    "month": 1,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_young_1"
+     }
+    ]
+   },
+   {
+    "month": 2,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_young_2"
+     }
+    ]
+   },
+   {
+    "month": 3,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_young_3"
+     }
+    ]
+   },
+   {
+    "month": 4,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_young_4"
+     }
+    ]
+   },
+   {
+    "month": 5,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_young_5"
+     }
+    ]
+   },
+   {
+    "month": 6,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_young_6"
+     }
+    ]
+   },
+   {
+    "month": 7,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_young_7"
+     }
+    ]
+   },
+   {
+    "month": 8,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_young_8"
+     }
+    ]
+   },
+   {
+    "month": 9,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_young_9"
+     }
+    ]
+   },
+   {
+    "month": 10,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_young_10"
+     }
+    ]
+   },
+   {
+    "month": 11,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_young_11"
+     }
+    ]
+   },
+   {
+    "month": 12,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_sini_young_12"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "m_clem_mature",
+  "crop": "m_clem",
+  "stage": "mature",
+  "ar": "كلمنتينا",
+  "en": "Clementina",
+  "months": [
+   {
+    "month": 1,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_mature_1"
+     }
+    ]
+   },
+   {
+    "month": 2,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_mature_2"
+     }
+    ]
+   },
+   {
+    "month": 3,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_mature_3"
+     }
+    ]
+   },
+   {
+    "month": 4,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_mature_4"
+     }
+    ]
+   },
+   {
+    "month": 5,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_mature_5"
+     }
+    ]
+   },
+   {
+    "month": 6,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_mature_6"
+     }
+    ]
+   },
+   {
+    "month": 7,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_mature_7"
+     }
+    ]
+   },
+   {
+    "month": 8,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_mature_8"
+     }
+    ]
+   },
+   {
+    "month": 9,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_mature_9"
+     }
+    ]
+   },
+   {
+    "month": 10,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_mature_10"
+     }
+    ]
+   },
+   {
+    "month": 11,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_mature_11"
+     }
+    ]
+   },
+   {
+    "month": 12,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_mature_12"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "m_clem_young",
+  "crop": "m_clem",
+  "stage": "young",
+  "ar": "كلمنتينا",
+  "en": "Clementina",
+  "months": [
+   {
+    "month": 1,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_young_1"
+     }
+    ]
+   },
+   {
+    "month": 2,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_young_2"
+     }
+    ]
+   },
+   {
+    "month": 3,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_young_3"
+     }
+    ]
+   },
+   {
+    "month": 4,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_young_4"
+     }
+    ]
+   },
+   {
+    "month": 5,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_young_5"
+     }
+    ]
+   },
+   {
+    "month": 6,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_young_6"
+     }
+    ]
+   },
+   {
+    "month": 7,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_young_7"
+     }
+    ]
+   },
+   {
+    "month": 8,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_young_8"
+     }
+    ]
+   },
+   {
+    "month": 9,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_young_9"
+     }
+    ]
+   },
+   {
+    "month": 10,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_young_10"
+     }
+    ]
+   },
+   {
+    "month": 11,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_young_11"
+     }
+    ]
+   },
+   {
+    "month": 12,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "safeForMango": false,
+      "mangoNote": "Unverified: treat as unsafe",
+      "id": "m_clem_young_12"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "mango_b_mature",
+  "crop": "mango_b",
+  "stage": "mature",
+  "ar": "مانجو بلدي",
+  "en": "Mango Baladi",
+  "months": [
+   {
+    "month": 1,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_mature_1"
+     }
+    ]
+   },
+   {
+    "month": 2,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_mature_2"
+     }
+    ]
+   },
+   {
+    "month": 3,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_mature_3"
+     }
+    ]
+   },
+   {
+    "month": 4,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_mature_4"
+     }
+    ]
+   },
+   {
+    "month": 5,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_mature_5"
+     }
+    ]
+   },
+   {
+    "month": 6,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_mature_6"
+     }
+    ]
+   },
+   {
+    "month": 7,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_mature_7"
+     }
+    ]
+   },
+   {
+    "month": 8,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_mature_8"
+     }
+    ]
+   },
+   {
+    "month": 9,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_mature_9"
+     }
+    ]
+   },
+   {
+    "month": 10,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_mature_10"
+     }
+    ]
+   },
+   {
+    "month": 11,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_mature_11"
+     }
+    ]
+   },
+   {
+    "month": 12,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_mature_12"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "mango_b_young",
+  "crop": "mango_b",
+  "stage": "young",
+  "ar": "مانجو بلدي",
+  "en": "Mango Baladi",
+  "months": [
+   {
+    "month": 1,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_young_1"
+     }
+    ]
+   },
+   {
+    "month": 2,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_young_2"
+     }
+    ]
+   },
+   {
+    "month": 3,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_young_3"
+     }
+    ]
+   },
+   {
+    "month": 4,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_young_4"
+     }
+    ]
+   },
+   {
+    "month": 5,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_young_5"
+     }
+    ]
+   },
+   {
+    "month": 6,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_young_6"
+     }
+    ]
+   },
+   {
+    "month": 7,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_young_7"
+     }
+    ]
+   },
+   {
+    "month": 8,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_young_8"
+     }
+    ]
+   },
+   {
+    "month": 9,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_young_9"
+     }
+    ]
+   },
+   {
+    "month": 10,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_young_10"
+     }
+    ]
+   },
+   {
+    "month": 11,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_young_11"
+     }
+    ]
+   },
+   {
+    "month": 12,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_b_young_12"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "mango_z_mature",
+  "crop": "mango_z",
+  "stage": "mature",
+  "ar": "مانجو زبدة",
+  "en": "Mango Zebda",
+  "months": [
+   {
+    "month": 1,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_mature_1"
+     }
+    ]
+   },
+   {
+    "month": 2,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_mature_2"
+     }
+    ]
+   },
+   {
+    "month": 3,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_mature_3"
+     }
+    ]
+   },
+   {
+    "month": 4,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_mature_4"
+     }
+    ]
+   },
+   {
+    "month": 5,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_mature_5"
+     }
+    ]
+   },
+   {
+    "month": 6,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_mature_6"
+     }
+    ]
+   },
+   {
+    "month": 7,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_mature_7"
+     }
+    ]
+   },
+   {
+    "month": 8,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_mature_8"
+     }
+    ]
+   },
+   {
+    "month": 9,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_mature_9"
+     }
+    ]
+   },
+   {
+    "month": 10,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_mature_10"
+     }
+    ]
+   },
+   {
+    "month": 11,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_mature_11"
+     }
+    ]
+   },
+   {
+    "month": 12,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_mature_12"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "mango_z_young",
+  "crop": "mango_z",
+  "stage": "young",
+  "ar": "مانجو زبدة",
+  "en": "Mango Zebda",
+  "months": [
+   {
+    "month": 1,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_young_1"
+     }
+    ]
+   },
+   {
+    "month": 2,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_young_2"
+     }
+    ]
+   },
+   {
+    "month": 3,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_young_3"
+     }
+    ]
+   },
+   {
+    "month": 4,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_young_4"
+     }
+    ]
+   },
+   {
+    "month": 5,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_young_5"
+     }
+    ]
+   },
+   {
+    "month": 6,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_young_6"
+     }
+    ]
+   },
+   {
+    "month": 7,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_young_7"
+     }
+    ]
+   },
+   {
+    "month": 8,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_young_8"
+     }
+    ]
+   },
+   {
+    "month": 9,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_young_9"
+     }
+    ]
+   },
+   {
+    "month": 10,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_young_10"
+     }
+    ]
+   },
+   {
+    "month": 11,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_young_11"
+     }
+    ]
+   },
+   {
+    "month": 12,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_z_young_12"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "mango_s_mature",
+  "crop": "mango_s",
+  "stage": "mature",
+  "ar": "مانجو سكري",
+  "en": "Mango Sukkari",
+  "months": [
+   {
+    "month": 1,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_mature_1"
+     }
+    ]
+   },
+   {
+    "month": 2,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_mature_2"
+     }
+    ]
+   },
+   {
+    "month": 3,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_mature_3"
+     }
+    ]
+   },
+   {
+    "month": 4,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_mature_4"
+     }
+    ]
+   },
+   {
+    "month": 5,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_mature_5"
+     }
+    ]
+   },
+   {
+    "month": 6,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_mature_6"
+     }
+    ]
+   },
+   {
+    "month": 7,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_mature_7"
+     }
+    ]
+   },
+   {
+    "month": 8,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_mature_8"
+     }
+    ]
+   },
+   {
+    "month": 9,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_mature_9"
+     }
+    ]
+   },
+   {
+    "month": 10,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_mature_10"
+     }
+    ]
+   },
+   {
+    "month": 11,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_mature_11"
+     }
+    ]
+   },
+   {
+    "month": 12,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_mature_12"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "mango_s_young",
+  "crop": "mango_s",
+  "stage": "young",
+  "ar": "مانجو سكري",
+  "en": "Mango Sukkari",
+  "months": [
+   {
+    "month": 1,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_young_1"
+     }
+    ]
+   },
+   {
+    "month": 2,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_young_2"
+     }
+    ]
+   },
+   {
+    "month": 3,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_young_3"
+     }
+    ]
+   },
+   {
+    "month": 4,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_young_4"
+     }
+    ]
+   },
+   {
+    "month": 5,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_young_5"
+     }
+    ]
+   },
+   {
+    "month": 6,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_young_6"
+     }
+    ]
+   },
+   {
+    "month": 7,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_young_7"
+     }
+    ]
+   },
+   {
+    "month": 8,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_young_8"
+     }
+    ]
+   },
+   {
+    "month": 9,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_young_9"
+     }
+    ]
+   },
+   {
+    "month": 10,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_young_10"
+     }
+    ]
+   },
+   {
+    "month": 11,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_young_11"
+     }
+    ]
+   },
+   {
+    "month": 12,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "mango_s_young_12"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "banana_mature",
+  "crop": "banana",
+  "stage": "mature",
+  "ar": "موز",
+  "en": "Banana",
+  "months": [
+   {
+    "month": 1,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_mature_1"
+     }
+    ]
+   },
+   {
+    "month": 2,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_mature_2"
+     }
+    ]
+   },
+   {
+    "month": 3,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_mature_3"
+     }
+    ]
+   },
+   {
+    "month": 4,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_mature_4"
+     }
+    ]
+   },
+   {
+    "month": 5,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_mature_5"
+     }
+    ]
+   },
+   {
+    "month": 6,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_mature_6"
+     }
+    ]
+   },
+   {
+    "month": 7,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_mature_7"
+     }
+    ]
+   },
+   {
+    "month": 8,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_mature_8"
+     }
+    ]
+   },
+   {
+    "month": 9,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_mature_9"
+     }
+    ]
+   },
+   {
+    "month": 10,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_mature_10"
+     }
+    ]
+   },
+   {
+    "month": 11,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_mature_11"
+     }
+    ]
+   },
+   {
+    "month": 12,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_mature_12"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "banana_young",
+  "crop": "banana",
+  "stage": "young",
+  "ar": "موز",
+  "en": "Banana",
+  "months": [
+   {
+    "month": 1,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_young_1"
+     }
+    ]
+   },
+   {
+    "month": 2,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_young_2"
+     }
+    ]
+   },
+   {
+    "month": 3,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_young_3"
+     }
+    ]
+   },
+   {
+    "month": 4,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_young_4"
+     }
+    ]
+   },
+   {
+    "month": 5,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_young_5"
+     }
+    ]
+   },
+   {
+    "month": 6,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_young_6"
+     }
+    ]
+   },
+   {
+    "month": 7,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_young_7"
+     }
+    ]
+   },
+   {
+    "month": 8,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_young_8"
+     }
+    ]
+   },
+   {
+    "month": 9,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_young_9"
+     }
+    ]
+   },
+   {
+    "month": 10,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_young_10"
+     }
+    ]
+   },
+   {
+    "month": 11,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_young_11"
+     }
+    ]
+   },
+   {
+    "month": 12,
+    "treatments": [
+     {
+      "ar": "معاملة تجريبية",
+      "en": "Sample treatment",
+      "followUpDays": 7,
+      "canMix": false,
+      "gapDays": 7,
+      "alts": [
+       "PLACEHOLDER A",
+       "PLACEHOLDER B",
+       "PLACEHOLDER C"
+      ],
+      "id": "banana_young_12"
+     }
+    ]
+   }
+  ]
+ }
+]

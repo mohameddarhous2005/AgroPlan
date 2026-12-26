@@ -1,0 +1,12 @@
+<resources>
+  <string name="app">مزرعتي</string>
+  <string name="young">شتلات</string>
+  <string name="mature">مثمرة</string>
+  <string name="done">تم التنفيذ</string>
+  <string name="lang">English</string>
+  <string name="safe">آمن على أشجار المانجو المجاورة</string>
+  <string name="unsafe">تحذير: امنع وصول الرذاذ للمانجو</string>
+  <string name="follow">حان وقت فحص نتيجة</string>
+  <string name="sample">بيانات تجريبية: راجع مهندسًا زراعيًا قبل أي رش</string>
+  <string name="month">الشهر الحالي</string>
+</resources>

@@ -1,0 +1,12 @@
+<resources>
+  <string name="app">AgroPlan</string>
+  <string name="young">Young</string>
+  <string name="mature">Mature</string>
+  <string name="done">Mark as sprayed</string>
+  <string name="lang">العربية</string>
+  <string name="safe">Safe for neighboring Mango trees</string>
+  <string name="unsafe">Warning: keep spray drift off the Mango trees</string>
+  <string name="follow">Time to check the result of</string>
+  <string name="sample">Sample data: ask an agronomist before spraying</string>
+  <string name="month">Current month</string>
+</resources>
