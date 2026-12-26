@@ -1,6 +1,13 @@
 package com.agroplan
 import android.Manifest
 import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
@@ -32,91 +39,159 @@ fun Context.localized(): Context {
 }
 fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 
+fun String.num() = map { if (it.isDigit()) Character.getNumericValue(it).toString() else if (it == '٫') "." else it.toString() }.joinToString("").toDoubleOrNull() ?: 0.0
+
 class MainActivity : ComponentActivity() {
     override fun attachBaseContext(base: Context) = super.attachBaseContext(base.localized())
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        val plans = JSONArray(assets.open("plans.json").bufferedReader().use { it.readText() }).objects()
+        val crops = JSONArray(assets.open("plans.json").bufferedReader().use { it.readText() }).objects()
         setContent {
             val scheme = if (isSystemInDarkTheme())
-                darkColorScheme(primary = Color(0xFF3DA35D), background = Color(0xFF0F1512))
-            else lightColorScheme(primary = Color(0xFF1B5E3F), background = Color(0xFFF6F8F5))
-            MaterialTheme(colorScheme = scheme) { Home(plans) }
+                darkColorScheme(primary = Color(0xFF3DA35D), background = Color(0xFF0E1612), surface = Color(0xFF0E1612))
+            else lightColorScheme(primary = Color(0xFF1B5E3F), background = Color(0xFFF4F7F2), surface = Color(0xFFF4F7F2))
+            MaterialTheme(colorScheme = scheme) { App(crops) }
         }
+    }
+
+    private fun tr(ar: String, en: String) = if (lang() == "ar") ar else en
+    private fun save(k: String, v: String) = prefs().edit().putString(k, v).apply()
+
+    @Composable
+    fun Field(key: String, label: String, onChange: () -> Unit = {}) {
+        var v by remember(key) { mutableStateOf(prefs().getString(key, "")!!) }
+        OutlinedTextField(v, { v = it; save(key, it); onChange() }, label = { Text(label) }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
     }
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    fun Home(plans: List<JSONObject>) {
-        val month = Calendar.getInstance().get(Calendar.MONTH) + 1
+    fun App(crops: List<JSONObject>) {
+        var selected by rememberSaveable { mutableStateOf<String?>(null) }
+        val crop = crops.firstOrNull { it.getString("id") == selected }
+        BackHandler(crop != null) { selected = null }
         Scaffold(topBar = {
-            var menu by remember { mutableStateOf(false) }
-            TopAppBar(title = { Text(stringResource(R.string.app)) }, actions = {
-                IconButton({ menu = true }) { Icon(Icons.Default.Settings, null) }
-                DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text(stringResource(R.string.lang)) }, {
-                        prefs().edit().putString("lang", if (lang() == "ar") "en" else "ar").apply()
-                        recreate()
-                    })
-                }
-            })
+            TopAppBar(title = { Text("🌿 " + (crop?.getString(lang()) ?: stringResource(R.string.app))) },
+                navigationIcon = { if (crop != null) TextButton({ selected = null }) { Text(tr("رجوع", "Back")) } },
+                actions = {
+                    IconButton({ save("lang", if (lang() == "ar") "en" else "ar"); recreate() }) {
+                        Icon(Icons.Default.Settings, stringResource(R.string.lang))
+                    }
+                })
         }) { pad ->
-            LazyColumn(contentPadding = PaddingValues(16.dp), modifier = Modifier.padding(pad),
+            Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item { Text(stringResource(R.string.sample), color = Color(0xFFC93B3B)) }
-                items(plans.groupBy { it.getString("crop") }.values.toList()) { Crop(it, month) }
+                if (crop == null) crops.forEach { Block(it) { selected = it.getString("id") } }
+                else key(selected) { Detail(crop) }
             }
         }
     }
 
     @Composable
-    fun Crop(stages: List<JSONObject>, month: Int) {
-        var young by remember { mutableStateOf(false) }
-        var open by remember { mutableStateOf(false) }
-        val plan = stages.first { (it.getString("stage") == "young") == young }
-        Card(onClick = { open = !open }, shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)) {
-            Column(Modifier.fillMaxWidth().padding(16.dp).animateContentSize()) {
-                Text(plan.getString(lang()), style = MaterialTheme.typography.titleLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(!young, { young = false }, { Text(stringResource(R.string.mature)) })
-                    FilterChip(young, { young = true }, { Text(stringResource(R.string.young)) })
-                }
-                Text("${stringResource(R.string.month)}: $month")
-                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    for (m in 1..12) Box(Modifier.weight(1f).height(if (m == month) 14.dp else 8.dp)
-                        .background(if (m <= month) Color(0xFF3DA35D) else Color.LightGray))
-                }
-                AnimatedVisibility(open) {
-                    Column {
-                        plan.getJSONArray("months").objects().first { it.getInt("month") == month }
-                            .getJSONArray("treatments").objects().forEach { Treatment(it) }
+    fun Block(c: JSONObject, open: () -> Unit) {
+        val colors = when (c.getString("id")) {
+            "orange" -> listOf(Color(0xFFB45309), Color(0xFFE09F3E))
+            "mandarin" -> listOf(Color(0xFF9A3412), Color(0xFF3F7D3A))
+            "mango" -> listOf(Color(0xFF1B5E3F), Color(0xFFB8860B))
+            else -> listOf(Color(0xFF14532D), Color(0xFF3DA35D))
+        }
+        Row(Modifier.fillMaxWidth().height(130.dp).background(Brush.linearGradient(colors), RoundedCornerShape(22.dp))
+            .clickable(onClick = open).padding(20.dp),
+            horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(c.getString(lang()), color = Color.White, style = MaterialTheme.typography.headlineMedium)
+            Text(c.getString("icon"), style = MaterialTheme.typography.displayMedium)
+        }
+    }
+
+    @Composable
+    fun Detail(c: JSONObject) {
+        val id = c.getString("id")
+        val month = Calendar.getInstance().get(Calendar.MONTH) + 1
+        var shown by rememberSaveable { mutableStateOf(month) }
+        var low by remember { mutableStateOf(prefs().getBoolean("low_$id", false)) }
+        var young by remember { mutableStateOf(prefs().getBoolean("young_$id", false)) }
+        var rev by remember { mutableStateOf(0) }
+        val owned = remember { mutableStateListOf<String>().apply { addAll(prefs().getStringSet("var_$id", emptySet())!!) } }
+
+        val varieties = c.getJSONArray("varieties")
+        for (i in 0 until varieties.length()) {
+            val (ar, en) = varieties.getString(i).split("|")
+            Row {
+                Checkbox(en in owned, {
+                    if (it) owned.add(en) else owned.remove(en)
+                    prefs().edit().putStringSet("var_$id", owned.toSet()).apply()
+                })
+                Text(tr(ar, en), Modifier.padding(top = 12.dp))
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(low, { low = !low; prefs().edit().putBoolean("low_$id", low).apply() }, { Text(tr("ميزانية قليلة", "Low budget")) })
+            FilterChip(young, { young = !young; prefs().edit().putBoolean("young_$id", young).apply() }, { Text(stringResource(R.string.young)) })
+        }
+
+        Text(tr("مساحة الأرض", "Plot area"), style = MaterialTheme.typography.titleMedium)
+        var plots by remember { mutableStateOf(prefs().getInt("plots_$id", 1)) }
+        for (p in 0 until plots) {
+            Field("f_${id}_$p", tr("فدان (قطعة ${p + 1})", "Feddan (plot ${p + 1})")) { rev++ }
+            Field("k_${id}_$p", tr("قيراط", "Kirat")) { rev++ }
+        }
+        OutlinedButton({ plots++; prefs().edit().putInt("plots_$id", plots).apply() }) { Text("+ " + tr("قطعة أرض", "Plot")) }
+        val area = rev.let { (0 until plots).sumOf { p ->
+            prefs().getString("f_${id}_$p", "")!!.num() + prefs().getString("k_${id}_$p", "")!!.num() / 24 } }
+        Text(tr("الإجمالي (فدان): ", "Total feddan: ") + "%.2f".format(area))
+
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (m in 1..12) FilterChip(shown == m, { shown = m }, { Text(if (m == month) "● $m" else "$m") })
+        }
+        val all = c.getJSONArray("plan").objects() +
+            c.getJSONArray("extras").objects().filter { it.getString("variety") in owned }
+        val list = all.filter {
+            it.getInt("month") == shown && !(young && it.getBoolean("matureOnly")) &&
+                !(low && it.getString("priority") != "essential")
+        }
+        if (list.isEmpty()) Text(tr("لا يوجد رش مطلوب", "No spray needed"))
+        list.forEach { Treatment(id, it, area) }
+        Text(tr("إرشادات عامة غير معتمدة: اتبع ملصق العبوة وفترة الأمان، وراجع مهندسًا زراعيًا.",
+            "General unverified guidance: follow the product label and pre-harvest interval, and ask an agronomist."),
+            color = Color(0xFFC93B3B))
+    }
+
+    @Composable
+    fun Treatment(crop: String, t: JSONObject, area: Double) {
+        val ai = t.getString("activeIngredient")
+        val name = t.getString(lang())
+        val uid = "${crop}_${t.getInt("month")}_${t.getString("en")}"
+        val key = "done_${Calendar.getInstance().get(Calendar.YEAR)}_$uid"
+        var done by remember(key) { mutableStateOf(prefs().getBoolean(key, false)) }
+        var rev by remember(uid) { mutableStateOf(0) }
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(name, style = MaterialTheme.typography.titleMedium)
+                Text(tr("السبب: ", "Why: ") + t.getString(tr("whyAr", "whyEn")))
+                if (ai.isNotEmpty()) {
+                    Text(tr("المادة الفعالة: ", "Active ingredient: ") + ai, color = MaterialTheme.colorScheme.primary)
+                    if (t.getString("irrigation") == "after") Text("💧 " + tr("رش بعد الري والأرض رطبة", "Spray after irrigation, on moist soil"))
+                    if (crop == "mandarin") Text(stringResource(R.string.unsafe), color = Color(0xFFC93B3B))
+                    Field("dose_$uid", tr("الجرعة للفدان من الملصق (مل/جم)", "Label dose per feddan (ml/g)")) { rev++ }
+                    Field("pack_$uid", tr("حجم العبوة (مل/جم)", "Pack size (ml/g)")) { rev++ }
+                    val total = rev.let { area * prefs().getString("dose_$uid", "")!!.num() }
+                    val pack = prefs().getString("pack_$uid", "")!!.num()
+                    if (total > 0 && pack > 0) {
+                        val line = "$name ($ai): ${kotlin.math.ceil(total / pack - 1e-9).toInt()} × ${pack.toInt()}"
+                        Text(line)
+                        OutlinedButton({
+                            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, line)
+                            startActivity(Intent.createChooser(send, null))
+                        }) { Text(tr("مشاركة على واتساب", "Share")) }
                     }
                 }
+                Button(enabled = !done, onClick = {
+                    done = true
+                    prefs().edit().putBoolean(key, true).apply()
+                    if (ai.isNotEmpty()) scheduleFollowUp(this@MainActivity, JSONObject(t.toString()).put("id", uid).put("followUpDays", 7))
+                }) { Text(stringResource(R.string.done)) }
             }
         }
-    }
-
-    @Composable
-    fun Treatment(t: JSONObject) {
-        val key = "done_${Calendar.getInstance().get(Calendar.YEAR)}_${t.getString("id")}"
-        var done by remember(key) { mutableStateOf(prefs().getBoolean(key, false)) }
-        Text(t.getString(lang()), Modifier.padding(top = 12.dp))
-        val colors = listOf(Color(0xFF3DA35D), Color(0xFFE09F3E), Color(0xFFC93B3B))
-        val alts = t.getJSONArray("alts")
-        for (i in 0 until alts.length()) Row(Modifier.padding(top = 4.dp)) {
-            Box(Modifier.width(4.dp).height(20.dp).background(colors[i]))
-            Text((if (i == 2) " ⚠ " else " ") + alts.getString(i))
-        }
-        Text(if (t.getBoolean("canMix")) "Mix: OK" else "⛔ Mix: ${t.getInt("gapDays")} d")
-        if (t.has("safeForMango")) {
-            val safe = t.getBoolean("safeForMango")
-            Text(stringResource(if (safe) R.string.safe else R.string.unsafe), color = colors[if (safe) 0 else 2])
-        }
-        Button(enabled = !done, onClick = {
-            done = true
-            prefs().edit().putBoolean(key, true).apply()
-            scheduleFollowUp(this, t)
-        }) { Text(stringResource(R.string.done)) }
     }
 }
