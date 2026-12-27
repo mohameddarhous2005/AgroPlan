@@ -2,18 +2,26 @@ package com.agroplan
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -84,10 +92,10 @@ private fun friendlyWhy(t: JSONObject, ar: Boolean): String {
     val risk = t.optString("risk", "pest")
     if (!ar) return "In simple words: $raw. Spraying on time protects your trees and keeps the fruit clean and healthy."
     return when (risk) {
-        "blossom" -> "بص يا سيدي، باختصار كده: \"$raw\". الرشة دي زي ما تقول كده بتثبت الزهر على الشجرة عشان ما يقعش على الأرض وتطلعلك طرح حلو وكبير. لو طنّشتها الزهر هيقع ومش هيبقى فيه محصول يستاهل."
-        "rot" -> "خد بالك من الحتة دي: \"$raw\". ده مرض فطري بيخلي الثمرة تعفن أو تنشف وتضيع عليك. لو رشنا في ميعادها بنحمي الشجرة ونضمن الثمرة تفضل سليمة وتلمع."
-        "size" -> "بكل بساطة: \"$raw\". دي رشة بتساعد الثمرة تكبر وتملى عصير وتدي وزن حلو. من غيرها الحبّة هتفضل صغيرة ومش هتجيب سعر."
-        else -> "يا صاحبي القصة كلها إن: \"$raw\". في حشرات أو آفات بتبوظ الورق أو تاكل الثمرة. لما نرش في الوقت الصح بنوقفها بدري ونحافظ على الشجرة سليمة."
+        "blossom" -> "بص يا سيدي، باختصار كده: \"$raw\". الرشة دي بتثبت الزهر على الشجرة عشان ما يقعش على الأرض وتطلعلك طرح حلو وكبير."
+        "rot" -> "خد بالك من الحتة دي: \"$raw\". ده مرض فطري بيخلي الثمرة تعفن أو تنشف وتضيع عليك. لو رشنا في ميعادها بنحمي الشجرة والفروع."
+        "size" -> "بكل بساطة: \"$raw\". دي رشة بتساعد الثمرة تكبر وتملى عصير وتدي وزن حلو."
+        else -> "يا صاحبي القصة كلها إن: \"$raw\". في حشرات أو آفات بتبوظ الورق أو تاكل الثمرة، لما نرش في الوقت الصح بنوقفها بدري."
     }
 }
 
@@ -102,6 +110,10 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
     val key = "done_${Calendar.getInstance().get(Calendar.YEAR)}_$uid"
     var done by remember(key) { mutableStateOf(ctx.prefs().getBoolean(key, false)) }
     var showWhy by remember { mutableStateOf(false) }
+    var showHowTo by remember { mutableStateOf(false) }
+
+    val tool = t.optString(if (ar) "toolAr" else "toolEn", if (ar) "موتور رش" else "Motor sprayer")
+    val target = t.optString(if (ar) "targetAr" else "targetEn", if (ar) "الشجرة والأوراق" else "Tree and leaves")
 
     if (showWhy) {
         ModalBottomSheet(onDismissRequest = { showWhy = false }) {
@@ -125,18 +137,58 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
     }
 
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             if (ai.isNotEmpty()) {
                 val treeNote = if (farm.trees.num() > 0) tr(" | الشجر: ", " | Trees: ") + fmt(farm.trees.num(), ar, 0) else ""
                 Text(
                     tr("الحساب على: ", "Calculated for: ") + fmt(farm.area, ar, 2) +
                         tr(" فدان", " feddan") + treeNote +
-                        tr(" | خزان الموتور: ", " | Motor Tank: ") + fmt(farm.tank.num(), ar, 0) + tr(" لتر", " L"),
+                        tr(" | خزان: ", " | Tank: ") + fmt(farm.tank.num(), ar, 0) + tr(" لتر", " L"),
                     style = MaterialTheme.typography.labelLarge
                 )
                 RiskArt(t.optString("risk", "pest"), crop, done)
+
+                // Tool & target clarity badge
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(tr("الأداة: ", "Tool: ") + tool, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                        Text(tr("بنرش إيه: ", "Target: ") + target, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+
+                // Expandable animated how-to guide with fruit pop animation
+                val arrowScale by animateFloatAsState(
+                    targetValue = if (showHowTo) 1.2f else 1f,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+                    label = "fruitBounce"
+                )
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                    modifier = Modifier.fillMaxWidth().clickable { showHowTo = !showHowTo }
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(icon, modifier = Modifier.scale(arrowScale))
+                            Text(tr("طريقة التحضير والرش (خطوة بخطوة)", "How to mix & spray (step-by-step)"), fontWeight = FontWeight.Bold)
+                        }
+                        Icon(if (showHowTo) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, contentDescription = null)
+                    }
+                }
+                AnimatedVisibility(
+                    visible = showHowTo,
+                    enter = expandVertically(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    PrepGuideBox(tool, target, ar)
+                }
             }
+
             Row(
                 Modifier.fillMaxWidth().clickable { showWhy = true }.padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -167,6 +219,45 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                 ctx.prefs().edit().putBoolean(key, true).apply()
                 if (ai.isNotEmpty()) scheduleFollowUp(ctx, JSONObject(t.toString()).put("id", uid).put("followUpDays", 7))
             }) { Text(stringResource(R.string.done)) }
+        }
+    }
+}
+
+@Composable
+private fun PrepGuideBox(tool: String, target: String, ar: Boolean) {
+    fun tr(a: String, e: String) = if (ar) a else e
+    val phase by rememberInfiniteTransition(label = "prep").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(2200, easing = LinearEasing)), label = "p"
+    )
+    Column(
+        Modifier.fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        StepRow(1, tr("التذويب في جردل بره", "Pre-mix in a bucket"),
+            tr("هات جردل فيه نصه مية نظيفة، حط الجرعة وقلّب كويس لحد ما تدوب خالص.", "Fill a bucket halfway with clean water, add the dose, and stir well."), phase)
+        StepRow(2, tr("الإضافة للخزان", "Pour into the tank"),
+            tr("املا خزان ($tool) لتلتينه مية، صب المحلول اللي دوبته، وبعدين كمّل المية.", "Fill the tank ($tool) 2/3 with water, add the mix, then top up."), phase)
+        StepRow(3, tr("وقت الرش والجو", "Best spraying time"),
+            tr("رش الصبح بدري أو آخر النهار في جو هادي من غير هوا شديد أو مطر.", "Spray early morning or late afternoon with calm wind and no rain."), phase)
+        StepRow(4, tr("طريقة الرش", "Where to spray"),
+            tr("ركّز على: $target. غطّي كويس من غير ما المبيد يقطّر على الأرض.", "Focus on: $target. Coat evenly without heavy runoff."), phase)
+    }
+}
+
+@Composable
+private fun StepRow(num: Int, title: String, desc: String, phase: Float) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Canvas(Modifier.size(34.dp)) {
+            val c = Offset(size.width / 2, size.height / 2)
+            val pulse = 1f + 0.14f * kotlin.math.sin((phase + num * 0.25f) * 6.2832f)
+            drawCircle(Color(0xFF3DA35D).copy(alpha = 0.20f), 15.dp.toPx() * pulse, c)
+            drawCircle(Color(0xFF1B5E3F), 11.dp.toPx(), c)
+        }
+        Column(Modifier.weight(1f)) {
+            Text("$num. $title", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(desc, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -247,8 +338,8 @@ private fun ProductBox(slot: String, name: String, ai: String, p: JSONObject, fa
                     Text(tr("حجم العبوة المختارة: ", "Pack Size: ") + "${fmt(pack.num(), ar, 0)} $unit")
                     Text(tr("السعر التقريبي: ", "Approx. Price: ") + fmt(price.num(), ar, 0) + tr(" ج.م", " EGP"))
                     Text(tr("في التحضيرة الواحدة: ", "Per full tank batch: ") + "${fmt(d.perTank, ar)} $unit")
-                    Text(tr("نصيحة أمان: راجع دائماً ملصق العبوة الأصلي وتأكد من فترة الأمان قبل الجمع ولا تخلط مبيدات بدون استشارة مهندس زراعي.",
-                        "Safety note: Always read the physical product label, follow the pre-harvest interval (PHI), and avoid unverified mixes."))
+                    Text(tr("نصيحة أمان: الجرعة الافتراضية استرشادية؛ راجع ملصق العبوة الأصلي وتأكد من فترة الأمان قبل الجمع.",
+                        "Safety note: Default dose is a guideline; always check the product label and pre-harvest interval (PHI)."))
                 }
             },
             confirmButton = { TextButton(onClick = { showInfo = false }) { Text(tr("إغلاق", "Close")) } }
@@ -264,10 +355,11 @@ private fun ProductBox(slot: String, name: String, ai: String, p: JSONObject, fa
                 }
             }
             Text(tr("المادة الفعالة: ", "Active: ") + ai)
-            if (trial) Text("\u26a0 " + tr("اسم وحجم وسعر تجريبي، عدّله بالحقيقي", "Placeholder brand, pack and price: replace with real ones"),
-                color = Color(0xFFC93B3B))
+            if (trial) Text("\u26a0 " + tr("اسم وسعر تجريبي — الجرعة الافتراضية استرشادية، عدّلها لو الملصق مختلف",
+                "Placeholder brand/price — default rate is a guideline, adjust if label differs"),
+                color = Color(0xFFC93B3B), style = MaterialTheme.typography.labelSmall)
 
-            Text(tr("أحجام العبوة الشائعة (أو اكتب يدوي تحت):", "Common pack sizes (or enter manually):"), style = MaterialTheme.typography.labelSmall)
+            Text(tr("اختر حجم العبوة أو اكتب الحجم يدوياً تحت:", "Pick pack size or enter custom below:"), style = MaterialTheme.typography.labelSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("250", "500", "1000").forEach { sz ->
                     FilterChip(
@@ -278,10 +370,10 @@ private fun ProductBox(slot: String, name: String, ai: String, p: JSONObject, fa
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NumField(pack, tr("سعة العبوة ($unit)", "Pack ($unit)"), Modifier.weight(1f)) { pack = it; save("pack", it) }
+                NumField(pack, tr("سعة العبوة ($unit)", "Custom Pack ($unit)"), Modifier.weight(1f)) { pack = it; save("pack", it) }
                 NumField(price, tr("سعرها (ج)", "Price (EGP)"), Modifier.weight(1f)) { price = it; save("price", it) }
             }
-            NumField(rate, tr("الجرعة ($unit)", "Dose ($unit)"), Modifier.fillMaxWidth()) { rate = it; save("rate", it) }
+            NumField(rate, tr("الجرعة الافتراضية ($unit) — قابلة للتعديل", "Default Dose ($unit) — editable"), Modifier.fillMaxWidth()) { rate = it; save("rate", it) }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(
                     "per1L" to tr("لكل لتر", "per 1 L"),
@@ -291,9 +383,7 @@ private fun ProductBox(slot: String, name: String, ai: String, p: JSONObject, fa
                     FilterChip(basis == id, { basis = id; save("basis", id) }, { Text(label) })
                 }
             }
-            if (rate.num() <= 0)
-                Text(tr("اكتب الجرعة المكتوبة على ملصق العبوة لحساب الكميات.", "Enter the dose printed on the label to get quantities."))
-            else if (farm.water.num() <= 0)
+            if (farm.water.num() <= 0)
                 Text(tr("اكتب ماء الفدان في الأعلى لإكمال الحساب.", "Enter water per feddan at the top to finish the calculation."))
 
             Text(tr("عدد التحضيرات للأرض: ", "Total tank batches: ") + batchText(d.tanks, ar), fontWeight = FontWeight.SemiBold)
