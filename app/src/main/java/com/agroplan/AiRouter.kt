@@ -53,6 +53,15 @@ object AiRouter {
     private const val PREF_OR_CACHE_TEXT_TS = "ai_or_models_text_ts"
     private const val PREF_OR_CACHE_VISION_TS = "ai_or_models_vision_ts"
 
+    enum class KeyState { OK, BUSY, EXPIRED, EMPTY }
+
+    data class KeyHealth(
+        val provider: String,
+        val state: KeyState,
+        val label: String,
+        val detail: String
+    )
+
     private fun todayKey(): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(Date())
 
@@ -275,7 +284,6 @@ object AiRouter {
                 return AiResult(true, text, "gemini ($model)")
             }
             lastErr = "$model → $errMsg"
-            // Stop immediately on auth/DNS/timeout so we switch providers fast
             if (code == 401 || code == 403 || code == -1 || code == -2) {
                 return AiResult(false, "", "gemini", lastErr)
             }
@@ -695,5 +703,64 @@ object AiRouter {
         } finally {
             conn.disconnect()
         }
+    }
+
+    // --- Key Health Checker (🟢 / 🟡 / 🔴 / ⚪) ---
+    suspend fun checkAllKeys(ctx: Context): List<KeyHealth> = withContext(Dispatchers.IO) {
+        listOf("openrouter", "gemini", "github").map { checkKeyHealth(ctx, it) }
+    }
+
+    suspend fun checkKeyHealth(ctx: Context, provider: String): KeyHealth = withContext(Dispatchers.IO) {
+        val key = getKey(ctx, provider)
+        if (key.isBlank()) {
+            return@withContext KeyHealth(provider, KeyState.EMPTY, "⚪ غير مضاف", "أضف المفتاح الأول")
+        }
+        return@withContext try {
+            when (provider) {
+                "openrouter" -> {
+                    val (code, body) = getJson(
+                        "https://openrouter.ai/api/v1/auth/key",
+                        mapOf("Authorization" to "Bearer $key")
+                    )
+                    classifyKeyCode(provider, code, body)
+                }
+                "gemini" -> {
+                    val (code, body) = getJson(
+                        "https://generativelanguage.googleapis.com/v1beta/models",
+                        mapOf("x-goog-api-key" to key)
+                    )
+                    classifyKeyCode(provider, code, body)
+                }
+                "github" -> {
+                    val outcome = sendOpenAiCompatible(
+                        url = "https://models.github.ai/inference/chat/completions",
+                        key = key,
+                        model = "openai/gpt-4o-mini",
+                        prompt = "hi",
+                        base64List = emptyList(),
+                        extraHeaders = mapOf(
+                            "Accept" to "application/json",
+                            "X-GitHub-Api-Version" to "2022-11-28"
+                        )
+                    )
+                    if (outcome.ok) KeyHealth(provider, KeyState.OK, "🟢 شغال", "جاهز للاستخدام")
+                    else classifyKeyCode(provider, outcome.code, outcome.err)
+                }
+                else -> KeyHealth(provider, KeyState.EXPIRED, "🔴 خطأ", "مزود غير معروف")
+            }
+        } catch (_: UnknownHostException) {
+            KeyHealth(provider, KeyState.BUSY, "🟡 مفيش نت", "تأكد من الاتصال")
+        } catch (_: SocketTimeoutException) {
+            KeyHealth(provider, KeyState.BUSY, "🟡 مشغول", "انتهت مهلة الاتصال")
+        } catch (e: Exception) {
+            KeyHealth(provider, KeyState.BUSY, "🟡 خطأ مؤقت", e.message?.take(60) ?: "تعذر الفحص")
+        }
+    }
+
+    private fun classifyKeyCode(provider: String, code: Int, body: String): KeyHealth = when {
+        code in 200..299 -> KeyHealth(provider, KeyState.OK, "🟢 شغال", "المفتاح سليم ومتصل")
+        code == 429 || code in 500..504 -> KeyHealth(provider, KeyState.BUSY, "🟡 مشغول", "ضغط أو حد مؤقت ($code)")
+        code == 401 || code == 402 || code == 403 -> KeyHealth(provider, KeyState.EXPIRED, "🔴 منتهي/مرفوض", "راجع المفتاح أو الصلاحية ($code)")
+        else -> KeyHealth(provider, KeyState.BUSY, "🟡 رد غير متوقع", body.replace(Regex("\\s+"), " ").take(60))
     }
 }
