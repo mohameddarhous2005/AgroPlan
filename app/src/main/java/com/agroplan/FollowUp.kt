@@ -1,9 +1,12 @@
 package com.agroplan
+import android.Manifest
 import android.app.*
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
+import android.os.Build
 import androidx.work.*
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
@@ -19,6 +22,13 @@ fun scheduleFollowUp(ctx: Context, t: JSONObject) {
     WorkManager.getInstance(ctx).enqueueUniqueWork(t.getString("id"), ExistingWorkPolicy.REPLACE, work)
 }
 
+fun testFollowUpNow(ctx: Context, id: String = "test_notif", arText: String = "تجربة إشعار متابعة الرش", enText: String = "Test follow-up notification") {
+    val work = OneTimeWorkRequestBuilder<FollowUpWorker>()
+        .setInputData(workDataOf("id" to id, "ar" to arText, "en" to enText))
+        .build()
+    WorkManager.getInstance(ctx).enqueue(work)
+}
+
 class FollowUpActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getStringExtra("id") ?: return
@@ -29,7 +39,7 @@ class FollowUpActionReceiver : BroadcastReceiver() {
             ACTION_FOLLOW_SKIP -> prefs.edit().putString("follow_status_$id", "skipped").apply()
         }
         val nm = context.getSystemService(NotificationManager::class.java)
-        nm.cancel(notifId)
+        nm?.cancel(notifId)
     }
 }
 
@@ -37,9 +47,17 @@ class FollowUpWorker(ctx: Context, p: WorkerParameters) : Worker(ctx, p) {
     override fun doWork(): Result {
         val c = applicationContext.localized()
         val id = inputData.getString("id") ?: return Result.failure()
+        if (Build.VERSION.SDK_INT >= 33 &&
+            applicationContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return Result.success()
+        }
+
         val notifId = id.hashCode()
-        val nm = c.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel("follow", c.getString(R.string.app), NotificationManager.IMPORTANCE_DEFAULT))
+        val nm = c.getSystemService(NotificationManager::class.java) ?: return Result.failure()
+        nm.createNotificationChannel(
+            NotificationChannel("follow", c.getString(R.string.app), NotificationManager.IMPORTANCE_DEFAULT)
+        )
 
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val donePi = PendingIntent.getBroadcast(
@@ -81,7 +99,12 @@ class FollowUpWorker(ctx: Context, p: WorkerParameters) : Worker(ctx, p) {
             .addAction(doneAction)
             .addAction(skipAction)
             .build()
-        nm.notify(notifId, n)
+
+        try {
+            nm.notify(notifId, n)
+        } catch (_: SecurityException) {
+            return Result.success()
+        }
         return Result.success()
     }
 }
