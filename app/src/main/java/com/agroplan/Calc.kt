@@ -60,7 +60,7 @@ fun batchText(tanks: Double?, ar: Boolean): String {
         else -> if (ar) " + جزء من تحضيرة (${fmt(rem, true, 2)})" else " + partial batch (${fmt(rem, false, 2)})"
     }
     return when {
-        full == 0 && rem > 0.05 -> if (ar) "أقل من تحضيرة (${fmt(tanks, true, 2)})" else "Less than 1 batch (${fmt(tanks, false, 2)})"
+        full == 0 -> if (ar) "أقل من تحضيرة (${fmt(tanks, true, 2)})" else "Less than 1 batch (${fmt(tanks, false, 2)})"
         full == 1 -> (if (ar) "تحضيرة واحدة كاملة" else "1 full batch") + remLabel
         else -> (if (ar) "${digits(full.toString(), true)} تحضيرة كاملة" else "$full full batches") + remLabel
     }
