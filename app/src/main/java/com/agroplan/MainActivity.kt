@@ -1,6 +1,7 @@
 package com.agroplan
 import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
@@ -44,11 +45,22 @@ fun String.num() = map { if (it.isDigit()) Character.getNumericValue(it).toStrin
 
 class MainActivity : ComponentActivity() {
     private var today by mutableStateOf(Calendar.getInstance())
-    override fun onResume() { super.onResume(); today = Calendar.getInstance() }
+    private var notifGranted by mutableStateOf(true)
+
+    override fun onResume() {
+        super.onResume()
+        today = Calendar.getInstance()
+        notifGranted = if (Build.VERSION.SDK_INT >= 33) {
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        } else true
+    }
+
     override fun attachBaseContext(base: Context) = super.attachBaseContext(base.localized())
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        notifGranted = if (Build.VERSION.SDK_INT >= 33) {
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        } else true
         val crops = JSONArray(assets.open("plans.json").bufferedReader().use { it.readText() }).objects()
         setContent {
             val scheme = if (isSystemInDarkTheme())
@@ -60,6 +72,39 @@ class MainActivity : ComponentActivity() {
 
     private fun tr(ar: String, en: String) = if (lang() == "ar") ar else en
     private fun save(k: String, v: String) = prefs().edit().putString(k, v).apply()
+
+    @Composable
+    fun NotificationGateCard() {
+        var dismissed by remember { mutableStateOf(prefs().getBoolean("notif_gate_dismissed", false)) }
+        if (Build.VERSION.SDK_INT < 33 || notifGranted || dismissed) return
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    tr("\uD83D\uDD14 فعّل الإشعارات عشان ما تنساش ميعاد المتابعة", "\uD83D\uDD14 Enable notifications for follow-up alerts"),
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    tr("بنبعتلك تنبيه بعد الرش تقدر تسجّل منه «تم» أو «تخطي» من بره التطبيق.",
+                        "We send a reminder after spraying with quick Done / Skip actions."),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) }) {
+                        Text(tr("تفعيل", "Allow"))
+                    }
+                    TextButton(onClick = {
+                        dismissed = true
+                        prefs().edit().putBoolean("notif_gate_dismissed", true).apply()
+                    }) {
+                        Text(tr("لاحقاً", "Later"))
+                    }
+                }
+            }
+        }
+    }
 
     @Composable
     fun WeatherBanner() {
@@ -125,6 +170,7 @@ class MainActivity : ComponentActivity() {
                 Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                NotificationGateCard()
                 WeatherBanner()
                 if (crop == null) crops.forEach { Block(it) { selected = it.getString("id") } }
                 else key(selected) { Detail(crop) }
