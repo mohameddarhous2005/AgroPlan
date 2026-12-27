@@ -50,7 +50,7 @@ fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 
 fun String.num() = map { if (it.isDigit()) Character.getNumericValue(it).toString() else if (it == '\u066b') "." else it.toString() }.joinToString("").toDoubleOrNull() ?: 0.0
 
-private data class Region(val id: String, val ar: String, val en: String, val lat: String, val lon: String)
+ data class Region(val id: String, val ar: String, val en: String, val lat: String, val lon: String)
 
 private val regions = listOf(
     Region("sharqia", "العاشر / الشرقية", "10th / Sharqia", "30.30", "31.74"),
