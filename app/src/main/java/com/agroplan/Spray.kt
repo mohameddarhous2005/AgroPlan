@@ -1,5 +1,8 @@
 package com.agroplan
 import android.content.Intent
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
 import androidx.compose.animation.expandVertically
@@ -8,7 +11,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,13 +26,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -111,14 +119,34 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
     val uid = "${crop}_${t.getInt("month")}_${t.getString("en")}"
     val year = Calendar.getInstance().get(Calendar.YEAR)
     val key = "done_${year}_$uid"
+    val skipKey = "skip_${year}_$uid"
     val phiStartKey = "phi_start_${year}_$uid"
     val phiDaysKey = "phi_days_$uid"
+    val altNameKey = "alt_name_${year}_$uid"
+    val altPriceKey = "alt_price_${year}_$uid"
+    val extraDiseaseKey = "extra_disease_${year}_$uid"
+    val extraTreatKey = "extra_treat_${year}_$uid"
 
     var done by remember(key) { mutableStateOf(prefs.getBoolean(key, false)) }
+    var skipped by remember(skipKey) { mutableStateOf(prefs.getBoolean(skipKey, false)) }
     var phiStart by remember(phiStartKey) { mutableStateOf(prefs.getLong(phiStartKey, 0L)) }
     var phiDaysText by remember(phiDaysKey) { mutableStateOf(prefs.getString(phiDaysKey, "14") ?: "14") }
     var showWhy by remember { mutableStateOf(false) }
     var showHowTo by remember { mutableStateOf(false) }
+
+    // Custom/alternative product actually bought
+    var altName by remember(altNameKey) { mutableStateOf(prefs.getString(altNameKey, "") ?: "") }
+    var altPrice by remember(altPriceKey) { mutableStateOf(prefs.getString(altPriceKey, "") ?: "") }
+
+    // Post-spray photo follow-up & new disease treatment note
+    var followPhoto by remember(key) { mutableStateOf<Bitmap?>(null) }
+    var extraDisease by remember(extraDiseaseKey) { mutableStateOf(prefs.getString(extraDiseaseKey, "") ?: "") }
+    var extraTreat by remember(extraTreatKey) { mutableStateOf(prefs.getString(extraTreatKey, "") ?: "") }
+    var showFollowBox by remember { mutableStateOf(false) }
+
+    val followCamera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
+        if (bmp != null) followPhoto = bmp
+    }
 
     val followStatus = prefs.getString("follow_status_$uid", null)
     val tool = t.optString(if (ar) "toolAr" else "toolEn", if (ar) "موتور رش" else "Motor sprayer")
@@ -154,6 +182,14 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                 else
                     tr("\u23ed\ufe0f تم تخطي المتابعة", "\u23ed\ufe0f Follow-up skipped")
                 Text(badge, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
+            if (skipped && !done) {
+                Text(
+                    tr("\u23ed\ufe0f تم تخطي رشة الشهر ده", "\u23ed\ufe0f Skipped for this month"),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color(0xFFD97706),
+                    fontWeight = FontWeight.SemiBold
+                )
             }
             if (ai.isNotEmpty()) {
                 val treeNote = if (farm.trees.num() > 0) tr(" | الشجر: ", " | Trees: ") + fmt(farm.trees.num(), ar, 0) else ""
@@ -229,6 +265,47 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                     Text("\uD83D\uDCA7 " + tr("رش بعد الري والأرض رطبة", "Spray after irrigation, on moist soil"))
                 if (crop == "mandarin") Text(stringResource(R.string.unsafe), color = Color(0xFFC93B3B))
                 Products(uid, name, ai, t, farm, ar, low)
+
+                // Alternative / custom product input if user bought something else
+                OutlinedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            tr("جبت دواء بديل مش من القائمة؟ (اختياري)", "Bought a different product? (optional)"),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = altName,
+                                onValueChange = {
+                                    altName = it
+                                    prefs.edit().putString(altNameKey, it).apply()
+                                },
+                                label = { Text(tr("اسم الدواء البديل", "Alt. name")) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1.4f)
+                            )
+                            NumField(
+                                value = altPrice,
+                                label = tr("السعر (ج)", "Price"),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                altPrice = it
+                                prefs.edit().putString(altPriceKey, it).apply()
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Show saved alternative product summary once recorded
+            if (done && altName.isNotBlank()) {
+                val pText = if (altPrice.isNotBlank()) " — ${digits(altPrice, ar)}" + tr(" ج.م", " EGP") else ""
+                Text(
+                    tr("\uD83D\uDCE6 الدواء المستخدم: $altName$pText", "\uD83D\uDCE6 Used product: $altName$pText"),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
 
             // PHI countdown box after spraying
@@ -263,13 +340,99 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                 }
             }
 
-            Button(enabled = !done, onClick = {
-                done = true
-                val now = System.currentTimeMillis()
-                phiStart = now
-                prefs.edit().putBoolean(key, true).putLong(phiStartKey, now).apply()
-                if (ai.isNotEmpty()) scheduleFollowUp(ctx, JSONObject(t.toString()).put("id", uid).put("followUpDays", 7))
-            }) { Text(if (done) tr("\u2705 تم تسجيل الرش", "\u2705 Recorded") else stringResource(R.string.done)) }
+            // Post-spray photo follow-up & extra disease/treatment note
+            if (done) {
+                OutlinedButton(
+                    onClick = { showFollowBox = !showFollowBox },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        tr("\uD83D\uDCF8 متابعة المحصول بالصور / مرض جديد", "\uD83D\uDCF8 Photo Follow-up / New Issue") +
+                            if (showFollowBox) " \u25b2" else " \u25bc"
+                    )
+                }
+                if (extraDisease.isNotBlank() || extraTreat.isNotBlank()) {
+                    Text(
+                        tr("\u26a0\ufe0f ملاحظة مضافة للخطة: ", "\u26a0\ufe0f Added note: ") +
+                            listOf(extraDisease, extraTreat).filter { it.isNotBlank() }.joinToString(" \u2192 "),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFFD97706)
+                    )
+                }
+                AnimatedVisibility(showFollowBox) {
+                    OutlinedCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(
+                                Modifier.fillMaxWidth().height(110.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                                    .clickable { followCamera.launch(null) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (followPhoto != null) {
+                                    Image(followPhoto!!.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                } else {
+                                    Text(tr("\uD83D\uDCF8 اضغط لتصوير المحصول بعد الرش", "\uD83D\uDCF8 Tap to capture post-spray photo"),
+                                        style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                            OutlinedTextField(
+                                value = extraDisease,
+                                onValueChange = {
+                                    extraDisease = it
+                                    prefs.edit().putString(extraDiseaseKey, it).apply()
+                                },
+                                label = { Text(tr("ظهر مرض تاني؟ (مثال: بياض / عنكبوت)", "New disease seen? (optional)")) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = extraTreat,
+                                onValueChange = {
+                                    extraTreat = it
+                                    prefs.edit().putString(extraTreatKey, it).apply()
+                                },
+                                label = { Text(tr("العلاج المضاف للخطة (مثال: كبريت / أبامكتين)", "Added treatment (optional)")) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Done + Skip buttons side by side
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = !done,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        done = true
+                        skipped = false
+                        val now = System.currentTimeMillis()
+                        phiStart = now
+                        prefs.edit()
+                            .putBoolean(key, true)
+                            .putBoolean(skipKey, false)
+                            .putLong(phiStartKey, now)
+                            .apply()
+                        if (ai.isNotEmpty()) scheduleFollowUp(ctx, JSONObject(t.toString()).put("id", uid).put("followUpDays", 7))
+                    }
+                ) {
+                    Text(if (done) tr("\u2705 تم تسجيل الرش", "\u2705 Recorded") else stringResource(R.string.done))
+                }
+                if (!done) {
+                    OutlinedButton(
+                        onClick = {
+                            skipped = !skipped
+                            prefs.edit().putBoolean(skipKey, skipped).apply()
+                        },
+                        modifier = Modifier.weight(0.75f)
+                    ) {
+                        Text(if (skipped) tr("تراجع", "Undo") else tr("تخطي", "Skip"))
+                    }
+                }
+            }
         }
     }
 }
