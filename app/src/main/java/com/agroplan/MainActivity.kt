@@ -47,6 +47,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 fun Context.prefs() = getSharedPreferences("agro", Context.MODE_PRIVATE)
 fun Context.lang() = prefs().getString("lang", "ar")!!
@@ -78,6 +79,63 @@ private val mixMaterials = listOf(
     "acidic" to ("مبيد حامضي / حشري عضوي" to "Acidic / Organophosphate"),
     "calcium" to ("كالسيوم / نترات كالسيوم" to "Calcium nitrate"),
     "phosphorus" to ("فسفور / بوتاسيوم عالي" to "Phosphorus / High K")
+)
+
+private data class FastCrop(
+    val id: String,
+    val icon: String,
+    val ar: String,
+    val en: String,
+    val days: Int,
+    val tipAr: String,
+    val tipEn: String
+)
+
+private val fastWinterCrops = listOf(
+    FastCrop("radish", "\uD83E\uDED8", "فجل", "Radish", 30,
+        "ري خفيف منتظم عشان الجذور ما تتشققش. يجمع خلال 25–35 يوم.",
+        "Light regular watering to avoid cracking. Harvest in 25–35 days."),
+    FastCrop("arugula", "\uD83C\uDF3F", "جرجير", "Arugula", 35,
+        "أول حش بعد 30–35 يوم وممكن يتحش أكتر من مرة لو الأرض طينية مخدومة.",
+        "First cut in 30–35 days; multiple cuts possible in fertile soil."),
+    FastCrop("lettuce", "\uD83E\uDD6C", "خس", "Lettuce", 65,
+        "حافظ على رطوبة خفيفة وتجنب العطش أو التغريق. يجمع خلال 60–70 يوم.",
+        "Keep soil evenly moist. Avoid stress. Ready in 60–70 days."),
+    FastCrop("peas", "\uD83E\uDEDB", "بسلة", "Peas", 75,
+        "تحتاج خدمة خفيفة وري منتظم وقت التزهير والعقد بدون زيادة أزوت.",
+        "Moderate irrigation during flowering; avoid excess nitrogen."),
+    FastCrop("carrot", "\uD83E\uDD55", "جزر", "Carrot", 95,
+        "نخفف النباتات بعد الإنبات ونروي بانتظام عشان الجذور تطلع مستقيمة وناعمة.",
+        "Thin seedlings early and water evenly for smooth straight roots.")
+)
+
+private data class BananaWeek(val week: Int, val arTitle: String, val enTitle: String, val arDesc: String, val enDesc: String)
+
+private val bananaPlantingWeeks = listOf(
+    BananaWeek(1, "تنظيف وتجهيز الأرض", "Clear & level land",
+        "إزالة بقايا المحصول الشتوي (جزر/بسلة/جرجير) وحرث الأرض وتنعيمها.",
+        "Clear winter crop residue, plow, and level the plot."),
+    BananaWeek(2, "الحرث العميق والتشميس", "Deep plowing & solarizing",
+        "حرث تحت التربة وتشميس الأرض عدة أيام لتهوية التربة الطينية.",
+        "Subsoil plow and let soil aerate in the sun."),
+    BananaWeek(3, "الخدمة العضوية والفوسفات", "Organic manure & P",
+        "نثر سماد عضوي متحلل + سوبر فوسفات وكبريت زراعي وتقليبهم في الأرض.",
+        "Apply well-rotted compost, superphosphate, and sulfur."),
+    BananaWeek(4, "تخطيط الجور وشبكة الري", "Mark holes & irrigation",
+        "تحديد مسافات الزراعة وتجهيز خطوط الري وتطهيرها قبل الغرس.",
+        "Mark planting spacing and prepare/flush irrigation lines."),
+    BananaWeek(5, "حفر الجور وخلط التربة", "Dig & prep holes",
+        "حفر الجور وتجهيز خلطة ردم غنية ونظيفة قبل وصول الشتلات.",
+        "Dig planting holes and mix clean enriched backfill."),
+    BananaWeek(6, "حجز واختيار الشتلات", "Select healthy plants",
+        "اختيار شتلات أنسجة أو خلفات خالية من الأمراض والفيروسات.",
+        "Source certified tissue-culture plants or clean suckers."),
+    BananaWeek(7, "أسبوع الغرس (مارس)", "Planting week (March)",
+        "الزراعة في جو معتدل، ضغط خفيف حول الجذر، وريّـة غسيل/تثبيت فورية.",
+        "Plant in mild weather, firm gently, and water immediately."),
+    BananaWeek(8, "الرعاية الأولية والترقيع", "Early care & gap-fill",
+        "متابعة الإنبات بعد الغرس، الترقيع لو في غيبة، وري خفيف منتظم.",
+        "Monitor sprouting, replace gaps, and maintain light watering.")
 )
 
 private fun checkMix(a: String, b: String, ar: Boolean): Triple<String, String, Color> {
@@ -432,7 +490,16 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    fun QuickDock(onShop: () -> Unit, onLedger: () -> Unit, onBackup: () -> Unit, onHistory: () -> Unit, onMix: () -> Unit, onScanner: () -> Unit) {
+    fun QuickDock(
+        onShop: () -> Unit,
+        onLedger: () -> Unit,
+        onBackup: () -> Unit,
+        onHistory: () -> Unit,
+        onMix: () -> Unit,
+        onScanner: () -> Unit,
+        onSeasonal: () -> Unit,
+        onTestNotif: () -> Unit
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 DockButton("\uD83D\uDED2", tr("المشتريات", "Shopping"), Modifier.weight(1f), onShop)
@@ -440,8 +507,28 @@ class MainActivity : ComponentActivity() {
                 DockButton("\uD83D\uDCBE", tr("نسخ احتياطي", "Backup"), Modifier.weight(1f), onBackup)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                DockButton("\uD83D\uDCCB", tr("سجل الرش وتقرير المهندس", "Spray History & Report"), Modifier.weight(1f), onHistory)
-                DockButton("\uD83E\uDDEA", tr("فحص خلط المبيدات", "Mix Check"), Modifier.weight(1f), onMix)
+                DockButton("\uD83D\uDCCB", tr("سجل الرش", "History"), Modifier.weight(1f), onHistory)
+                DockButton("\uD83E\uDDEA", tr("فحص الخلط", "Mix Check"), Modifier.weight(1f), onMix)
+                DockButton("\uD83D\uDD14", tr("تجربة إشعار", "Test Alert"), Modifier.weight(1f), onTestNotif)
+            }
+            // Phase 5C: Fast winter crops & weekly banana planting timeline
+            Surface(
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onSeasonal),
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xFF1B5E3F).copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, Color(0xFF3DA35D).copy(alpha = 0.45f))
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("\uD83C\uDF31", style = MaterialTheme.typography.headlineSmall)
+                    Column(Modifier.weight(1f)) {
+                        Text(tr("الزراعات الشتوية وغرس الموز (Phase 5C)", "Winter Crops & Banana Plan"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                        Text(tr("متابعة باليوم: جزر، بسلة، فجل، خس، جرجير + جدول غرس الموز بالأسبوع", "Day tracking: carrot, peas, radish, lettuce, arugula + weekly banana plan"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
             // Single box with toggle for both camera features
             Surface(
@@ -496,6 +583,7 @@ class MainActivity : ComponentActivity() {
         var showHistory by remember { mutableStateOf(false) }
         var showMix by remember { mutableStateOf(false) }
         var showScanner by remember { mutableStateOf(false) }
+        var showSeasonal by remember { mutableStateOf(false) }
         var ledgerVersion by remember { mutableIntStateOf(0) }
 
         val crop = crops.firstOrNull { it.getString("id") == selected }
@@ -507,6 +595,7 @@ class MainActivity : ComponentActivity() {
         if (showHistory) SprayHistorySheet(crops) { showHistory = false }
         if (showMix) MixCheckDialog { showMix = false }
         if (showScanner) SmartScannerDialog(crops) { showScanner = false }
+        if (showSeasonal) SeasonalSheet { showSeasonal = false }
 
         Scaffold(topBar = {
             TopAppBar(
@@ -535,7 +624,15 @@ class MainActivity : ComponentActivity() {
                         onBackup = { showBackup = true },
                         onHistory = { showHistory = true },
                         onMix = { showMix = true },
-                        onScanner = { showScanner = true }
+                        onScanner = { showScanner = true },
+                        onSeasonal = { showSeasonal = true },
+                        onTestNotif = {
+                            if (Build.VERSION.SDK_INT >= 33 && !notifGranted) {
+                                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+                            } else {
+                                testFollowUpNow(this@MainActivity)
+                            }
+                        }
                     )
                     Text(
                         tr("المحاصيل المسجّلة", "Your Crops"),
@@ -550,10 +647,155 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun SeasonalSheet(onDismiss: () -> Unit) {
+        val ar = lang() == "ar"
+        var tab by remember { mutableIntStateOf(0) } // 0 = Fast winter crops, 1 = Banana weekly plan
+        var refreshTick by remember { mutableIntStateOf(0) }
+
+        ModalBottomSheet(onDismissRequest = onDismiss) {
+            Column(
+                Modifier.padding(20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    tr("\uD83C\uDF31 الزراعات الشتوية وغرس الموز", "\uD83C\uDF31 Winter Crops & Banana Plan"),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = tab == 0,
+                        onClick = { tab = 0 },
+                        label = { Text(tr("محاصيل شتوية (باليوم)", "Winter (by Day)")) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = tab == 1,
+                        onClick = { tab = 1 },
+                        label = { Text(tr("غرس الموز (بالأسبوع)", "Banana (by Week)")) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                if (tab == 0) {
+                    Text(
+                        tr("اضغط «بدء الزراعة اليوم» عشان يبدأ عدّاد الأيام للجمع لكل محصول.", "Tap 'Start Today' to begin the harvest day counter for each crop."),
+                        style = MaterialTheme.typography.bodySmall, color = Color.Gray
+                    )
+                    key(refreshTick) {
+                        fastWinterCrops.forEach { fc ->
+                            val startKey = "fast_start_${fc.id}"
+                            val startTs = prefs().getLong(startKey, 0L)
+                            val elapsed = if (startTs > 0L) TimeUnit.MILLISECONDS.toDays((System.currentTimeMillis() - startTs).coerceAtLeast(0L)).toInt() else 0
+                            val remaining = (fc.days - elapsed).coerceAtLeast(0)
+                            val progress = if (startTs > 0L) (elapsed.toFloat() / fc.days.toFloat()).coerceIn(0f, 1f) else 0f
+
+                            OutlinedCard(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text("${fc.icon} ${if (ar) fc.ar else fc.en}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            tr("الدورة: ${digits(fc.days.toString(), ar)} يوم", "${fc.days} days"),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Text(if (ar) fc.tipAr else fc.tipEn, style = MaterialTheme.typography.bodySmall)
+                                    if (startTs > 0L) {
+                                        LinearProgressIndicator(
+                                            progress = { progress },
+                                            modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
+                                        )
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                if (remaining == 0) tr("\u2705 جاهز للجمع دلوقتي!", "\u2705 Ready to harvest!")
+                                                else tr("يوم ${digits(elapsed.toString(), ar)} من ${digits(fc.days.toString(), ar)} (فاضل ${digits(remaining.toString(), ar)} يوم)",
+                                                    "Day $elapsed / ${fc.days} ($remaining left)"),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (remaining == 0) Color(0xFF1B5E3F) else MaterialTheme.colorScheme.primary
+                                            )
+                                            TextButton(onClick = {
+                                                prefs().edit().remove(startKey).apply()
+                                                refreshTick++
+                                            }) { Text(tr("تصفير", "Reset")) }
+                                        }
+                                    } else {
+                                        Button(
+                                            onClick = {
+                                                prefs().edit().putLong(startKey, System.currentTimeMillis()).apply()
+                                                refreshTick++
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) { Text(tr("بدء الزراعة اليوم", "Start Today")) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    val doneWeeks = bananaPlantingWeeks.count { prefs().getBoolean("banana_w_${it.week}", false) }
+                    Text(
+                        tr("جدول تجهيز وزراعة الموز (8 أسابيع — هدف مارس):", "Banana planting prep (8 weeks — March target):"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    LinearProgressIndicator(
+                        progress = { doneWeeks.toFloat() / bananaPlantingWeeks.size.toFloat() },
+                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
+                    )
+                    Text(
+                        tr("مكتمل ${digits(doneWeeks.toString(), ar)} من ${digits(bananaPlantingWeeks.size.toString(), ar)} أسابيع",
+                            "$doneWeeks / ${bananaPlantingWeeks.size} weeks completed"),
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary
+                    )
+
+                    key(refreshTick) {
+                        bananaPlantingWeeks.forEach { bw ->
+                            val wKey = "banana_w_${bw.week}"
+                            val checked = prefs().getBoolean(wKey, false)
+                            Card(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    prefs().edit().putBoolean(wKey, !checked).apply()
+                                    refreshTick++
+                                },
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (checked) Color(0xFF1B5E3F).copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface
+                                ),
+                                border = BorderStroke(1.dp, if (checked) Color(0xFF3DA35D) else Color.Gray.copy(alpha = 0.25f))
+                            ) {
+                                Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Checkbox(
+                                        checked = checked,
+                                        onCheckedChange = {
+                                            prefs().edit().putBoolean(wKey, it).apply()
+                                            refreshTick++
+                                        }
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            tr("أسبوع ${digits(bw.week.toString(), ar)}: ${bw.arTitle}", "Week ${bw.week}: ${bw.enTitle}"),
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        Text(if (ar) bw.arDesc else bw.enDesc, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text(tr("إغلاق", "Close")) }
+            }
+        }
+    }
+
     @Composable
     private fun SmartScannerDialog(crops: List<JSONObject>, onDismiss: () -> Unit) {
         val ar = lang() == "ar"
-        // 0 = Bottle check, 1 = Tree disease check
         var mode by remember { mutableIntStateOf(0) }
         var activeSlot by remember { mutableIntStateOf(0) }
 
@@ -567,13 +809,11 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Bottle manual inspection checklist
         var sealOk by remember { mutableStateOf(true) }
         var expiryOk by remember { mutableStateOf(true) }
         var printOk by remember { mutableStateOf(true) }
         var regNumOk by remember { mutableStateOf(true) }
 
-        // Tree quick checklist
         var selectedTree by remember { mutableStateOf(crops.firstOrNull()?.getString("id") ?: "orange") }
         var symSpots by remember { mutableStateOf(false) }
         var symYellow by remember { mutableStateOf(false) }
@@ -585,7 +825,6 @@ class MainActivity : ComponentActivity() {
             title = { Text(tr("\uD83D\uDCF7 الكاميرا الذكية", "\uD83D\uDCF7 Smart Camera")) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    // Toggle between the two camera modes in one box
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(
                             selected = mode == 0,
