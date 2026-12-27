@@ -50,6 +50,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -561,6 +562,65 @@ class MainActivity : ComponentActivity() {
             }
         }
         return out.toString(2)
+    }
+
+    // --- External AI Share & Key Status Checker ---
+    private fun shareToExternalAi(prompt: String, targetPackage: String? = null) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, prompt)
+            if (!targetPackage.isNullOrBlank()) setPackage(targetPackage)
+        }
+        try {
+            startActivity(if (targetPackage != null) intent else Intent.createChooser(intent, tr("اختر تطبيق AI", "Choose AI app")))
+        } catch (_: Exception) {
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, prompt), tr("اختر تطبيق AI", "Choose AI app")))
+        }
+    }
+
+    private suspend fun checkKeyStatus(provider: String, key: String): String = withContext(Dispatchers.IO) {
+        val clean = key.trim()
+        if (clean.isBlank()) return@withContext "empty"
+        try {
+            val url = when (provider) {
+                "openrouter" -> URL("https://openrouter.ai/api/v1/auth/key")
+                "gemini" -> URL("https://generativelanguage.googleapis.com/v1beta/models?key=$clean")
+                "github" -> URL("https://models.inference.ai.azure.com/models")
+                else -> return@withContext "empty"
+            }
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 6000
+                readTimeout = 6000
+                when (provider) {
+                    "openrouter", "github" -> setRequestProperty("Authorization", "Bearer $clean")
+                }
+            }
+            val code = conn.responseCode
+            conn.disconnect()
+            when (code) {
+                in 200..299 -> "ok"        // 🟢 شغال
+                429, 503 -> "busy"          // 🟡 مشغول / حد مؤقت
+                401, 403 -> "expired"       // 🔴 منتهي / غير صالح
+                else -> "expired"
+            }
+        } catch (_: Exception) {
+            "busy" // 🟡 تايم أوت أو شبكة ضعيفة
+        }
+    }
+
+    @Composable
+    private fun KeyStatusDot(status: String) {
+        val (color, label) = when (status) {
+            "ok" -> Color(0xFF22C55E) to tr("شغال", "Active")
+            "busy" -> Color(0xFFEAB308) to tr("مشغول / حد مؤقت", "Busy / Limit")
+            "expired" -> Color(0xFFEF4444) to tr("منتهي / خطأ", "Expired / Invalid")
+            else -> Color(0xFF9CA3AF) to tr("غير مضاف", "Empty")
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+            Text(label, color = color, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+        }
     }
 
     private fun importPrefsJson(raw: String): Boolean {
@@ -1747,12 +1807,19 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun AiSettingsDialog(onDismiss: () -> Unit) {
         val ctx = this@MainActivity
+        val scope = rememberCoroutineScope()
         var geminiKey by remember { mutableStateOf(AiRouter.getKey(ctx, "gemini")) }
         var githubKey by remember { mutableStateOf(AiRouter.getKey(ctx, "github")) }
         var openRouterKey by remember { mutableStateOf(AiRouter.getKey(ctx, "openrouter")) }
         var mode by remember { mutableStateOf(AiRouter.getMode(ctx)) }
         var selected by remember { mutableStateOf(AiRouter.getSelected(ctx)) }
         var dailyLimitText by remember { mutableStateOf(AiRouter.getDailyLimit(ctx).toString()) }
+
+        var orStatus by remember { mutableStateOf(prefs().getString("key_st_openrouter", if (openRouterKey.isBlank()) "empty" else "busy") ?: "empty") }
+        var gmStatus by remember { mutableStateOf(prefs().getString("key_st_gemini", if (geminiKey.isBlank()) "empty" else "busy") ?: "empty") }
+        var ghStatus by remember { mutableStateOf(prefs().getString("key_st_github", if (githubKey.isBlank()) "empty" else "busy") ?: "empty") }
+        var checking by remember { mutableStateOf(false) }
+
         val used = AiRouter.getTodayUsage(ctx)
         val limit = dailyLimitText.toIntOrNull()?.coerceAtLeast(5) ?: AiRouter.getDailyLimit(ctx)
         val ratio = (used.toFloat() / limit.toFloat()).coerceIn(0f, 1f)
@@ -1774,6 +1841,30 @@ class MainActivity : ComponentActivity() {
                                 color = if (ratio >= 0.8f) Color(0xFFC93B3B) else MaterialTheme.colorScheme.primary
                             )
                         }
+                    }
+
+                    Button(
+                        enabled = !checking,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        onClick = {
+                            checking = true
+                            orStatus = if (openRouterKey.isBlank()) "empty" else "busy"
+                            gmStatus = if (geminiKey.isBlank()) "empty" else "busy"
+                            ghStatus = if (githubKey.isBlank()) "empty" else "busy"
+                            scope.launch {
+                                val r1 = checkKeyStatus("openrouter", openRouterKey)
+                                val r2 = checkKeyStatus("gemini", geminiKey)
+                                val r3 = checkKeyStatus("github", githubKey)
+                                orStatus = r1; gmStatus = r2; ghStatus = r3
+                                save("key_st_openrouter", r1)
+                                save("key_st_gemini", r2)
+                                save("key_st_github", r3)
+                                checking = false
+                            }
+                        }
+                    ) {
+                        Text(if (checking) tr("جارٍ فحص المفاتيح...", "Checking keys...") else tr("\uD83D\uDD0D فحص حالة المفاتيح الآن", "\uD83D\uDD0D Check Keys Status"))
                     }
 
                     Text(tr("وضع التشغيل:", "Routing mode:"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
@@ -1798,6 +1889,10 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxWidth()
                     )
 
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("OpenRouter", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        KeyStatusDot(orStatus)
+                    }
                     OutlinedTextField(
                         value = openRouterKey,
                         onValueChange = { openRouterKey = it },
@@ -1806,6 +1901,11 @@ class MainActivity : ComponentActivity() {
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Gemini API", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        KeyStatusDot(gmStatus)
+                    }
                     OutlinedTextField(
                         value = geminiKey,
                         onValueChange = { geminiKey = it },
@@ -1814,6 +1914,11 @@ class MainActivity : ComponentActivity() {
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("GitHub Models", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        KeyStatusDot(ghStatus)
+                    }
                     OutlinedTextField(
                         value = githubKey,
                         onValueChange = { githubKey = it },
@@ -1822,6 +1927,22 @@ class MainActivity : ComponentActivity() {
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    HorizontalDivider()
+                    Text(tr("مشاركة سريعة مع تطبيقات AI على الموبايل:", "Send directly to AI apps:"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    OutlinedButton(
+                        onClick = {
+                            val temp = prefs().getString("w_temp", "") ?: ""
+                            val wind = prefs().getString("w_wind", "") ?: ""
+                            val month = today.get(Calendar.MONTH) + 1
+                            val prompt = "أنت مهندس زراعي مصري. شهر $month، حرارة ${temp}°C، رياح ${wind} كم/س. سؤالي عن المزرعة:"
+                            shareToExternalAi(prompt)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(tr("\uD83D\uDCE4 فتح في Gemini / ChatGPT / Claude / DeepSeek", "\uD83D\uDCE4 Share to Gemini / ChatGPT / Claude"))
+                    }
                 }
             },
             confirmButton = {
