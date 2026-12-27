@@ -2300,6 +2300,46 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    @Composable
+    private fun FilterDropdownPill(
+        label: String,
+        valueText: String,
+        modifier: Modifier = Modifier,
+        menuContent: @Composable (dismiss: () -> Unit) -> Unit
+    ) {
+        var expanded by remember { mutableStateOf(false) }
+        Box(modifier = modifier) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().clickable { expanded = true },
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+            ) {
+                Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                    Text(label, style = MaterialTheme.typography.labelSmall, color = Color.Gray, maxLines = 1)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            valueText,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text("▾", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                menuContent { expanded = false }
+            }
+        }
+    }
+
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun LedgerSheet(crops: List<JSONObject>, onChanged: () -> Unit, onDismiss: () -> Unit) {
@@ -2308,9 +2348,10 @@ class MainActivity : ComponentActivity() {
         var entries by remember { mutableStateOf(loadLedger().objects()) }
         var selectedYear by remember { mutableIntStateOf(currentYear) }
         var selectedMonth by remember { mutableIntStateOf(0) }
-        var filterCropId by remember { mutableStateOf("all") } // "all" or specific crop id
+        var filterCropId by remember { mutableStateOf("all") }
         var showAllCropsSummary by remember { mutableStateOf(false) }
 
+        var showAddEntryDialog by remember { mutableStateOf(false) }
         var isExpense by remember { mutableStateOf(true) }
         var selectedCrop by remember { mutableStateOf(crops.firstOrNull()?.getString("id") ?: "orange") }
         var title by remember { mutableStateOf("") }
@@ -2343,6 +2384,120 @@ class MainActivity : ComponentActivity() {
         val totalExp = filtered.filter { it.second.optString("type") == "expense" }.sumOf { it.second.optDouble("amount", 0.0) }
         val totalRev = filtered.filter { it.second.optString("type") == "income" }.sumOf { it.second.optDouble("amount", 0.0) }
         val profit = totalRev - totalExp
+
+        val activeCropName = if (filterCropId == "all") tr("الكل", "All")
+        else crops.firstOrNull { it.getString("id") == filterCropId }?.let { "${it.getString("icon")} ${it.getString(lang())}" } ?: tr("الكل", "All")
+        val activeMonthName = if (selectedMonth == 0) tr("الكل", "All") else tr("شهر ${digits(selectedMonth.toString(), ar)}", "M$selectedMonth")
+        val activeYearName = if (selectedYear == 0) tr("الكل", "All") else digits(selectedYear.toString(), ar)
+
+        // --- Add Entry Dialog (Clean separation from filters) ---
+        if (showAddEntryDialog) {
+            AlertDialog(
+                onDismissRequest = { showAddEntryDialog = false },
+                title = { Text(tr("إضافة عملية جديدة", "New Ledger Entry"), fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        // Segmented Expense / Income switch
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Surface(
+                                modifier = Modifier.weight(1f).clickable { isExpense = true },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isExpense) Color(0xFFC93B3B) else Color.Transparent
+                            ) {
+                                Box(Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        tr("مصروف (-)", "Expense (-)"),
+                                        color = if (isExpense) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier.weight(1f).clickable { isExpense = false },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (!isExpense) Color(0xFF1B5E3F) else Color.Transparent
+                            ) {
+                                Box(Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                                    Text(
+                                        tr("بيع / إنتاج (+)", "Sale (+)"),
+                                        color = if (!isExpense) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
+                            }
+                        }
+
+                        val chosenCropLabel = crops.firstOrNull { it.getString("id") == selectedCrop }
+                            ?.let { "${it.getString("icon")} ${it.getString(lang())}" } ?: ""
+                        FilterDropdownPill(
+                            label = tr("المحصول", "Crop"),
+                            valueText = chosenCropLabel,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { dismiss ->
+                            crops.forEach { c ->
+                                val cid = c.getString("id")
+                                DropdownMenuItem(
+                                    text = { Text("${c.getString("icon")} ${c.getString(lang())}") },
+                                    onClick = { selectedCrop = cid; dismiss() }
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = title,
+                            onValueChange = { title = it },
+                            label = { Text(tr("البيان (مثال: رشة نحاس / بيع)", "Note")) },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = amount,
+                            onValueChange = { amount = it },
+                            label = { Text(tr("المبلغ (ج.م)", "Amount (EGP)")) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showAddEntryDialog = false }) { Text(tr("إلغاء", "Cancel")) }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = amount.num() > 0,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isExpense) Color(0xFFC93B3B) else Color(0xFF1B5E3F)
+                        ),
+                        onClick = {
+                            val arr = loadLedger()
+                            arr.put(
+                                JSONObject()
+                                    .put("type", if (isExpense) "expense" else "income")
+                                    .put("crop", selectedCrop)
+                                    .put("title", title.ifBlank { if (isExpense) tr("مصروف عام", "Expense") else tr("مبيعات", "Sale") })
+                                    .put("amount", amount.num())
+                                    .put("ts", System.currentTimeMillis())
+                            )
+                            saveLedger(arr)
+                            entries = arr.objects()
+                            title = ""
+                            amount = ""
+                            showAddEntryDialog = false
+                            onChanged()
+                        }
+                    ) { Text(tr("حفظ العملية", "Save"), color = Color.White) }
+                }
+            )
+        }
 
         if (showAllCropsSummary) {
             val allExp = periodEntries.filter { it.second.optString("type") == "expense" }.sumOf { it.second.optDouble("amount", 0.0) }
@@ -2402,10 +2557,19 @@ class MainActivity : ComponentActivity() {
                             FilterChip(editIsExpense, { editIsExpense = true }, { Text(tr("مصروف", "Expense")) })
                             FilterChip(!editIsExpense, { editIsExpense = false }, { Text(tr("بيع / إنتاج", "Sale")) })
                         }
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val editCropLbl = crops.firstOrNull { it.getString("id") == editCrop }
+                            ?.let { "${it.getString("icon")} ${it.getString(lang())}" } ?: ""
+                        FilterDropdownPill(
+                            label = tr("المحصول", "Crop"),
+                            valueText = editCropLbl,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { dismiss ->
                             crops.forEach { c ->
                                 val cid = c.getString("id")
-                                FilterChip(editCrop == cid, { editCrop = cid }, { Text(c.getString("icon") + " " + c.getString(lang())) })
+                                DropdownMenuItem(
+                                    text = { Text("${c.getString("icon")} ${c.getString(lang())}") },
+                                    onClick = { editCrop = cid; dismiss() }
+                                )
                             }
                         }
                         OutlinedTextField(editTitle, { editTitle = it }, label = { Text(tr("البيان / الاسم", "Title")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -2501,120 +2665,357 @@ class MainActivity : ComponentActivity() {
         }
 
         ModalBottomSheet(onDismissRequest = onDismiss) {
-            Column(Modifier.padding(20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(tr("\uD83D\uDCB0 دفتر المصروفات والإنتاج", "\uD83D\uDCB0 Farm Ledger & Profit"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-
-                Button(onClick = { showAllCropsSummary = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(tr("\uD83D\uDCCA عرض صافي الربح الكلي لكل المحاصيل", "\uD83D\uDCCA Total Profit Across All Crops"))
-                }
-
-                // Crop table filter bar
-                Text(tr("عرض جدول محصول معيّن:", "Filter by crop table:"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(filterCropId == "all", { filterCropId = "all"; selectedForMerge.clear() }, { Text(tr("الكل", "All")) })
-                    crops.forEach { c ->
-                        val cid = c.getString("id")
-                        FilterChip(
-                            filterCropId == cid,
-                            { filterCropId = cid; selectedCrop = cid; selectedForMerge.clear() },
-                            { Text(c.getString("icon") + " " + c.getString(lang())) }
-                        )
+            Column(
+                Modifier.padding(horizontal = 18.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Header with compact tools
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        tr("\uD83D\uDCB0 دفتر الحسابات", "\uD83D\uDCB0 Farm Ledger"),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilledTonalButton(
+                            onClick = { showCloseYear = true },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) { Text(tr("تقرير", "Report"), style = MaterialTheme.typography.labelMedium) }
+                        FilledTonalButton(
+                            onClick = { mergeMode = !mergeMode; if (!mergeMode) selectedForMerge.clear() },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                if (mergeMode) tr("إلغاء", "Cancel") else tr("دمج", "Merge"),
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
                     }
                 }
 
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selectedYear == 0, { selectedYear = 0; selectedForMerge.clear() }, { Text(tr("كل السنوات", "All years")) })
-                    years.forEach { y -> FilterChip(selectedYear == y, { selectedYear = y; selectedForMerge.clear() }, { Text(digits(y.toString(), ar)) }) }
-                }
+                // Hero Net Profit Card
+                val heroGradient = if (profit >= 0)
+                    listOf(Color(0xFF0A2A1E), Color(0xFF14532D), Color(0xFF1B5E3F))
+                else
+                    listOf(Color(0xFF3F1010), Color(0xFF7F1D1D), Color(0xFF991B1B))
 
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selectedMonth == 0, { selectedMonth = 0; selectedForMerge.clear() }, { Text(tr("كل الشهور", "All months")) })
-                    for (m in 1..12) FilterChip(selectedMonth == m, { selectedMonth = m; selectedForMerge.clear() }, { Text(tr("شهر ${digits(m.toString(), ar)}", "M$m")) })
-                }
+                Box(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Brush.linearGradient(heroGradient))
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(22.dp))
+                        .padding(16.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                tr("صافي الربح ($activeCropName)", "Net Profit"),
+                                color = Color.White.copy(alpha = 0.8f),
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                            Text(
+                                "${fmt(profit, ar, 0)} " + tr("ج.م", "EGP"),
+                                color = Color.White,
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
 
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f))) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(tr("المصروفات: ${fmt(totalExp, ar, 0)} ج.م", "Expenses: ${fmt(totalExp, ar, 0)} EGP"))
-                        Text(tr("المبيعات: ${fmt(totalRev, ar, 0)} ج.م", "Sales: ${fmt(totalRev, ar, 0)} EGP"))
-                        Text(tr("صافي الربح: ${fmt(profit, ar, 0)} ج.م", "Net Profit: ${fmt(profit, ar, 0)} EGP"), fontWeight = FontWeight.Bold, color = if (profit >= 0) Color(0xFF1B5E3F) else Color(0xFFC93B3B))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(
+                                Modifier.weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color.White.copy(alpha = 0.10f))
+                                    .padding(10.dp)
+                            ) {
+                                Column {
+                                    Text(tr("المصروفات", "Expenses"), color = Color(0xFFFCA5A5), style = MaterialTheme.typography.labelSmall)
+                                    Text(
+                                        fmt(totalExp, ar, 0) + tr(" ج", " EGP"),
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                }
+                            }
+                            Box(
+                                Modifier.weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color.White.copy(alpha = 0.10f))
+                                    .padding(10.dp)
+                            ) {
+                                Column {
+                                    Text(tr("المبيعات", "Sales"), color = Color(0xFF86EFAC), style = MaterialTheme.typography.labelSmall)
+                                    Text(
+                                        fmt(totalRev, ar, 0) + tr(" ج", " EGP"),
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().clickable { showAllCropsSummary = true },
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.White.copy(alpha = 0.14f)
+                        ) {
+                            Box(Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    tr("\uD83D\uDCCA عرض صافي كل المحاصيل", "\uD83D\uDCCA All Crops Profit Summary"),
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
                     }
                 }
 
+                // Single Compact Filter Row (3 Dropdowns)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { showCloseYear = true }, modifier = Modifier.weight(1f)) { Text(tr("\uD83D\uDCCA تقفيل / تقرير", "\uD83D\uDCCA Close"), maxLines = 1) }
-                    OutlinedButton(onClick = { mergeMode = !mergeMode; if (!mergeMode) selectedForMerge.clear() }, modifier = Modifier.weight(1f)) {
-                        Text(if (mergeMode) tr("إلغاء الدمج", "Cancel") else tr("\uD83D\uDD17 دمج داخل الجدول", "\uD83D\uDD17 Merge"), maxLines = 1)
-                    }
-                }
-
-                if (mergeMode && selectedForMerge.size >= 2) {
-                    Button(onClick = {
-                        val first = entries.getOrNull(selectedForMerge.first())
-                        mergeName = first?.optString("title") ?: ""
-                        mergeType = first?.optString("type") ?: "expense"
-                        showMergeDialog = true
-                    }, modifier = Modifier.fillMaxWidth()) {
-                        Text(tr("دمج المحدد (${selectedForMerge.size} عمليات)", "Merge Selected (${selectedForMerge.size})"))
-                    }
-                }
-
-                if (!mergeMode) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(isExpense, { isExpense = true }, { Text(tr("مصروف", "Expense")) })
-                        FilterChip(!isExpense, { isExpense = false }, { Text(tr("بيع / إنتاج", "Sale / Income")) })
-                    }
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterDropdownPill(
+                        label = tr("المحصول", "Crop"),
+                        valueText = activeCropName,
+                        modifier = Modifier.weight(1.3f)
+                    ) { dismiss ->
+                        DropdownMenuItem(
+                            text = { Text(tr("كل المحاصيل", "All crops")) },
+                            onClick = { filterCropId = "all"; selectedForMerge.clear(); dismiss() }
+                        )
                         crops.forEach { c ->
                             val cid = c.getString("id")
-                            FilterChip(selectedCrop == cid, { selectedCrop = cid }, { Text(c.getString("icon") + " " + c.getString(lang())) })
+                            DropdownMenuItem(
+                                text = { Text("${c.getString("icon")} ${c.getString(lang())}") },
+                                onClick = { filterCropId = cid; selectedCrop = cid; selectedForMerge.clear(); dismiss() }
+                            )
                         }
                     }
-                    OutlinedTextField(title, { title = it }, label = { Text(tr("البيان (مثال: رشة نحاس / بيع)", "Note")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(amount, { amount = it }, label = { Text(tr("المبلغ (ج.م)", "Amount (EGP)")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    Button(enabled = amount.num() > 0, onClick = {
-                        val arr = loadLedger()
-                        arr.put(JSONObject().put("type", if (isExpense) "expense" else "income").put("crop", selectedCrop).put("title", title.ifBlank { if (isExpense) tr("مصروف عام", "Expense") else tr("مبيعات", "Sale") }).put("amount", amount.num()).put("ts", System.currentTimeMillis()))
-                        saveLedger(arr); entries = arr.objects(); title = ""; amount = ""; onChanged()
-                    }, modifier = Modifier.fillMaxWidth()) { Text(tr("إضافة للسجل", "Add Entry")) }
+
+                    FilterDropdownPill(
+                        label = tr("الشهر", "Month"),
+                        valueText = activeMonthName,
+                        modifier = Modifier.weight(1f)
+                    ) { dismiss ->
+                        DropdownMenuItem(
+                            text = { Text(tr("كل الشهور", "All months")) },
+                            onClick = { selectedMonth = 0; selectedForMerge.clear(); dismiss() }
+                        )
+                        for (m in 1..12) {
+                            DropdownMenuItem(
+                                text = { Text(tr("شهر ${digits(m.toString(), ar)}", "Month $m")) },
+                                onClick = { selectedMonth = m; selectedForMerge.clear(); dismiss() }
+                            )
+                        }
+                    }
+
+                    FilterDropdownPill(
+                        label = tr("السنة", "Year"),
+                        valueText = activeYearName,
+                        modifier = Modifier.weight(0.9f)
+                    ) { dismiss ->
+                        DropdownMenuItem(
+                            text = { Text(tr("الكل", "All")) },
+                            onClick = { selectedYear = 0; selectedForMerge.clear(); dismiss() }
+                        )
+                        years.forEach { y ->
+                            DropdownMenuItem(
+                                text = { Text(digits(y.toString(), ar)) },
+                                onClick = { selectedYear = y; selectedForMerge.clear(); dismiss() }
+                            )
+                        }
+                    }
                 }
 
-                HorizontalDivider()
-                Text(tr("جدول العمليات (${filtered.size})", "Table Entries (${filtered.size})"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                if (filtered.isEmpty()) Text(tr("مفيش عمليات مسجلة في الجدول ده.", "No entries in this table."), style = MaterialTheme.typography.bodySmall)
-                filtered.reversed().forEach { (origIdx, e) ->
-                    val sign = if (e.optString("type") == "expense") "-" else "+"
-                    val color = if (e.optString("type") == "expense") Color(0xFFC93B3B) else Color(0xFF1B5E3F)
-                    val cropIcon = crops.firstOrNull { it.getString("id") == e.optString("crop") }?.optString("icon") ?: ""
-                    val dateStr = formatEntryDate(e.optLong("ts", 0L))
-                    val checked = origIdx in selectedForMerge
-                    Row(
-                        Modifier.fillMaxWidth().clickable(enabled = mergeMode) {
-                            if (checked) selectedForMerge.remove(origIdx) else selectedForMerge.add(origIdx)
-                        }.padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                // Clear primary action button to open Add Entry dialog (or confirm Merge)
+                if (mergeMode) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        if (mergeMode) Checkbox(checked = checked, onCheckedChange = { on -> if (on) { if (!checked) selectedForMerge.add(origIdx) } else selectedForMerge.remove(origIdx) })
-                        Column(Modifier.weight(1f)) {
-                            Text("$cropIcon ${e.optString("title")}", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                            if (dateStr.isNotEmpty()) Text(dateStr, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                tr("وضع الدمج: علّم على عمليتين أو أكثر من القائمة تحت.", "Merge mode: select 2 or more entries below."),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (selectedForMerge.size >= 2) {
+                                Button(
+                                    onClick = {
+                                        val first = entries.getOrNull(selectedForMerge.first())
+                                        mergeName = first?.optString("title") ?: ""
+                                        mergeType = first?.optString("type") ?: "expense"
+                                        showMergeDialog = true
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(tr("تأكيد دمج (${selectedForMerge.size} عمليات)", "Merge Selected (${selectedForMerge.size})"))
+                                }
+                            }
                         }
-                        Text("$sign${fmt(e.optDouble("amount"), ar, 0)}" + tr(" ج", " EGP"), color = color, fontWeight = FontWeight.Bold)
-                        if (!mergeMode) {
-                            IconButton(onClick = {
-                                editingIndex = origIdx; editTitle = e.optString("title")
-                                editAmount = e.optDouble("amount", 0.0).let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }
-                                editIsExpense = e.optString("type") == "expense"; editCrop = e.optString("crop", crops.firstOrNull()?.getString("id") ?: "orange")
-                            }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.Edit, null, modifier = Modifier.size(18.dp)) }
-                            IconButton(onClick = {
-                                val arr = loadLedger(); val newArr = JSONArray()
-                                for (i in 0 until arr.length()) if (i != origIdx) newArr.put(arr.getJSONObject(i))
-                                saveLedger(newArr); entries = newArr.objects(); onChanged()
-                            }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.Delete, null, tint = Color(0xFFC93B3B), modifier = Modifier.size(18.dp)) }
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            if (filterCropId != "all") selectedCrop = filterCropId
+                            showAddEntryDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(tr("إضافة عملية جديدة", "Add New Entry"), fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                // Transactions list
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        tr("العمليات (${digits(filtered.size.toString(), ar)})", "Entries (${filtered.size})"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (filterCropId != "all" || selectedMonth != 0 || selectedYear != currentYear) {
+                        TextButton(onClick = {
+                            filterCropId = "all"; selectedMonth = 0; selectedYear = currentYear
+                        }) { Text(tr("مسح الفلتر", "Reset")) }
+                    }
+                }
+
+                if (filtered.isEmpty()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            Modifier.padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text("\uD83D\uDCC2", style = MaterialTheme.typography.headlineMedium)
+                            Text(
+                                tr("مفيش عمليات مسجلة في الفترة دي", "No entries for this filter"),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                tr("اضغط «إضافة عملية جديدة» فوق لتسجيل أول مصروف أو بيع.", "Tap Add New Entry above to record your first item."),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.Gray
+                            )
+                        }
+                    }
+                } else {
+                    filtered.reversed().forEach { (origIdx, e) ->
+                        val isExp = e.optString("type") == "expense"
+                        val sign = if (isExp) "-" else "+"
+                        val amountColor = if (isExp) Color(0xFFEF4444) else Color(0xFF22C55E)
+                        val cropIcon = crops.firstOrNull { it.getString("id") == e.optString("crop") }?.optString("icon") ?: "\uD83C\uDF3F"
+                        val dateStr = formatEntryDate(e.optLong("ts", 0L))
+                        val checked = origIdx in selectedForMerge
+
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().clickable(enabled = mergeMode) {
+                                if (checked) selectedForMerge.remove(origIdx) else selectedForMerge.add(origIdx)
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (checked) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+                            )
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                if (mergeMode) {
+                                    Checkbox(
+                                        checked = checked,
+                                        onCheckedChange = { on -> if (on) { if (!checked) selectedForMerge.add(origIdx) } else selectedForMerge.remove(origIdx) }
+                                    )
+                                } else {
+                                    Box(
+                                        Modifier.size(40.dp)
+                                            .clip(CircleShape)
+                                            .background(amountColor.copy(alpha = 0.14f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(cropIcon, style = MaterialTheme.typography.titleMedium)
+                                    }
+                                }
+
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        e.optString("title"),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontWeight = FontWeight.SemiBold,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    if (dateStr.isNotEmpty()) {
+                                        Text(dateStr, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                                    }
+                                }
+
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        "$sign${fmt(e.optDouble("amount"), ar, 0)}" + tr(" ج", " EGP"),
+                                        color = amountColor,
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    if (!mergeMode) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            IconButton(
+                                                onClick = {
+                                                    editingIndex = origIdx
+                                                    editTitle = e.optString("title")
+                                                    editAmount = e.optDouble("amount", 0.0).let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }
+                                                    editIsExpense = isExp
+                                                    editCrop = e.optString("crop", crops.firstOrNull()?.getString("id") ?: "orange")
+                                                },
+                                                modifier = Modifier.size(28.dp)
+                                            ) { Icon(Icons.Default.Edit, null, modifier = Modifier.size(16.dp), tint = Color.Gray) }
+                                            IconButton(
+                                                onClick = {
+                                                    val arr = loadLedger()
+                                                    val newArr = JSONArray()
+                                                    for (i in 0 until arr.length()) if (i != origIdx) newArr.put(arr.getJSONObject(i))
+                                                    saveLedger(newArr)
+                                                    entries = newArr.objects()
+                                                    onChanged()
+                                                },
+                                                modifier = Modifier.size(28.dp)
+                                            ) { Icon(Icons.Default.Delete, null, tint = Color(0xFFEF4444), modifier = Modifier.size(16.dp)) }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-                TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text(tr("إغلاق", "Close")) }
+
+                TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
+                    Text(tr("إغلاق", "Close"))
+                }
             }
         }
     }
