@@ -8,8 +8,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -19,29 +22,45 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 import java.util.Calendar
 
-/** Shared inputs for every crop and every spray. */
-data class Farm(val feddan: String, val kirat: String, val tank: String, val water: String) {
-    val area get() = (feddan.num() + kirat.num() / 24).coerceAtLeast(0.0)
+/** Per-crop inputs stored separately for each crop block. */
+data class Farm(
+    val feddan: String,
+    val kirat: String,
+    val trees: String,
+    val tank: String,
+    val water: String
+) {
+    val area get() = (feddan.num() + kirat.num() / 24.0).coerceAtLeast(0.0)
 }
 
 @Composable
 fun NumField(value: String, label: String, modifier: Modifier, onChange: (String) -> Unit) =
-    OutlinedTextField(value, onChange, label = { Text(label) }, singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = modifier)
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = modifier
+    )
 
 @Composable
-fun FarmCard(farm: Farm, ar: Boolean, onChange: (Farm) -> Unit) {
+fun FarmCard(farm: Farm, cropName: String, ar: Boolean, onChange: (Farm) -> Unit) {
     fun tr(a: String, e: String) = if (ar) a else e
-    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(tr("بيانات أرض $cropName", "$cropName plot settings"), style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NumField(farm.feddan, tr("فدان", "Feddan"), Modifier.weight(1f)) { onChange(farm.copy(feddan = it)) }
                 NumField(farm.kirat, tr("قيراط", "Qirat"), Modifier.weight(1f)) { onChange(farm.copy(kirat = it)) }
+                NumField(farm.trees, tr("عدد الشجر", "Trees"), Modifier.weight(1f)) { onChange(farm.copy(trees = it)) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NumField(farm.tank, tr("خزان الموتور (لتر)", "Motor tank (L)"), Modifier.weight(1f)) { onChange(farm.copy(tank = it)) }
@@ -49,14 +68,30 @@ fun FarmCard(farm: Farm, ar: Boolean, onChange: (Farm) -> Unit) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("200", "300", "600").forEach {
-                    FilterChip(farm.tank.num() == it.toDouble(), { onChange(farm.copy(tank = it)) },
-                        { Text(digits(it, ar) + tr(" لتر", " L")) })
+                    FilterChip(
+                        selected = farm.tank.num() == it.toDouble(),
+                        onClick = { onChange(farm.copy(tank = it)) },
+                        label = { Text(digits(it, ar) + tr(" لتر", " L")) }
+                    )
                 }
             }
         }
     }
 }
 
+private fun friendlyWhy(t: JSONObject, ar: Boolean): String {
+    val raw = t.getString(if (ar) "whyAr" else "whyEn")
+    val risk = t.optString("risk", "pest")
+    if (!ar) return "In simple words: $raw. Spraying on time protects your trees and keeps the fruit clean and healthy."
+    return when (risk) {
+        "blossom" -> "بص يا سيدي، باختصار كده: \"$raw\". الرشة دي زي ما تقول كده بتثبت الزهر على الشجرة عشان ما يقعش على الأرض وتطلعلك طرح حلو وكبير. لو طنّشتها الزهر هيقع ومش هيبقى فيه محصول يستاهل."
+        "rot" -> "خد بالك من الحتة دي: \"$raw\". ده مرض فطري بيخلي الثمرة تعفن أو تنشف وتضيع عليك. لو رشنا في ميعادها بنحمي الشجرة ونضمن الثمرة تفضل سليمة وتلمع."
+        "size" -> "بكل بساطة: \"$raw\". دي رشة بتساعد الثمرة تكبر وتملى عصير وتدي وزن حلو. من غيرها الحبّة هتفضل صغيرة ومش هتجيب سعر."
+        else -> "يا صاحبي القصة كلها إن: \"$raw\". في حشرات أو آفات بتبوظ الورق أو تاكل الثمرة. لما نرش في الوقت الصح بنوقفها بدري ونحافظ على الشجرة سليمة."
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean, low: Boolean) {
     fun tr(a: String, e: String) = if (ar) a else e
@@ -66,20 +101,64 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
     val uid = "${crop}_${t.getInt("month")}_${t.getString("en")}"
     val key = "done_${Calendar.getInstance().get(Calendar.YEAR)}_$uid"
     var done by remember(key) { mutableStateOf(ctx.prefs().getBoolean(key, false)) }
+    var showWhy by remember { mutableStateOf(false) }
+
+    if (showWhy) {
+        ModalBottomSheet(onDismissRequest = { showWhy = false }) {
+            Column(Modifier.padding(20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(tr("يعني إيه الكلام ده ببساطة؟ \uD83C\uDF3F", "What does this mean simply? \uD83C\uDF3F"),
+                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                RiskArt(t.optString("risk", "pest"), crop, done)
+                Text(friendlyWhy(t, ar), style = MaterialTheme.typography.bodyLarge)
+                val expected = t.getString(if (ar) "expectedAr" else "expectedEn")
+                if (expected.isNotEmpty()) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f))) {
+                        Text(tr("النتيجة لما ترش في ميعادها: ", "When you spray on time: ") + expected,
+                            Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                Button(onClick = { showWhy = false }, modifier = Modifier.fillMaxWidth()) {
+                    Text(tr("تمام، فهمت", "Got it"))
+                }
+            }
+        }
+    }
+
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(name, style = MaterialTheme.typography.titleMedium)
+            Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             if (ai.isNotEmpty()) {
-                Text(tr("الحساب على: ", "Calculated for: ") + fmt(farm.area, ar, 2) + tr(" فدان | خزان الموتور: ", " feddan | Motor Tank: ") +
-                    fmt(farm.tank.num(), ar, 0) + tr(" لتر", " L"), style = MaterialTheme.typography.labelLarge)
+                val treeNote = if (farm.trees.num() > 0) tr(" | الشجر: ", " | Trees: ") + fmt(farm.trees.num(), ar, 0) else ""
+                Text(
+                    tr("الحساب على: ", "Calculated for: ") + fmt(farm.area, ar, 2) +
+                        tr(" فدان", " feddan") + treeNote +
+                        tr(" | خزان الموتور: ", " | Motor Tank: ") + fmt(farm.tank.num(), ar, 0) + tr(" لتر", " L"),
+                    style = MaterialTheme.typography.labelLarge
+                )
                 RiskArt(t.optString("risk", "pest"), crop, done)
             }
-            Text(tr("السبب: ", "Why: ") + t.getString(if (ar) "whyAr" else "whyEn"))
+            Row(
+                Modifier.fillMaxWidth().clickable { showWhy = true }.padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    tr("السبب: ", "Why: ") + t.getString(if (ar) "whyAr" else "whyEn"),
+                    modifier = Modifier.weight(1f),
+                    textDecoration = TextDecoration.Underline,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Icon(Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+            }
+            Text(tr("اضغط على السبب عشان تفهمه بالعامية ببساطة", "Tap the reason for a simple explanation"),
+                style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+
             val expected = t.getString(if (ar) "expectedAr" else "expectedEn")
             if (expected.isNotEmpty()) Text(tr("النتيجة المتوقعة: ", "Expected result: ") + expected)
             if (ai.isNotEmpty()) {
                 Text(tr("المادة الفعالة: ", "Active ingredient: ") + ai, color = MaterialTheme.colorScheme.primary)
-                if (t.getString("irrigation") == "after") Text("💧 " + tr("رش بعد الري والأرض رطبة", "Spray after irrigation, on moist soil"))
+                if (t.getString("irrigation") == "after")
+                    Text("\uD83D\uDCA7 " + tr("رش بعد الري والأرض رطبة", "Spray after irrigation, on moist soil"))
                 if (crop == "mandarin") Text(stringResource(R.string.unsafe), color = Color(0xFFC93B3B))
                 Products(uid, name, ai, t, farm, ar, low)
             }
@@ -105,10 +184,13 @@ private fun Products(uid: String, name: String, ai: String, t: JSONObject, farm:
         }
     }
     if (diy) {
-        // Only recipes written into plans.json are shown; none are generated by the app.
         val parts = t.optJSONArray("diy")?.objects().orEmpty()
-        if (parts.isEmpty()) Text(tr("لا توجد خلطة معتمدة لهذا الرش بعد. لا تخلط من غير وصفة من مهندس زراعي.",
-            "No approved recipe for this spray yet. Don't mix without one from an agronomist."))
+        if (parts.isEmpty()) Text(
+            tr(
+                "لا توجد خلطة معتمدة لهذا الرش بعد. لا تخلط من غير وصفة من مهندس زراعي.",
+                "No approved recipe for this spray yet. Don't mix without one from an agronomist."
+            )
+        )
         parts.forEachIndexed { i, p -> ProductBox("${uid}_diy$i", name, ai, p, farm, ar) }
         return
     }
@@ -118,9 +200,12 @@ private fun Products(uid: String, name: String, ai: String, t: JSONObject, farm:
         listOf("best" to tr("أفضل", "Best"), "mid" to tr("متوسط", "Mid"), "budget" to tr("اقتصادي", "Budget")).forEach { (id, label) ->
             val p = tiers.optJSONObject(id) ?: return@forEach
             val on = current == id
-            Card(Modifier.weight(1f).clickable {
-                open = !(on && open); chosen = id; prefs.edit().putString("tier_$uid", id).apply()
-            }, border = if (on) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null) {
+            Card(
+                Modifier.weight(1f).clickable {
+                    open = !(on && open); chosen = id; prefs.edit().putString("tier_$uid", id).apply()
+                },
+                border = if (on) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
+            ) {
                 Column(Modifier.padding(8.dp)) {
                     Text(label, style = MaterialTheme.typography.titleSmall)
                     val price = (prefs.getString("price_${uid}_$id", null) ?: p.optString("price")).num()
@@ -139,48 +224,91 @@ private fun ProductBox(slot: String, name: String, ai: String, p: JSONObject, fa
     fun tr(a: String, e: String) = if (ar) a else e
     val ctx = LocalContext.current
     val prefs = ctx.prefs()
-    // A value typed on the phone overrides plans.json.
     fun load(k: String, json: String) = prefs.getString("${k}_$slot", null) ?: if (p.isNull(json)) "" else p.optString(json)
     var rate by remember(slot) { mutableStateOf(load("rate", "rate")) }
     var pack by remember(slot) { mutableStateOf(load("pack", "packSize")) }
     var price by remember(slot) { mutableStateOf(load("price", "price")) }
-    var per100 by remember(slot) { mutableStateOf(load("basis", "basis") != "perFeddan") }
+    var basis by remember(slot) { mutableStateOf(load("basis", "basis").ifBlank { "per100L" }) }
+    var showInfo by remember { mutableStateOf(false) }
     fun save(k: String, v: String) = prefs.edit().putString("${k}_$slot", v).apply()
 
     val brand = p.optString(if (ar) "brandAr" else "brandEn")
     val unit = if (p.optString("unit") == "g") tr("جم", "g") else tr("مل", "ml")
     val trial = p.optBoolean("placeholder", false)
-    val d = dose(farm.area, farm.tank.num(), farm.water.num(), rate.num(), per100, pack.num(), price.num())
+    val d = dose(farm.area, farm.tank.num(), farm.water.num(), rate.num(), basis, pack.num(), price.num())
+
+    if (showInfo) {
+        AlertDialog(
+            onDismissRequest = { showInfo = false },
+            title = { Text(brand) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(tr("المادة الفعالة: ", "Active Ingredient: ") + ai)
+                    Text(tr("حجم العبوة المختارة: ", "Pack Size: ") + "${fmt(pack.num(), ar, 0)} $unit")
+                    Text(tr("السعر التقريبي: ", "Approx. Price: ") + fmt(price.num(), ar, 0) + tr(" ج.م", " EGP"))
+                    Text(tr("في التحضيرة الواحدة: ", "Per full tank batch: ") + "${fmt(d.perTank, ar)} $unit")
+                    Text(tr("نصيحة أمان: راجع دائماً ملصق العبوة الأصلي وتأكد من فترة الأمان قبل الجمع ولا تخلط مبيدات بدون استشارة مهندس زراعي.",
+                        "Safety note: Always read the physical product label, follow the pre-harvest interval (PHI), and avoid unverified mixes."))
+                }
+            },
+            confirmButton = { TextButton(onClick = { showInfo = false }) { Text(tr("إغلاق", "Close")) } }
+        )
+    }
 
     OutlinedCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(brand, style = MaterialTheme.typography.titleMedium)
-            Text(tr("المادة الفعالة: ", "Active: ") + ai)
-            if (trial) Text("⚠ " + tr("اسم وحجم وسعر تجريبي، عدّله بالحقيقي", "Placeholder brand, pack and price: replace with real ones"),
-                color = Color(0xFFC93B3B))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NumField(pack, tr("العبوة ($unit)", "Pack ($unit)"), Modifier.weight(1f)) { pack = it; save("pack", it) }
-                NumField(price, tr("سعرها (ج)", "Price (EGP)"), Modifier.weight(1f)) { price = it; save("price", it) }
-            }
-            NumField(rate, tr("الجرعة من الملصق ($unit)", "Label dose ($unit)"), Modifier.fillMaxWidth()) { rate = it; save("rate", it) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(true to tr("لكل ١٠٠ لتر", "per 100 L"), false to tr("للفدان", "per feddan")).forEach { (v, label) ->
-                    FilterChip(per100 == v, { per100 = v; save("basis", if (v) "per100L" else "perFeddan") }, { Text(label) })
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(brand, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                IconButton(onClick = { showInfo = true }) {
+                    Icon(Icons.Default.Info, contentDescription = tr("معلومات العبوة", "Product info"), tint = MaterialTheme.colorScheme.primary)
                 }
             }
-            if (rate.num() <= 0) Text(tr("اكتب الجرعة المكتوبة على ملصق العبوة لحساب الكميات.", "Enter the dose printed on the label to get quantities."))
-            else if (farm.water.num() <= 0) Text(tr("اكتب ماء الفدان في الأعلى لإكمال الحساب.", "Enter water per feddan at the top to finish the calculation."))
-            val tanks = if (farm.water.num() > 0 && farm.tank.num() > 0) farm.area * farm.water.num() / farm.tank.num() else null
-            Text(tr("عدد الخزانات: ", "Tank loads: ") + fmt(tanks, ar))
-            Text(tr("الجرعة لكل خزان: ", "Dose per tank: ") + "${fmt(d.perTank, ar)} $unit (" +
+            Text(tr("المادة الفعالة: ", "Active: ") + ai)
+            if (trial) Text("\u26a0 " + tr("اسم وحجم وسعر تجريبي، عدّله بالحقيقي", "Placeholder brand, pack and price: replace with real ones"),
+                color = Color(0xFFC93B3B))
+
+            Text(tr("أحجام العبوة الشائعة (أو اكتب يدوي تحت):", "Common pack sizes (or enter manually):"), style = MaterialTheme.typography.labelSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("250", "500", "1000").forEach { sz ->
+                    FilterChip(
+                        selected = pack.num() == sz.toDouble(),
+                        onClick = { pack = sz; save("pack", sz) },
+                        label = { Text(digits(sz, ar) + " $unit") }
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NumField(pack, tr("سعة العبوة ($unit)", "Pack ($unit)"), Modifier.weight(1f)) { pack = it; save("pack", it) }
+                NumField(price, tr("سعرها (ج)", "Price (EGP)"), Modifier.weight(1f)) { price = it; save("price", it) }
+            }
+            NumField(rate, tr("الجرعة ($unit)", "Dose ($unit)"), Modifier.fillMaxWidth()) { rate = it; save("rate", it) }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(
+                    "per1L" to tr("لكل لتر", "per 1 L"),
+                    "per100L" to tr("لكل 100 لتر", "per 100 L"),
+                    "perFeddan" to tr("للفدان", "per feddan")
+                ).forEach { (id, label) ->
+                    FilterChip(basis == id, { basis = id; save("basis", id) }, { Text(label) })
+                }
+            }
+            if (rate.num() <= 0)
+                Text(tr("اكتب الجرعة المكتوبة على ملصق العبوة لحساب الكميات.", "Enter the dose printed on the label to get quantities."))
+            else if (farm.water.num() <= 0)
+                Text(tr("اكتب ماء الفدان في الأعلى لإكمال الحساب.", "Enter water per feddan at the top to finish the calculation."))
+
+            Text(tr("عدد التحضيرات للأرض: ", "Total tank batches: ") + batchText(d.tanks, ar), fontWeight = FontWeight.SemiBold)
+            Text(tr("في التحضيرة الواحدة: ", "Per full batch: ") + "${fmt(d.perTank, ar)} $unit (" +
                 fmt(d.bottlesPerTank, ar, 2) + tr(" عبوة)", " packs)"))
+            if (d.lastTankDose != null) {
+                Text(tr("التحضيرة الأخيرة الناقصة: ", "Final partial batch: ") + "${fmt(d.lastTankDose, ar)} $unit", color = MaterialTheme.colorScheme.primary)
+            }
             Text(tr("إجمالي المطلوب: ", "Total needed: ") + "${fmt(d.total, ar)} $unit")
-            Text(tr("عدد العبوات: ", "Packs to buy: ") + fmt(d.bottles?.toDouble(), ar, 0))
+            Text(tr("عدد العبوات للشراء: ", "Packs to buy: ") + fmt(d.bottles?.toDouble(), ar, 0))
             Text(tr("التكلفة التقديرية: ", "Estimated cost: ") + fmt(d.cost, ar, 0) + tr(" ج.م", " EGP"),
                 style = MaterialTheme.typography.titleSmall)
             if (d.bottles != null) OutlinedButton({
                 val note = if (trial) tr(" (منتج وسعر تجريبي)", " (placeholder product and price)") else ""
-                val line = "$name ($ai): $brand ${fmt(pack.num(), ar, 0)} $unit × ${fmt(d.bottles.toDouble(), ar, 0)}$note"
+                val line = "$name ($ai): $brand ${fmt(pack.num(), ar, 0)} $unit \u00d7 ${fmt(d.bottles.toDouble(), ar, 0)}$note"
                 ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, line), null))
             }) { Text(tr("مشاركة على واتساب", "Share")) }
         }
