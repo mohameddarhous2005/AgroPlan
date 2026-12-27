@@ -21,9 +21,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URL
 import java.util.Calendar
 import java.util.Locale
 
@@ -57,6 +61,49 @@ class MainActivity : ComponentActivity() {
     private fun tr(ar: String, en: String) = if (lang() == "ar") ar else en
     private fun save(k: String, v: String) = prefs().edit().putString(k, v).apply()
 
+    @Composable
+    fun WeatherBanner() {
+        val ar = lang() == "ar"
+        var temp by remember { mutableStateOf(prefs().getString("w_temp", "")!!) }
+        var wind by remember { mutableStateOf(prefs().getString("w_wind", "")!!) }
+        var rain by remember { mutableStateOf(prefs().getString("w_rain", "")!!) }
+        LaunchedEffect(Unit) {
+            withContext(Dispatchers.IO) {
+                try {
+                    val json = JSONObject(URL("https://api.open-meteo.com/v1/forecast?latitude=30.30&longitude=31.74&current=temperature_2m,wind_speed_10m,precipitation").readText())
+                    val cur = json.getJSONObject("current")
+                    val t = cur.getDouble("temperature_2m").toInt().toString()
+                    val w = cur.getDouble("wind_speed_10m").toInt().toString()
+                    val r = cur.getDouble("precipitation").toString()
+                    save("w_temp", t); save("w_wind", w); save("w_rain", r)
+                    withContext(Dispatchers.Main) { temp = t; wind = w; rain = r }
+                } catch (_: Exception) { }
+            }
+        }
+        if (temp.isBlank()) return
+        val windVal = wind.toDoubleOrNull() ?: 0.0
+        val rainVal = rain.toDoubleOrNull() ?: 0.0
+        val ok = windVal <= 15 && rainVal <= 0.1
+        val msg = when {
+            rainVal > 0.1 -> tr("استنى: في مطر هيغسل الرش", "Hold off: rain may wash away spray")
+            windVal > 15 -> tr("استنى: الهوا شديد ($wind كم/س)", "Hold off: high wind ($wind km/h)")
+            else -> tr("الجو مناسب للرش دلوقتي", "Good weather to spray now")
+        }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = if (ok) Color(0xFF1B5E3F).copy(alpha = 0.14f) else Color(0xFFC93B3B).copy(alpha = 0.14f))
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text((if (ok) "\u2705 " else "\u26a0\ufe0f ") + msg, fontWeight = FontWeight.SemiBold, color = if (ok) Color(0xFF1B5E3F) else Color(0xFFC93B3B))
+                Text("${digits(temp, ar)}\u00b0C | ${digits(wind, ar)} km/h", style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     fun App(crops: List<JSONObject>) {
@@ -78,6 +125,7 @@ class MainActivity : ComponentActivity() {
                 Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                WeatherBanner()
                 if (crop == null) crops.forEach { Block(it) { selected = it.getString("id") } }
                 else key(selected) { Detail(crop) }
             }
@@ -111,7 +159,6 @@ class MainActivity : ComponentActivity() {
         var young by remember { mutableStateOf(prefs().getBoolean("young_$id", false)) }
         val owned = remember { mutableStateListOf<String>().apply { addAll(prefs().getStringSet("var_$id", emptySet())!!) } }
 
-        // Per-crop farm constants (independent for each crop)
         var farm by remember(id) {
             mutableStateOf(
                 Farm(
