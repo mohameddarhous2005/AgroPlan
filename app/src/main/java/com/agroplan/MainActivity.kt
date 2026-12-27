@@ -1,6 +1,7 @@
 package com.agroplan
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
@@ -8,9 +9,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -19,10 +23,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -42,6 +49,16 @@ fun Context.localized(): Context {
 fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 
 fun String.num() = map { if (it.isDigit()) Character.getNumericValue(it).toString() else if (it == '\u066b') "." else it.toString() }.joinToString("").toDoubleOrNull() ?: 0.0
+
+private data class Region(val id: String, val ar: String, val en: String, val lat: String, val lon: String)
+
+private val regions = listOf(
+    Region("sharqia", "العاشر / الشرقية", "10th / Sharqia", "30.30", "31.74"),
+    Region("cairo", "القاهرة / الجيزة", "Cairo / Giza", "30.04", "31.23"),
+    Region("delta", "الدلتا / المنصورة", "Delta / Mansoura", "31.04", "31.38"),
+    Region("alex", "الإسكندرية / الساحل", "Alexandria", "31.20", "29.92"),
+    Region("upper", "الصعيد / أسيوط", "Upper Egypt", "27.18", "31.18")
+)
 
 class MainActivity : ComponentActivity() {
     private var today by mutableStateOf(Calendar.getInstance())
@@ -64,8 +81,8 @@ class MainActivity : ComponentActivity() {
         val crops = JSONArray(assets.open("plans.json").bufferedReader().use { it.readText() }).objects()
         setContent {
             val scheme = if (isSystemInDarkTheme())
-                darkColorScheme(primary = Color(0xFF3DA35D), background = Color(0xFF0E1612), surface = Color(0xFF0E1612))
-            else lightColorScheme(primary = Color(0xFF1B5E3F), background = Color(0xFFF4F7F2), surface = Color(0xFFF4F7F2))
+                darkColorScheme(primary = Color(0xFF3DA35D), background = Color(0xFF0A110E), surface = Color(0xFF101A15))
+            else lightColorScheme(primary = Color(0xFF1B5E3F), background = Color(0xFFF3F6F1), surface = Color(0xFFFFFFFF))
             MaterialTheme(colorScheme = scheme) { App(crops) }
         }
     }
@@ -73,15 +90,58 @@ class MainActivity : ComponentActivity() {
     private fun tr(ar: String, en: String) = if (lang() == "ar") ar else en
     private fun save(k: String, v: String) = prefs().edit().putString(k, v).apply()
 
+    private fun loadLedger(): JSONArray {
+        return try { JSONArray(prefs().getString("ledger_v1", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+    }
+
+    private fun saveLedger(arr: JSONArray) = save("ledger_v1", arr.toString())
+
+    private fun exportPrefsJson(): String {
+        val out = JSONObject()
+        prefs().all.forEach { (k, v) ->
+            when (v) {
+                is Set<*> -> out.put(k, JSONArray(v.toList()))
+                else -> out.put(k, v)
+            }
+        }
+        return out.toString(2)
+    }
+
+    private fun importPrefsJson(raw: String): Boolean {
+        return try {
+            val obj = JSONObject(raw)
+            val ed = prefs().edit()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                when (val v = obj.get(k)) {
+                    is Boolean -> ed.putBoolean(k, v)
+                    is Int -> ed.putInt(k, v)
+                    is Long -> ed.putLong(k, v)
+                    is Double -> ed.putString(k, v.toString())
+                    is JSONArray -> {
+                        val set = mutableSetOf<String>()
+                        for (i in 0 until v.length()) set.add(v.getString(i))
+                        ed.putStringSet(k, set)
+                    }
+                    else -> ed.putString(k, v.toString())
+                }
+            }
+            ed.apply()
+            true
+        } catch (_: Exception) { false }
+    }
+
     @Composable
     fun NotificationGateCard() {
         var dismissed by remember { mutableStateOf(prefs().getBoolean("notif_gate_dismissed", false)) }
         if (Build.VERSION.SDK_INT < 33 || notifGranted || dismissed) return
         Card(
             modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
         ) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     tr("\uD83D\uDD14 فعّل الإشعارات عشان ما تنساش ميعاد المتابعة", "\uD83D\uDD14 Enable notifications for follow-up alerts"),
                     fontWeight = FontWeight.Bold
@@ -107,15 +167,18 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    fun WeatherBanner() {
+    fun CommandHero(crops: List<JSONObject>, regionId: String, onRegionChange: (Region) -> Unit, ledgerVersion: Int) {
         val ar = lang() == "ar"
+        val region = regions.firstOrNull { it.id == regionId } ?: regions.first()
         var temp by remember { mutableStateOf(prefs().getString("w_temp", "")!!) }
         var wind by remember { mutableStateOf(prefs().getString("w_wind", "")!!) }
         var rain by remember { mutableStateOf(prefs().getString("w_rain", "")!!) }
-        LaunchedEffect(Unit) {
+        var showRegionPicker by remember { mutableStateOf(false) }
+
+        LaunchedEffect(region.id) {
             withContext(Dispatchers.IO) {
                 try {
-                    val json = JSONObject(URL("https://api.open-meteo.com/v1/forecast?latitude=30.30&longitude=31.74&current=temperature_2m,wind_speed_10m,precipitation").readText())
+                    val json = JSONObject(URL("https://api.open-meteo.com/v1/forecast?latitude=${region.lat}&longitude=${region.lon}&current=temperature_2m,wind_speed_10m,precipitation").readText())
                     val cur = json.getJSONObject("current")
                     val t = cur.getDouble("temperature_2m").toInt().toString()
                     val w = cur.getDouble("wind_speed_10m").toInt().toString()
@@ -125,26 +188,188 @@ class MainActivity : ComponentActivity() {
                 } catch (_: Exception) { }
             }
         }
-        if (temp.isBlank()) return
-        val windVal = wind.toDoubleOrNull() ?: 0.0
-        val rainVal = rain.toDoubleOrNull() ?: 0.0
-        val ok = windVal <= 15 && rainVal <= 0.1
-        val msg = when {
-            rainVal > 0.1 -> tr("استنى: في مطر هيغسل الرش", "Hold off: rain may wash away spray")
-            windVal > 15 -> tr("استنى: الهوا شديد ($wind كم/س)", "Hold off: high wind ($wind km/h)")
-            else -> tr("الجو مناسب للرش دلوقتي", "Good weather to spray now")
+
+        val pulse by rememberInfiniteTransition(label = "live").animateFloat(
+            0.35f, 1f, infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "alpha"
+        )
+
+        val month = today.get(Calendar.MONTH) + 1
+        val year = today.get(Calendar.YEAR)
+        val day = today.get(Calendar.DAY_OF_MONTH)
+        var totalTasks = 0
+        var doneTasks = 0
+        crops.forEach { c ->
+            val id = c.getString("id")
+            val owned = prefs().getStringSet("var_$id", emptySet()) ?: emptySet()
+            val all = c.getJSONArray("plan").objects() + c.getJSONArray("extras").objects().filter { it.getString("variety") in owned }
+            val mList = all.filter { it.getInt("month") == month }
+            totalTasks += mList.size
+            doneTasks += mList.count { prefs().getBoolean("done_${year}_${id}_${month}_${it.getString("en")}", false) }
         }
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = if (ok) Color(0xFF1B5E3F).copy(alpha = 0.14f) else Color(0xFFC93B3B).copy(alpha = 0.14f))
+
+        val totalExpense = remember(ledgerVersion) {
+            var sum = 0.0
+            loadLedger().objects().forEach { if (it.optString("type") == "expense") sum += it.optDouble("amount", 0.0) }
+            sum
+        }
+
+        if (showRegionPicker) {
+            AlertDialog(
+                onDismissRequest = { showRegionPicker = false },
+                title = { Text(tr("اختر منطقة الأرض للطقس", "Select farm region for weather")) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        regions.forEach { r ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    onRegionChange(r)
+                                    showRegionPicker = false
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (r.id == region.id) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent
+                            ) {
+                                Text(tr(r.ar, r.en), Modifier.padding(12.dp), fontWeight = if (r.id == region.id) FontWeight.Bold else FontWeight.Normal)
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton({ showRegionPicker = false }) { Text(tr("إغلاق", "Close")) } }
+            )
+        }
+
+        Box(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(26.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(Color(0xFF0A241A), Color(0xFF133B2A), Color(0xFF1B5E3F))
+                    )
+                )
+                .border(1.dp, Color(0xFF4ADE80).copy(alpha = 0.35f), RoundedCornerShape(26.dp))
+                .padding(18.dp)
         ) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.size(10.dp).alpha(pulse).background(Color(0xFF4ADE80), CircleShape))
+                        Text(
+                            tr("مركز إدارة المزرعة", "AGRO COMMAND"),
+                            color = Color(0xFF86EFAC),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Surface(
+                        color = Color.White.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.clickable { showRegionPicker = true }
+                    ) {
+                        Text(
+                            "\uD83D\uDCCD " + tr(region.ar, region.en),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+
+                Text(
+                    tr("شهر $month \u2022 يوم $day \u2014 خطة ${digits(year.toString(), ar)}",
+                        "Month $month \u2022 Day $day \u2014 Season $year"),
+                    color = Color.White,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
+
+                val windVal = wind.toDoubleOrNull() ?: 0.0
+                val rainVal = rain.toDoubleOrNull() ?: 0.0
+                val ok = windVal <= 15 && rainVal <= 0.1
+                val weatherMsg = when {
+                    temp.isBlank() -> tr("جارٍ تحديث الطقس...", "Updating weather...")
+                    rainVal > 0.1 -> tr("استنى: احتمال مطر", "Hold: rain risk")
+                    windVal > 15 -> tr("استنى: هوا شديد ($wind كم/س)", "Hold: high wind ($wind km/h)")
+                    else -> tr("الجو مناسب للرش الآن", "Optimal spray window")
+                }
+
+                Surface(
+                    color = (if (ok) Color(0xFF4ADE80) else Color(0xFFF87171)).copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            (if (ok) "\u2705 " else "\u26a0\ufe0f ") + weatherMsg,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        if (temp.isNotBlank()) {
+                            Text(
+                                "${digits(temp, ar)}\u00b0C | ${digits(wind, ar)} km/h",
+                                color = Color(0xFFD1FAE5),
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                }
+
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KpiTile(tr("مهام الشهر", "Due"), digits(totalTasks.toString(), ar), Modifier.weight(1f))
+                    KpiTile(tr("تم تنفيذها", "Done"), digits(doneTasks.toString(), ar), Modifier.weight(1f))
+                    KpiTile(tr("المصروفات", "Expenses"), fmt(totalExpense, ar, 0) + tr(" ج", " EGP"), Modifier.weight(1.2f))
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun KpiTile(label: String, value: String, modifier: Modifier) {
+        Column(
+            modifier
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color.White.copy(alpha = 0.10f))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(label, color = Color(0xFFD1FAE5), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(value, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+    }
+
+    @Composable
+    fun QuickDock(onShop: () -> Unit, onLedger: () -> Unit, onBackup: () -> Unit) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DockButton("\uD83D\uDED2", tr("المشتريات", "Shopping"), Modifier.weight(1f), onShop)
+            DockButton("\uD83D\uDCB0", tr("الحسابات", "Ledger"), Modifier.weight(1f), onLedger)
+            DockButton("\uD83D\uDCBE", tr("نسخ احتياطي", "Backup"), Modifier.weight(1f), onBackup)
+        }
+    }
+
+    @Composable
+    private fun DockButton(icon: String, label: String, modifier: Modifier, onClick: () -> Unit) {
+        Surface(
+            modifier = modifier.clickable(onClick = onClick),
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 2.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
+        ) {
+            Column(
+                Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text((if (ok) "\u2705 " else "\u26a0\ufe0f ") + msg, fontWeight = FontWeight.SemiBold, color = if (ok) Color(0xFF1B5E3F) else Color(0xFFC93B3B))
-                Text("${digits(temp, ar)}\u00b0C | ${digits(wind, ar)} km/h", style = MaterialTheme.typography.labelMedium)
+                Text(icon, style = MaterialTheme.typography.titleLarge)
+                Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }
     }
@@ -153,11 +378,22 @@ class MainActivity : ComponentActivity() {
     @Composable
     fun App(crops: List<JSONObject>) {
         var selected by rememberSaveable { mutableStateOf<String?>(null) }
+        var regionId by remember { mutableStateOf(prefs().getString("region_id", "sharqia") ?: "sharqia") }
+        var showShop by remember { mutableStateOf(false) }
+        var showLedger by remember { mutableStateOf(false) }
+        var showBackup by remember { mutableStateOf(false) }
+        var ledgerVersion by remember { mutableIntStateOf(0) }
+
         val crop = crops.firstOrNull { it.getString("id") == selected }
         BackHandler(crop != null) { selected = null }
+
+        if (showShop) ShoppingSheet(crops) { showShop = false }
+        if (showLedger) LedgerSheet(crops, { ledgerVersion++ }) { showLedger = false }
+        if (showBackup) BackupDialog { showBackup = false; recreate() }
+
         Scaffold(topBar = {
             TopAppBar(
-                title = { Text("\uD83C\uDF3F " + (crop?.getString(lang()) ?: stringResource(R.string.app))) },
+                title = { Text("\uD83C\uDF3F " + (crop?.getString(lang()) ?: stringResource(R.string.app)), fontWeight = FontWeight.Bold) },
                 navigationIcon = { if (crop != null) TextButton({ selected = null }) { Text(tr("رجوع", "Back")) } },
                 actions = {
                     IconButton({ save("lang", if (lang() == "ar") "en" else "ar"); recreate() }) {
@@ -171,28 +407,229 @@ class MainActivity : ComponentActivity() {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 NotificationGateCard()
-                WeatherBanner()
-                if (crop == null) crops.forEach { Block(it) { selected = it.getString("id") } }
-                else key(selected) { Detail(crop) }
+                CommandHero(crops, regionId, { r ->
+                    regionId = r.id
+                    save("region_id", r.id)
+                }, ledgerVersion)
+                if (crop == null) {
+                    QuickDock(
+                        onShop = { showShop = true },
+                        onLedger = { showLedger = true },
+                        onBackup = { showBackup = true }
+                    )
+                    Text(
+                        tr("المحاصيل المسجّلة", "Your Crops"),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    crops.forEach { Block(it) { selected = it.getString("id") } }
+                } else {
+                    key(selected) { Detail(crop) }
+                }
+            }
+        }
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun ShoppingSheet(crops: List<JSONObject>, onDismiss: () -> Unit) {
+        val month = today.get(Calendar.MONTH) + 1
+        val year = today.get(Calendar.YEAR)
+        val lines = remember {
+            val out = mutableListOf<String>()
+            crops.forEach { c ->
+                val id = c.getString("id")
+                val cName = c.getString(lang())
+                val owned = prefs().getStringSet("var_$id", emptySet()) ?: emptySet()
+                val all = c.getJSONArray("plan").objects() + c.getJSONArray("extras").objects().filter { it.getString("variety") in owned }
+                all.filter { it.getInt("month") == month && it.getString("activeIngredient").isNotEmpty() }.forEach { t ->
+                    val isDone = prefs().getBoolean("done_${year}_${id}_${month}_${t.getString("en")}", false)
+                    if (!isDone) {
+                        out.add("\u2022 $cName: ${t.getString(lang())} (${t.getString("activeIngredient")})")
+                    }
+                }
+            }
+            out
+        }
+        ModalBottomSheet(onDismissRequest = onDismiss) {
+            Column(Modifier.padding(20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(tr("\uD83D\uDED2 قايمة مشتريات شهر $month", "\uD83D\uDED2 Shopping List \u2014 Month $month"),
+                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                if (lines.isEmpty()) {
+                    Text(tr("كل رشات الشهر ده متسجلة كمكتملة أو مفيش رشات مطلوبة.", "No pending sprays left for this month."))
+                } else {
+                    lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    Button(
+                        onClick = {
+                            val text = tr("قايمة مشتريات AgroPlan (شهر $month):\n", "AgroPlan Shopping List (Month $month):\n") + lines.joinToString("\n")
+                            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(tr("مشاركة على واتساب", "Share on WhatsApp")) }
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text(tr("إغلاق", "Close")) }
+            }
+        }
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun LedgerSheet(crops: List<JSONObject>, onChanged: () -> Unit, onDismiss: () -> Unit) {
+        val ar = lang() == "ar"
+        var entries by remember { mutableStateOf(loadLedger().objects()) }
+        var isExpense by remember { mutableStateOf(true) }
+        var selectedCrop by remember { mutableStateOf(crops.firstOrNull()?.getString("id") ?: "orange") }
+        var title by remember { mutableStateOf("") }
+        var amount by remember { mutableStateOf("") }
+
+        val totalExp = entries.filter { it.optString("type") == "expense" }.sumOf { it.optDouble("amount", 0.0) }
+        val totalRev = entries.filter { it.optString("type") == "income" }.sumOf { it.optDouble("amount", 0.0) }
+        val profit = totalRev - totalExp
+
+        ModalBottomSheet(onDismissRequest = onDismiss) {
+            Column(
+                Modifier.padding(20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(tr("\uD83D\uDCB0 دفتر المصروفات والإنتاج", "\uD83D\uDCB0 Farm Ledger & Profit"),
+                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f))) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(tr("إجمالي المصروفات: ", "Total Expenses: ") + fmt(totalExp, ar, 0) + tr(" ج.م", " EGP"))
+                        Text(tr("إجمالي المبيعات: ", "Total Sales: ") + fmt(totalRev, ar, 0) + tr(" ج.م", " EGP"))
+                        Text(
+                            tr("صافي الربح: ", "Net Profit: ") + fmt(profit, ar, 0) + tr(" ج.م", " EGP"),
+                            fontWeight = FontWeight.Bold,
+                            color = if (profit >= 0) Color(0xFF1B5E3F) else Color(0xFFC93B3B)
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(isExpense, { isExpense = true }, { Text(tr("مصروف", "Expense")) })
+                    FilterChip(!isExpense, { isExpense = false }, { Text(tr("بيع / إنتاج", "Sale / Income")) })
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    crops.forEach { c ->
+                        val cid = c.getString("id")
+                        FilterChip(selectedCrop == cid, { selectedCrop = cid }, { Text(c.getString("icon") + " " + c.getString(lang())) })
+                    }
+                }
+                OutlinedTextField(title, { title = it }, label = { Text(tr("البيان (مثال: تسميد / عمالة / بيع)", "Note (e.g. Fertilizer / Labor / Sale)")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(
+                    amount, { amount = it },
+                    label = { Text(tr("المبلغ (ج.م)", "Amount (EGP)")) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(), singleLine = true
+                )
+                Button(
+                    enabled = amount.num() > 0,
+                    onClick = {
+                        val arr = loadLedger()
+                        arr.put(JSONObject()
+                            .put("type", if (isExpense) "expense" else "income")
+                            .put("crop", selectedCrop)
+                            .put("title", title.ifBlank { if (isExpense) tr("مصروف عام", "Expense") else tr("مبيعات", "Sale") })
+                            .put("amount", amount.num())
+                            .put("ts", System.currentTimeMillis()))
+                        saveLedger(arr)
+                        entries = arr.objects()
+                        title = ""; amount = ""
+                        onChanged()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(tr("إضافة للسجل", "Add Entry")) }
+
+                entries.takeLast(8).reversed().forEach { e ->
+                    val sign = if (e.optString("type") == "expense") "-" else "+"
+                    val color = if (e.optString("type") == "expense") Color(0xFFC93B3B) else Color(0xFF1B5E3F)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(e.optString("title"), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("$sign${fmt(e.optDouble("amount"), ar, 0)}" + tr(" ج", " EGP"), color = color, fontWeight = FontWeight.Bold)
+                    }
+                }
+                TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text(tr("إغلاق", "Close")) }
             }
         }
     }
 
     @Composable
+    private fun BackupDialog(onDone: () -> Unit) {
+        var jsonText by remember { mutableStateOf(exportPrefsJson()) }
+        var status by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = onDone,
+            title = { Text(tr("\uD83D\uDCBE نسخ احتياطي واسترجاع", "\uD83D\uDCBE Backup & Restore")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(tr("انسخ النص ده واحفظه عندك، أو الصق نسخة قديمة واضغط «استرجاع».", "Copy this JSON to save your data, or paste an old backup and tap Restore."), style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = jsonText,
+                        onValueChange = { jsonText = it },
+                        modifier = Modifier.fillMaxWidth().height(170.dp),
+                        textStyle = MaterialTheme.typography.bodySmall
+                    )
+                    if (status.isNotEmpty()) Text(status, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val ok = importPrefsJson(jsonText)
+                    status = if (ok) tr("\u2705 تم الاسترجاع بنجاح", "\u2705 Restored successfully")
+                    else tr("\u26a0\ufe0f النص غير صالح", "\u26a0\ufe0f Invalid JSON")
+                }) { Text(tr("استرجاع", "Restore")) }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = {
+                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, exportPrefsJson()), null))
+                    }) { Text(tr("مشاركة", "Share")) }
+                    TextButton(onClick = onDone) { Text(tr("إغلاق", "Close")) }
+                }
+            }
+        )
+    }
+
+    @Composable
     fun Block(c: JSONObject, open: () -> Unit) {
-        val colors = when (c.getString("id")) {
-            "orange" -> listOf(Color(0xFFB45309), Color(0xFFE09F3E))
-            "mandarin" -> listOf(Color(0xFF9A3412), Color(0xFF3F7D3A))
-            "mango" -> listOf(Color(0xFF1B5E3F), Color(0xFFB8860B))
-            else -> listOf(Color(0xFF14532D), Color(0xFF3DA35D))
+        val id = c.getString("id")
+        val month = today.get(Calendar.MONTH) + 1
+        val year = today.get(Calendar.YEAR)
+        val owned = prefs().getStringSet("var_$id", emptySet()) ?: emptySet()
+        val all = c.getJSONArray("plan").objects() + c.getJSONArray("extras").objects().filter { it.getString("variety") in owned }
+        val due = all.filter { it.getInt("month") == month }
+        val done = due.count { prefs().getBoolean("done_${year}_${id}_${month}_${it.getString("en")}", false) }
+        val progress = if (due.isEmpty()) 1f else done.toFloat() / due.size.toFloat()
+
+        val colors = when (id) {
+            "orange" -> listOf(Color(0xFF7C2D12), Color(0xFFD97706))
+            "mandarin" -> listOf(Color(0xFF7C2D12), Color(0xFF15803D))
+            "mango" -> listOf(Color(0xFF14532D), Color(0xFFA16207))
+            else -> listOf(Color(0xFF064E3B), Color(0xFF16A34A))
         }
-        Row(
-            Modifier.fillMaxWidth().height(130.dp).background(Brush.linearGradient(colors), RoundedCornerShape(22.dp))
-                .clickable(onClick = open).padding(20.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
+        Column(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(Brush.linearGradient(colors))
+                .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(24.dp))
+                .clickable(onClick = open)
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(c.getString(lang()), color = Color.White, style = MaterialTheme.typography.headlineMedium)
-            Text(c.getString("icon"), style = MaterialTheme.typography.displayMedium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(c.getString(lang()), color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    val badge = if (due.isEmpty()) tr("مفيش مهام الشهر ده", "No tasks this month")
+                    else tr("مكتمل $done من ${due.size} للشهر", "$done / ${due.size} done this month")
+                    Text(badge, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium)
+                }
+                Text(c.getString("icon"), style = MaterialTheme.typography.displayMedium)
+            }
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)),
+                color = Color(0xFF86EFAC),
+                trackColor = Color.White.copy(alpha = 0.22f)
+            )
         }
     }
 
