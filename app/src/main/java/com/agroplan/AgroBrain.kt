@@ -1,0 +1,590 @@
+package com.agroplan
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+data class BrainEntry(
+    val id: String,
+    val crop: String,
+    val disease: String,
+    val symptoms: String,
+    val treatment: String,
+    val activeIngredient: String,
+    val source: String, // "ai", "manual", "sync"
+    val provider: String,
+    val ts: Long
+)
+
+data class OutbreakAlert(
+    val id: String,
+    val crop: String,
+    val title: String,
+    val month: Int,
+    val description: String,
+    val prevention: String,
+    val source: String, // "ai", "manual", "sync"
+    val ts: Long
+)
+
+data class BrainStats(
+    val entriesCount: Int,
+    val alertsCount: Int,
+    val cachedAdviceCount: Int,
+    val lastDriveSync: Long,
+    val lastServerSync: Long,
+    val driveLinked: Boolean,
+    val serverLinked: Boolean
+)
+
+object AgroBrain {
+    private const val FILE_NAME = "agro_brain_v1.json"
+    private const val PREF_DRIVE_URI = "brain_drive_uri"
+    private const val PREF_SYNC_URL = "brain_sync_url"
+    private const val PREF_SYNC_TOKEN = "brain_sync_token"
+    private const val PREF_LAST_DRIVE_SYNC = "brain_last_drive_sync"
+    private const val PREF_LAST_SERVER_SYNC = "brain_last_server_sync"
+    private const val MAX_ENTRIES = 400
+    private const val MAX_ALERTS = 120
+
+    private val lock = Any()
+
+    private fun brainFile(ctx: Context): File = File(ctx.filesDir, FILE_NAME)
+
+    private fun emptyRoot(): JSONObject = JSONObject()
+        .put("version", 1)
+        .put("updatedAt", System.currentTimeMillis())
+        .put("entries", JSONArray())
+        .put("alerts", JSONArray())
+        .put("cropAdvice", JSONObject())
+        .put("marketForecast", JSONObject())
+
+    private fun loadRoot(ctx: Context): JSONObject = synchronized(lock) {
+        val f = brainFile(ctx)
+        if (!f.exists()) return emptyRoot()
+        return try {
+            val obj = JSONObject(f.readText())
+            if (!obj.has("entries")) obj.put("entries", JSONArray())
+            if (!obj.has("alerts")) obj.put("alerts", JSONArray())
+            if (!obj.has("cropAdvice")) obj.put("cropAdvice", JSONObject())
+            if (!obj.has("marketForecast")) obj.put("marketForecast", JSONObject())
+            obj
+        } catch (_: Exception) {
+            emptyRoot()
+        }
+    }
+
+    private fun saveRoot(ctx: Context, root: JSONObject) = synchronized(lock) {
+        root.put("updatedAt", System.currentTimeMillis())
+        val f = brainFile(ctx)
+        val tmp = File(ctx.filesDir, "$FILE_NAME.tmp")
+        tmp.writeText(root.toString())
+        if (tmp.exists()) {
+            tmp.copyTo(f, overwrite = true)
+            tmp.delete()
+        }
+    }
+
+    fun exportJson(ctx: Context): String = loadRoot(ctx).toString(2)
+
+    fun getDriveUri(ctx: Context): String = ctx.prefs().getString(PREF_DRIVE_URI, "") ?: ""
+    fun saveDriveUri(ctx: Context, uriStr: String) = ctx.prefs().edit().putString(PREF_DRIVE_URI, uriStr).apply()
+
+    fun getSyncUrl(ctx: Context): String = ctx.prefs().getString(PREF_SYNC_URL, "") ?: ""
+    fun getSyncToken(ctx: Context): String = ctx.prefs().getString(PREF_SYNC_TOKEN, "") ?: ""
+    fun saveSyncConfig(ctx: Context, url: String, token: String) {
+        ctx.prefs().edit()
+            .putString(PREF_SYNC_URL, url.trim())
+            .putString(PREF_SYNC_TOKEN, token.trim())
+            .apply()
+    }
+
+    fun getStats(ctx: Context): BrainStats {
+        val root = loadRoot(ctx)
+        val p = ctx.prefs()
+        return BrainStats(
+            entriesCount = root.optJSONArray("entries")?.length() ?: 0,
+            alertsCount = root.optJSONArray("alerts")?.length() ?: 0,
+            cachedAdviceCount = root.optJSONObject("cropAdvice")?.length() ?: 0,
+            lastDriveSync = p.getLong(PREF_LAST_DRIVE_SYNC, 0L),
+            lastServerSync = p.getLong(PREF_LAST_SERVER_SYNC, 0L),
+            driveLinked = getDriveUri(ctx).isNotBlank(),
+            serverLinked = getSyncUrl(ctx).isNotBlank()
+        )
+    }
+
+    fun formatTime(ts: Long): String {
+        if (ts <= 0L) return "—"
+        return SimpleDateFormat("dd/MM HH:mm", Locale.ENGLISH).format(Date(ts))
+    }
+
+    fun normalizeAr(raw: String): String {
+        return raw.lowercase(Locale.ENGLISH)
+            .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
+            .replace('أ', 'ا')
+            .replace('إ', 'ا')
+            .replace('آ', 'ا')
+            .replace('ة', 'ه')
+            .replace('ى', 'ي')
+            .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
+    private fun entryFromJson(o: JSONObject): BrainEntry = BrainEntry(
+        id = o.optString("id", UUID.randomUUID().toString()),
+        crop = o.optString("crop", ""),
+        disease = o.optString("disease", ""),
+        symptoms = o.optString("symptoms", ""),
+        treatment = o.optString("treatment", ""),
+        activeIngredient = o.optString("activeIngredient", ""),
+        source = o.optString("source", "manual"),
+        provider = o.optString("provider", ""),
+        ts = o.optLong("ts", 0L)
+    )
+
+    private fun entryToJson(e: BrainEntry): JSONObject = JSONObject()
+        .put("id", e.id)
+        .put("crop", e.crop)
+        .put("disease", e.disease)
+        .put("symptoms", e.symptoms)
+        .put("treatment", e.treatment)
+        .put("activeIngredient", e.activeIngredient)
+        .put("source", e.source)
+        .put("provider", e.provider)
+        .put("ts", e.ts)
+
+    private fun alertFromJson(o: JSONObject): OutbreakAlert = OutbreakAlert(
+        id = o.optString("id", UUID.randomUUID().toString()),
+        crop = o.optString("crop", "عام"),
+        title = o.optString("title", ""),
+        month = o.optInt("month", 0),
+        description = o.optString("description", ""),
+        prevention = o.optString("prevention", ""),
+        source = o.optString("source", "manual"),
+        ts = o.optLong("ts", 0L)
+    )
+
+    private fun alertToJson(a: OutbreakAlert): JSONObject = JSONObject()
+        .put("id", a.id)
+        .put("crop", a.crop)
+        .put("title", a.title)
+        .put("month", a.month)
+        .put("description", a.description)
+        .put("prevention", a.prevention)
+        .put("source", a.source)
+        .put("ts", a.ts)
+
+    fun getEntries(ctx: Context): List<BrainEntry> {
+        val arr = loadRoot(ctx).optJSONArray("entries") ?: return emptyList()
+        return (0 until arr.length())
+            .mapNotNull { arr.optJSONObject(it)?.let(::entryFromJson) }
+            .sortedByDescending { it.ts }
+    }
+
+    fun getAlerts(ctx: Context): List<OutbreakAlert> {
+        val arr = loadRoot(ctx).optJSONArray("alerts") ?: return emptyList()
+        return (0 until arr.length())
+            .mapNotNull { arr.optJSONObject(it)?.let(::alertFromJson) }
+            .sortedByDescending { it.ts }
+    }
+
+    fun addEntry(ctx: Context, entry: BrainEntry) {
+        val root = loadRoot(ctx)
+        val merged = mergeEntryLists(
+            (0 until (root.optJSONArray("entries")?.length() ?: 0))
+                .mapNotNull { root.optJSONArray("entries")?.optJSONObject(it)?.let(::entryFromJson) },
+            listOf(entry)
+        )
+        root.put("entries", JSONArray().apply { merged.forEach { put(entryToJson(it)) } })
+        saveRoot(ctx, root)
+    }
+
+    fun deleteEntry(ctx: Context, id: String) {
+        val root = loadRoot(ctx)
+        val arr = root.optJSONArray("entries") ?: return
+        val out = JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("id") != id) out.put(o)
+        }
+        root.put("entries", out)
+        saveRoot(ctx, root)
+    }
+
+    fun addAlert(ctx: Context, alert: OutbreakAlert) {
+        val root = loadRoot(ctx)
+        val existing = (0 until (root.optJSONArray("alerts")?.length() ?: 0))
+            .mapNotNull { root.optJSONArray("alerts")?.optJSONObject(it)?.let(::alertFromJson) }
+        val merged = mergeAlertLists(existing, listOf(alert))
+        root.put("alerts", JSONArray().apply { merged.forEach { put(alertToJson(it)) } })
+        saveRoot(ctx, root)
+    }
+
+    fun deleteAlert(ctx: Context, id: String) {
+        val root = loadRoot(ctx)
+        val arr = root.optJSONArray("alerts") ?: return
+        val out = JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("id") != id) out.put(o)
+        }
+        root.put("alerts", out)
+        saveRoot(ctx, root)
+    }
+
+    fun alertsForCrop(ctx: Context, cropId: String, cropAr: String, cropEn: String): List<OutbreakAlert> {
+        val targets = listOf(normalizeAr(cropId), normalizeAr(cropAr), normalizeAr(cropEn))
+            .filter { it.isNotBlank() }
+        return getAlerts(ctx).filter { a ->
+            val ac = normalizeAr(a.crop)
+            ac.isBlank() || ac == "عام" || ac == "الكل" || ac == "all" ||
+                targets.any { t -> ac.contains(t) || t.contains(ac) }
+        }
+    }
+
+    fun saveCropAdvice(ctx: Context, cropId: String, text: String) {
+        val root = loadRoot(ctx)
+        val map = root.optJSONObject("cropAdvice") ?: JSONObject()
+        map.put(cropId, JSONObject().put("text", text.trim()).put("ts", System.currentTimeMillis()))
+        root.put("cropAdvice", map)
+        saveRoot(ctx, root)
+    }
+
+    fun getCropAdvice(ctx: Context, cropId: String): Pair<String, Long>? {
+        val obj = loadRoot(ctx).optJSONObject("cropAdvice")?.optJSONObject(cropId) ?: return null
+        val t = obj.optString("text", "")
+        return if (t.isBlank()) null else t to obj.optLong("ts", 0L)
+    }
+
+    fun saveMarketForecast(ctx: Context, targetMonth: Int, text: String) {
+        val root = loadRoot(ctx)
+        root.put(
+            "marketForecast",
+            JSONObject()
+                .put("targetMonth", targetMonth)
+                .put("text", text.trim())
+                .put("ts", System.currentTimeMillis())
+        )
+        saveRoot(ctx, root)
+    }
+
+    fun getMarketForecast(ctx: Context): Triple<Int, String, Long>? {
+        val obj = loadRoot(ctx).optJSONObject("marketForecast") ?: return null
+        val t = obj.optString("text", "")
+        return if (t.isBlank()) null else Triple(obj.optInt("targetMonth", 0), t, obj.optLong("ts", 0L))
+    }
+
+    fun recordAiDiagnosis(
+        ctx: Context,
+        modeLabel: String,
+        userNote: String,
+        aiRawText: String,
+        provider: String
+    ): String {
+        val lines = aiRawText.lines()
+        var crop = ""
+        var disease = ""
+        var treatment = ""
+        var active = ""
+        val cleanLines = mutableListOf<String>()
+
+        for (line in lines) {
+            val trimmed = line.trim()
+            when {
+                trimmed.startsWith("CROP:", ignoreCase = true) -> crop = trimmed.substringAfter(":").trim()
+                trimmed.startsWith("DISEASE:", ignoreCase = true) -> disease = trimmed.substringAfter(":").trim()
+                trimmed.startsWith("TREATMENT:", ignoreCase = true) -> treatment = trimmed.substringAfter(":").trim()
+                trimmed.startsWith("ACTIVE:", ignoreCase = true) -> active = trimmed.substringAfter(":").trim()
+                else -> cleanLines.add(line)
+            }
+        }
+        val cleanBody = cleanLines.joinToString("\n").trim().ifBlank { aiRawText.trim() }
+        val finalCrop = crop.ifBlank { userNote.take(40).ifBlank { modeLabel } }
+        val finalDisease = disease.ifBlank { modeLabel }
+        val finalTreatment = treatment.ifBlank { cleanBody.take(360) }
+
+        addEntry(
+            ctx,
+            BrainEntry(
+                id = UUID.randomUUID().toString(),
+                crop = finalCrop,
+                disease = finalDisease,
+                symptoms = userNote.ifBlank { cleanBody.take(140) },
+                treatment = finalTreatment,
+                activeIngredient = active,
+                source = "ai",
+                provider = provider,
+                ts = System.currentTimeMillis()
+            )
+        )
+        return cleanBody
+    }
+
+    fun parseAndSaveOutbreaksFromAi(ctx: Context, aiText: String, month: Int): Int {
+        var added = 0
+        val now = System.currentTimeMillis()
+        aiText.lines().forEach { line ->
+            val t = line.trim().removePrefix("-").removePrefix("*").trim()
+            if (t.startsWith("ALERT||", ignoreCase = true)) {
+                val parts = t.split("||").map { it.trim() }
+                if (parts.size >= 4) {
+                    val crop = parts[1].ifBlank { "عام" }
+                    val title = parts[2].ifBlank { "تنبيه وقائي" }
+                    val prevention = parts[3]
+                    val desc = parts.getOrNull(4)?.ifBlank { title } ?: title
+                    addAlert(
+                        ctx,
+                        OutbreakAlert(
+                            id = UUID.randomUUID().toString(),
+                            crop = crop,
+                            title = title,
+                            month = month,
+                            description = desc,
+                            prevention = prevention,
+                            source = "ai",
+                            ts = now
+                        )
+                    )
+                    added++
+                }
+            }
+        }
+        if (added == 0 && aiText.isNotBlank()) {
+            addAlert(
+                ctx,
+                OutbreakAlert(
+                    id = UUID.randomUUID().toString(),
+                    crop = "عام",
+                    title = "تنبيهات وقائية شهر $month",
+                    month = month,
+                    description = aiText.trim().take(420),
+                    prevention = "راجع الملاحظات أعلاه وتأكد من مهندس زراعي قبل الرش.",
+                    source = "ai",
+                    ts = now
+                )
+            )
+            added = 1
+        }
+        return added
+    }
+
+    fun searchLocal(ctx: Context, query: String, limit: Int = 5): List<BrainEntry> {
+        val entries = getEntries(ctx)
+        val normQ = normalizeAr(query)
+        if (normQ.isBlank()) return entries.take(limit)
+        val tokens = normQ.split(" ").filter { it.length >= 2 }
+        if (tokens.isEmpty()) return entries.take(limit)
+
+        return entries.mapNotNull { e ->
+            val cropN = normalizeAr(e.crop)
+            val disN = normalizeAr(e.disease)
+            val symN = normalizeAr(e.symptoms)
+            val trtN = normalizeAr(e.treatment)
+            val actN = normalizeAr(e.activeIngredient)
+
+            var score = 0
+            if (cropN.contains(normQ) || disN.contains(normQ)) score += 10
+            tokens.forEach { tok ->
+                if (cropN.contains(tok)) score += 4
+                if (disN.contains(tok)) score += 4
+                if (symN.contains(tok)) score += 2
+                if (trtN.contains(tok)) score += 1
+                if (actN.contains(tok)) score += 2
+            }
+            if (score > 0) score to e else null
+        }.sortedWith(
+            compareByDescending<Pair<Int, BrainEntry>> { it.first }
+                .thenByDescending { it.second.ts }
+        ).take(limit).map { it.second }
+    }
+
+    private fun mergeEntryLists(existing: List<BrainEntry>, incoming: List<BrainEntry>): List<BrainEntry> {
+        val map = LinkedHashMap<String, BrainEntry>()
+        (existing + incoming).forEach { e ->
+            val key = "${normalizeAr(e.crop)}|${normalizeAr(e.disease)}|${normalizeAr(e.treatment).take(40)}"
+                .ifBlank { e.id }
+            val prev = map[key]
+            if (prev == null || e.ts >= prev.ts) map[key] = e
+        }
+        return map.values.sortedByDescending { it.ts }.take(MAX_ENTRIES)
+    }
+
+    private fun mergeAlertLists(existing: List<OutbreakAlert>, incoming: List<OutbreakAlert>): List<OutbreakAlert> {
+        val map = LinkedHashMap<String, OutbreakAlert>()
+        (existing + incoming).forEach { a ->
+            val key = "${normalizeAr(a.crop)}|${normalizeAr(a.title)}|${a.month}"
+            val prev = map[key]
+            if (prev == null || a.ts >= prev.ts) map[key] = a
+        }
+        return map.values.sortedByDescending { it.ts }.take(MAX_ALERTS)
+    }
+
+    fun mergeFromJson(ctx: Context, rawJson: String): Result<Pair<Int, Int>> {
+        return try {
+            val inc = JSONObject(rawJson)
+            val root = loadRoot(ctx)
+
+            val oldEntries = (0 until (root.optJSONArray("entries")?.length() ?: 0))
+                .mapNotNull { root.optJSONArray("entries")?.optJSONObject(it)?.let(::entryFromJson) }
+            val newEntries = (0 until (inc.optJSONArray("entries")?.length() ?: 0))
+                .mapNotNull { inc.optJSONArray("entries")?.optJSONObject(it)?.let(::entryFromJson) }
+            val mergedEntries = mergeEntryLists(oldEntries, newEntries)
+            root.put("entries", JSONArray().apply { mergedEntries.forEach { put(entryToJson(it)) } })
+
+            val oldAlerts = (0 until (root.optJSONArray("alerts")?.length() ?: 0))
+                .mapNotNull { root.optJSONArray("alerts")?.optJSONObject(it)?.let(::alertFromJson) }
+            val newAlerts = (0 until (inc.optJSONArray("alerts")?.length() ?: 0))
+                .mapNotNull { inc.optJSONArray("alerts")?.optJSONObject(it)?.let(::alertFromJson) }
+            val mergedAlerts = mergeAlertLists(oldAlerts, newAlerts)
+            root.put("alerts", JSONArray().apply { mergedAlerts.forEach { put(alertToJson(it)) } })
+
+            val oldAdv = root.optJSONObject("cropAdvice") ?: JSONObject()
+            val incAdv = inc.optJSONObject("cropAdvice")
+            if (incAdv != null) {
+                val keys = incAdv.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val incItem = incAdv.optJSONObject(k) ?: continue
+                    val oldItem = oldAdv.optJSONObject(k)
+                    if (oldItem == null || incItem.optLong("ts", 0L) > oldItem.optLong("ts", 0L)) {
+                        oldAdv.put(k, incItem)
+                    }
+                }
+            }
+            root.put("cropAdvice", oldAdv)
+
+            val oldMkt = root.optJSONObject("marketForecast") ?: JSONObject()
+            val incMkt = inc.optJSONObject("marketForecast")
+            if (incMkt != null && incMkt.optLong("ts", 0L) > oldMkt.optLong("ts", 0L)) {
+                root.put("marketForecast", incMkt)
+            }
+
+            saveRoot(ctx, root)
+            Result.success(mergedEntries.size to mergedAlerts.size)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun writeToUri(ctx: Context, uri: Uri): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        try {
+            val content = exportJson(ctx).toByteArray(Charsets.UTF_8)
+            val stream = ctx.contentResolver.openOutputStream(uri, "wt")
+                ?: ctx.contentResolver.openOutputStream(uri, "w")
+                ?: return@withContext false to "تعذّر فتح ملف Drive للكتابة"
+            stream.use { it.write(content) }
+            ctx.prefs().edit().putLong(PREF_LAST_DRIVE_SYNC, System.currentTimeMillis()).apply()
+            true to "تم حفظ العقل على Drive بنجاح"
+        } catch (e: SecurityException) {
+            false to "انتهت صلاحية الوصول للملف، اختاره تاني من Drive"
+        } catch (e: Exception) {
+            false to (e.message ?: "خطأ في الحفظ على Drive")
+        }
+    }
+
+    suspend fun readAndMergeFromUri(ctx: Context, uri: Uri): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        try {
+            val raw = ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                ?: return@withContext false to "تعذّر قراءة الملف"
+            val res = mergeFromJson(ctx, raw)
+            res.fold(
+                onSuccess = { (eCount, aCount) ->
+                    ctx.prefs().edit().putLong(PREF_LAST_DRIVE_SYNC, System.currentTimeMillis()).apply()
+                    true to "تم الدمج: $eCount خبرة و $aCount تنبيه"
+                },
+                onFailure = { err -> false to "ملف غير صالح: ${err.message}" }
+            )
+        } catch (e: Exception) {
+            false to (e.message ?: "خطأ في قراءة الملف")
+        }
+    }
+
+    suspend fun tryAutoSyncDrive(ctx: Context) {
+        val uriStr = getDriveUri(ctx)
+        if (uriStr.isBlank()) return
+        try {
+            writeToUri(ctx, Uri.parse(uriStr))
+        } catch (_: Exception) { }
+    }
+
+    suspend fun persistDrivePermission(ctx: Context, uri: Uri) = withContext(Dispatchers.Main) {
+        try {
+            ctx.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+        } catch (_: Exception) { }
+        saveDriveUri(ctx, uri.toString())
+    }
+
+    suspend fun syncWithServer(ctx: Context): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        val urlStr = getSyncUrl(ctx)
+        if (urlStr.isBlank() || (!urlStr.startsWith("https://") && !urlStr.startsWith("http://"))) {
+            return@withContext false to "أضف رابط سيرفر صحيح يبدأ بـ https://"
+        }
+        val token = getSyncToken(ctx)
+        val headers = mutableMapOf("Accept" to "application/json")
+        if (token.isNotBlank()) headers["Authorization"] = "Bearer $token"
+
+        // 1) Pull & merge remote brain
+        var pulled = false
+        try {
+            val getConn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 10000
+                readTimeout = 15000
+                headers.forEach { (k, v) -> setRequestProperty(k, v) }
+            }
+            try {
+                val code = getConn.responseCode
+                if (code in 200..299) {
+                    val body = getConn.inputStream?.bufferedReader()?.use { it.readText() } ?: ""
+                    if (body.trim().startsWith("{")) {
+                        mergeFromJson(ctx, body)
+                        pulled = true
+                    }
+                }
+            } finally {
+                getConn.disconnect()
+            }
+        } catch (_: Exception) { }
+
+        // 2) Push merged brain back to server
+        val payload = exportJson(ctx).toByteArray(Charsets.UTF_8)
+        val postConn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 10000
+            readTimeout = 20000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            headers.forEach { (k, v) -> setRequestProperty(k, v) }
+        }
+        return@withContext try {
+            postConn.outputStream.use { it.write(payload) }
+            val code = postConn.responseCode
+            if (code in 200..299) {
+                ctx.prefs().edit().putLong(PREF_LAST_SERVER_SYNC, System.currentTimeMillis()).apply()
+                val st = getStats(ctx)
+                true to "تمت المزامنة (${if (pulled) "سحب + دمج + رفع" else "رفع"}): ${st.entriesCount} خبرة • ${st.alertsCount} تنبيه"
+            } else {
+                false to "السيرفر رد بكود HTTP $code"
+            }
+        } catch (e: Exception) {
+            false to (e.message ?: "تعذّر الاتصال بالسيرفر")
+        } finally {
+            postConn.disconnect()
+        }
+    }
+}
