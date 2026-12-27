@@ -41,6 +41,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 import java.util.Calendar
@@ -134,11 +135,9 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
     var showWhy by remember { mutableStateOf(false) }
     var showHowTo by remember { mutableStateOf(false) }
 
-    // Custom/alternative product actually bought
     var altName by remember(altNameKey) { mutableStateOf(prefs.getString(altNameKey, "") ?: "") }
     var altPrice by remember(altPriceKey) { mutableStateOf(prefs.getString(altPriceKey, "") ?: "") }
 
-    // Post-spray photo follow-up & new disease treatment note
     var followPhoto by remember(key) { mutableStateOf<Bitmap?>(null) }
     var extraDisease by remember(extraDiseaseKey) { mutableStateOf(prefs.getString(extraDiseaseKey, "") ?: "") }
     var extraTreat by remember(extraTreatKey) { mutableStateOf(prefs.getString(extraTreatKey, "") ?: "") }
@@ -201,7 +200,6 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                 )
                 RiskArt(t.optString("risk", "pest"), crop, done)
 
-                // Tool & target clarity badge
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))) {
                     Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(tr("الأداة: ", "Tool: ") + tool, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
@@ -209,7 +207,6 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                     }
                 }
 
-                // Expandable animated how-to guide with fruit pop animation
                 val arrowScale by animateFloatAsState(
                     targetValue = if (showHowTo) 1.2f else 1f,
                     animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
@@ -266,7 +263,6 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                 if (crop == "mandarin") Text(stringResource(R.string.unsafe), color = Color(0xFFC93B3B))
                 Products(uid, name, ai, t, farm, ar, low)
 
-                // Alternative / custom product input if user bought something else
                 OutlinedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
@@ -298,7 +294,6 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                 }
             }
 
-            // Show saved alternative product summary once recorded
             if (done && altName.isNotBlank()) {
                 val pText = if (altPrice.isNotBlank()) " — ${digits(altPrice, ar)}" + tr(" ج.م", " EGP") else ""
                 Text(
@@ -308,7 +303,6 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                 )
             }
 
-            // PHI countdown box after spraying
             if (done && ai.isNotEmpty() && phiStart > 0L) {
                 val phiDays = phiDaysText.num().toLong().coerceAtLeast(0L)
                 val elapsed = TimeUnit.MILLISECONDS.toDays((System.currentTimeMillis() - phiStart).coerceAtLeast(0L))
@@ -340,7 +334,6 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                 }
             }
 
-            // Post-spray photo follow-up & extra disease/treatment note
             if (done) {
                 OutlinedButton(
                     onClick = { showFollowBox = !showFollowBox },
@@ -401,7 +394,6 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                 }
             }
 
-            // Done + Skip buttons side by side
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     enabled = !done,
@@ -482,7 +474,7 @@ private fun Products(uid: String, name: String, ai: String, t: JSONObject, farm:
     val prefs = LocalContext.current.prefs()
     var diy by remember(uid) { mutableStateOf(prefs.getBoolean("diy_$uid", false)) }
     var chosen by remember(uid) { mutableStateOf(prefs.getString("tier_$uid", null)) }
-    var open by remember(uid) { mutableStateOf(false) }
+    var open by remember(uid) { mutableStateOf(true) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(false to tr("جاهز", "Ready-made"), true to tr("تحضير يدوي", "DIY mix")).forEach { (v, label) ->
             FilterChip(diy == v, { diy = v; prefs.edit().putBoolean("diy_$uid", v).apply() }, { Text(label) })
@@ -505,16 +497,28 @@ private fun Products(uid: String, name: String, ai: String, t: JSONObject, farm:
         listOf("best" to tr("أفضل", "Best"), "mid" to tr("متوسط", "Mid"), "budget" to tr("اقتصادي", "Budget")).forEach { (id, label) ->
             val p = tiers.optJSONObject(id) ?: return@forEach
             val on = current == id
+            val brandName = p.optString(if (ar) "brandAr" else "brandEn").ifBlank { ai }
+            val price = (prefs.getString("price_${uid}_$id", null) ?: p.optString("price")).num()
             Card(
                 Modifier.weight(1f).clickable {
                     open = !(on && open); chosen = id; prefs.edit().putString("tier_$uid", id).apply()
                 },
                 border = if (on) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
             ) {
-                Column(Modifier.padding(8.dp)) {
-                    Text(label, style = MaterialTheme.typography.titleSmall)
-                    val price = (prefs.getString("price_${uid}_$id", null) ?: p.optString("price")).num()
-                    Text(fmt(price, ar, 0) + tr(" ج/عبوة", " EGP/pack"), style = MaterialTheme.typography.labelSmall)
+                Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = if (on) MaterialTheme.colorScheme.primary else Color.Unspecified)
+                    Text(
+                        brandName,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        fmt(price, ar, 0) + tr(" ج/عبوة", " EGP/pack"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.Gray
+                    )
                 }
             }
         }
@@ -537,7 +541,7 @@ private fun ProductBox(slot: String, name: String, ai: String, p: JSONObject, fa
     var showInfo by remember { mutableStateOf(false) }
     fun save(k: String, v: String) = prefs.edit().putString("${k}_$slot", v).apply()
 
-    val brand = p.optString(if (ar) "brandAr" else "brandEn")
+    val brand = p.optString(if (ar) "brandAr" else "brandEn").ifBlank { ai }
     val unit = if (p.optString("unit") == "g") tr("جم", "g") else tr("مل", "ml")
     val trial = p.optBoolean("placeholder", false)
     val d = dose(farm.area, farm.tank.num(), farm.water.num(), rate.num(), basis, pack.num(), price.num())
@@ -552,8 +556,8 @@ private fun ProductBox(slot: String, name: String, ai: String, p: JSONObject, fa
                     Text(tr("حجم العبوة المختارة: ", "Pack Size: ") + "${fmt(pack.num(), ar, 0)} $unit")
                     Text(tr("السعر التقريبي: ", "Approx. Price: ") + fmt(price.num(), ar, 0) + tr(" ج.م", " EGP"))
                     Text(tr("في التحضيرة الواحدة: ", "Per full tank batch: ") + "${fmt(d.perTank, ar)} $unit")
-                    Text(tr("نصيحة أمان: الجرعة الافتراضية استرشادية؛ راجع ملصق العبوة الأصلي وتأكد من فترة الأمان قبل الجمع.",
-                        "Safety note: Default dose is a guideline; always check the product label and pre-harvest interval (PHI)."))
+                    Text(tr("نصيحة أمان: الأسعار والجرعة استرشادية؛ راجع ملصق العبوة الأصلي وتأكد من فترة الأمان قبل الجمع.",
+                        "Safety note: Prices and default dose are guidelines; always check the product label and pre-harvest interval (PHI)."))
                 }
             },
             confirmButton = { TextButton(onClick = { showInfo = false }) { Text(tr("إغلاق", "Close")) } }
@@ -563,15 +567,15 @@ private fun ProductBox(slot: String, name: String, ai: String, p: JSONObject, fa
     OutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(brand, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(brand, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 IconButton(onClick = { showInfo = true }) {
                     Icon(Icons.Default.Info, contentDescription = tr("معلومات العبوة", "Product info"), tint = MaterialTheme.colorScheme.primary)
                 }
             }
             Text(tr("المادة الفعالة: ", "Active: ") + ai)
-            if (trial) Text("\u26a0 " + tr("اسم وسعر تجريبي — الجرعة الافتراضية استرشادية، عدّلها لو الملصق مختلف",
-                "Placeholder brand/price — default rate is a guideline, adjust if label differs"),
-                color = Color(0xFFC93B3B), style = MaterialTheme.typography.labelSmall)
+            if (trial) Text("\u26a0 " + tr("السعر والجرعة استرشادية — عدّلهم حسب العبوة اللي في إيدك",
+                "Price and default rate are guidelines — adjust to match your bottle label"),
+                color = Color(0xFFD97706), style = MaterialTheme.typography.labelSmall)
 
             Text(tr("اختر حجم العبوة أو اكتب الحجم يدوياً تحت:", "Pick pack size or enter custom below:"), style = MaterialTheme.typography.labelSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -611,7 +615,7 @@ private fun ProductBox(slot: String, name: String, ai: String, p: JSONObject, fa
             Text(tr("التكلفة التقديرية: ", "Estimated cost: ") + fmt(d.cost, ar, 0) + tr(" ج.م", " EGP"),
                 style = MaterialTheme.typography.titleSmall)
             if (d.bottles != null) OutlinedButton({
-                val note = if (trial) tr(" (منتج وسعر تجريبي)", " (placeholder product and price)") else ""
+                val note = if (trial) tr(" (سعر وجرعة استرشادية)", " (estimated price/rate)") else ""
                 val line = "$name ($ai): $brand ${fmt(pack.num(), ar, 0)} $unit \u00d7 ${fmt(d.bottles.toDouble(), ar, 0)}$note"
                 ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, line), null))
             }) { Text(tr("مشاركة على واتساب", "Share")) }
