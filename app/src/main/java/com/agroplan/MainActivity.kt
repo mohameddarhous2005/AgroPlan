@@ -36,9 +36,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -498,6 +500,7 @@ class MainActivity : ComponentActivity() {
         onMix: () -> Unit,
         onScanner: () -> Unit,
         onSeasonal: () -> Unit,
+        onAiSettings: () -> Unit,
         onTestNotif: () -> Unit
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -510,6 +513,28 @@ class MainActivity : ComponentActivity() {
                 DockButton("\uD83D\uDCCB", tr("سجل الرش", "History"), Modifier.weight(1f), onHistory)
                 DockButton("\uD83E\uDDEA", tr("فحص الخلط", "Mix Check"), Modifier.weight(1f), onMix)
                 DockButton("\uD83D\uDD14", tr("تجربة إشعار", "Test Alert"), Modifier.weight(1f), onTestNotif)
+            }
+            // AI Settings Hub button
+            Surface(
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onAiSettings),
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xFF0F2F3F).copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.45f))
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("\uD83E\uDD16", style = MaterialTheme.typography.headlineSmall)
+                    Column(Modifier.weight(1f)) {
+                        val modeLabel = if (AiRouter.getMode(this@MainActivity) == "auto") tr("تبديل تلقائي", "Auto") else tr("يدوي: ${AiRouter.getSelected(this@MainActivity)}", "Manual: ${AiRouter.getSelected(this@MainActivity)}")
+                        val used = AiRouter.getTodayUsage(this@MainActivity)
+                        val lim = AiRouter.getDailyLimit(this@MainActivity)
+                        Text(tr("إعدادات الذكاء الاصطناعي (AI Hub)", "AI Hub Settings"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                        Text(tr("الوضع: $modeLabel • اليوم: $used / $lim طلب", "Mode: $modeLabel • Today: $used / $lim"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
             // Phase 5C: Fast winter crops & weekly banana planting timeline
             Surface(
@@ -530,7 +555,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            // Single box with toggle for both camera features
+            // Smart Camera (Bottle / Tree) connected to AiRouter
             Surface(
                 modifier = Modifier.fillMaxWidth().clickable(onClick = onScanner),
                 shape = RoundedCornerShape(18.dp),
@@ -544,8 +569,8 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Text("\uD83D\uDCF7", style = MaterialTheme.typography.headlineSmall)
                     Column(Modifier.weight(1f)) {
-                        Text(tr("الكاميرا الذكية (فحص عبوة / شجرة)", "Smart Camera (Bottle / Tree)"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                        Text(tr("تبديل سريع بين كشف العبوة المغشوشة والمنتهية أو تشخيص مرض الشجرة", "Switch between bottle authenticity check and tree disease check"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(tr("الكاميرا الذكية (تحليل بالـ AI)", "Smart Camera (AI Vision)"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                        Text(tr("فحص عبوة الدواء أو تشخيص الشجرة والمرض تلقائياً من الصورة", "Auto bottle check or tree/disease scan via AI Vision"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -584,6 +609,7 @@ class MainActivity : ComponentActivity() {
         var showMix by remember { mutableStateOf(false) }
         var showScanner by remember { mutableStateOf(false) }
         var showSeasonal by remember { mutableStateOf(false) }
+        var showAiSettings by remember { mutableStateOf(false) }
         var ledgerVersion by remember { mutableIntStateOf(0) }
 
         val crop = crops.firstOrNull { it.getString("id") == selected }
@@ -596,6 +622,7 @@ class MainActivity : ComponentActivity() {
         if (showMix) MixCheckDialog { showMix = false }
         if (showScanner) SmartScannerDialog(crops) { showScanner = false }
         if (showSeasonal) SeasonalSheet { showSeasonal = false }
+        if (showAiSettings) AiSettingsDialog { showAiSettings = false }
 
         Scaffold(topBar = {
             TopAppBar(
@@ -626,6 +653,7 @@ class MainActivity : ComponentActivity() {
                         onMix = { showMix = true },
                         onScanner = { showScanner = true },
                         onSeasonal = { showSeasonal = true },
+                        onAiSettings = { showAiSettings = true },
                         onTestNotif = {
                             if (Build.VERSION.SDK_INT >= 33 && !notifGranted) {
                                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
@@ -645,6 +673,109 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    @Composable
+    private fun AiSettingsDialog(onDismiss: () -> Unit) {
+        val ctx = this@MainActivity
+        var geminiKey by remember { mutableStateOf(AiRouter.getKey(ctx, "gemini")) }
+        var githubKey by remember { mutableStateOf(AiRouter.getKey(ctx, "github")) }
+        var openRouterKey by remember { mutableStateOf(AiRouter.getKey(ctx, "openrouter")) }
+        var mode by remember { mutableStateOf(AiRouter.getMode(ctx)) }
+        var selected by remember { mutableStateOf(AiRouter.getSelected(ctx)) }
+        var dailyLimitText by remember { mutableStateOf(AiRouter.getDailyLimit(ctx).toString()) }
+        val used = AiRouter.getTodayUsage(ctx)
+        val limit = dailyLimitText.toIntOrNull()?.coerceAtLeast(5) ?: AiRouter.getDailyLimit(ctx)
+        val ratio = (used.toFloat() / limit.toFloat()).coerceIn(0f, 1f)
+
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(tr("\uD83E\uDD16 إعدادات الذكاء الاصطناعي", "\uD83E\uDD16 AI Hub Settings")) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f))) {
+                        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                tr("استخدام اليوم: $used / $limit طلب", "Today's usage: $used / $limit"),
+                                fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium
+                            )
+                            LinearProgressIndicator(
+                                progress = { ratio },
+                                modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)),
+                                color = if (ratio >= 0.8f) Color(0xFFC93B3B) else MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                tr("هيجيلك إشعار تنبيه أول ما توصل 80% من الحد اليومي.", "Alert fires automatically at 80% of daily limit."),
+                                style = MaterialTheme.typography.labelSmall, color = Color.Gray
+                            )
+                        }
+                    }
+
+                    Text(tr("وضع التشغيل:", "Routing mode:"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(mode == "auto", { mode = "auto" }, { Text(tr("تلقائي (يبدّل لوحده)", "Auto fallback")) })
+                        FilterChip(mode == "manual", { mode = "manual" }, { Text(tr("يدوي", "Manual")) })
+                    }
+
+                    Text(tr("المزود الأساسي / المختار:", "Primary / selected provider:"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected == "gemini", { selected = "gemini" }, { Text("Gemini") })
+                        FilterChip(selected == "github", { selected = "github" }, { Text("GitHub") })
+                        FilterChip(selected == "openrouter", { selected = "openrouter" }, { Text("OpenRouter") })
+                    }
+
+                    OutlinedTextField(
+                        value = dailyLimitText,
+                        onValueChange = { dailyLimitText = it.filter { ch -> ch.isDigit() } },
+                        label = { Text(tr("الحد اليومي للتنبيه (عدد الطلبات)", "Daily alert limit")) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = geminiKey,
+                        onValueChange = { geminiKey = it },
+                        label = { Text("Gemini API Key (AIza...)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = githubKey,
+                        onValueChange = { githubKey = it },
+                        label = { Text("GitHub Token (ghp_...)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = openRouterKey,
+                        onValueChange = { openRouterKey = it },
+                        label = { Text("OpenRouter Key (sk-or-...)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        tr("المفاتيح بتتحفظ على موبايلك فقط ومش بتتبعت لأي سيرفر تاني.", "Keys are stored locally on your device only."),
+                        style = MaterialTheme.typography.labelSmall, color = Color.Gray
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    AiRouter.saveKey(ctx, "gemini", geminiKey)
+                    AiRouter.saveKey(ctx, "github", githubKey)
+                    AiRouter.saveKey(ctx, "openrouter", openRouterKey)
+                    AiRouter.setMode(ctx, mode)
+                    AiRouter.setSelected(ctx, selected)
+                    AiRouter.setDailyLimit(ctx, dailyLimitText.toIntOrNull() ?: 40)
+                    onDismiss()
+                }) { Text(tr("حفظ", "Save")) }
+            },
+            dismissButton = { TextButton(onClick = onDismiss) { Text(tr("إلغاء", "Cancel")) } }
+        )
     }
 
     @OptIn(ExperimentalMaterial3Api::class)
@@ -795,46 +926,42 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun SmartScannerDialog(crops: List<JSONObject>, onDismiss: () -> Unit) {
-        val ar = lang() == "ar"
+        val ctx = this@MainActivity
+        val scope = rememberCoroutineScope()
         var mode by remember { mutableIntStateOf(0) }
         var activeSlot by remember { mutableIntStateOf(0) }
 
         val bottlePhotos = remember { mutableStateListOf<Bitmap?>(null, null, null) }
         var treePhoto by remember { mutableStateOf<Bitmap?>(null) }
 
+        var aiBusy by remember { mutableStateOf(false) }
+        var aiAnswer by remember { mutableStateOf("") }
+        var aiProvider by remember { mutableStateOf("") }
+        var aiError by remember { mutableStateOf("") }
+
         val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
             if (bmp != null) {
                 if (mode == 0) bottlePhotos[activeSlot] = bmp
                 else treePhoto = bmp
+                aiAnswer = ""; aiError = ""
             }
         }
 
-        var sealOk by remember { mutableStateOf(true) }
-        var expiryOk by remember { mutableStateOf(true) }
-        var printOk by remember { mutableStateOf(true) }
-        var regNumOk by remember { mutableStateOf(true) }
-
-        var selectedTree by remember { mutableStateOf(crops.firstOrNull()?.getString("id") ?: "orange") }
-        var symSpots by remember { mutableStateOf(false) }
-        var symYellow by remember { mutableStateOf(false) }
-        var symPowder by remember { mutableStateOf(false) }
-        var symPests by remember { mutableStateOf(false) }
-
         AlertDialog(
             onDismissRequest = onDismiss,
-            title = { Text(tr("\uD83D\uDCF7 الكاميرا الذكية", "\uD83D\uDCF7 Smart Camera")) },
+            title = { Text(tr("\uD83D\uDCF7 الكاميرا الذكية (AI)", "\uD83D\uDCF7 Smart Camera (AI)")) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(
                             selected = mode == 0,
-                            onClick = { mode = 0 },
+                            onClick = { mode = 0; aiAnswer = ""; aiError = "" },
                             label = { Text(tr("فحص عبوة الدواء", "Bottle Check")) },
                             modifier = Modifier.weight(1f)
                         )
                         FilterChip(
                             selected = mode == 1,
-                            onClick = { mode = 1 },
+                            onClick = { mode = 1; aiAnswer = ""; aiError = "" },
                             label = { Text(tr("فحص الشجرة والمرض", "Tree & Disease")) },
                             modifier = Modifier.weight(1f)
                         )
@@ -870,49 +997,9 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-
-                        Text(tr("تأكد من الآتي في الصور:", "Verify in the photos:"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(sealOk, { sealOk = it }); Text(tr("الختم الأصلي مقفول ومش مفتوح قبل كده", "Original seal intact"), style = MaterialTheme.typography.bodySmall)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(expiryOk, { expiryOk = it }); Text(tr("تاريخ الصلاحية ساري ومش ممسوح/معدل", "Expiry date valid & unaltered"), style = MaterialTheme.typography.bodySmall)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(printOk, { printOk = it }); Text(tr("الطباعة والألوان واضحة بدون بهتان", "Label print sharp & clear"), style = MaterialTheme.typography.bodySmall)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(regNumOk, { regNumOk = it }); Text(tr("رقم تسجيل وزارة الزراعة موجود", "Ministry reg. number visible"), style = MaterialTheme.typography.bodySmall)
-                        }
-
-                        val reasons = mutableListOf<String>()
-                        if (!sealOk) reasons.add(tr("الختم غير سليم أو مفتوح", "Damaged/opened seal"))
-                        if (!expiryOk) reasons.add(tr("الصلاحية منتهية أو التاريخ مشكوك فيه", "Expired or altered date"))
-                        if (!printOk) reasons.add(tr("طباعة الملصق باهتة/رديئة", "Poor/faded label print"))
-                        if (!regNumOk) reasons.add(tr("رقم التسجيل مفقود", "Missing registration number"))
-                        val suspicious = reasons.isNotEmpty()
-                        val resultColor = if (suspicious) Color(0xFFC93B3B) else Color(0xFF1B5E3F)
-                        val takenCount = bottlePhotos.count { it != null }
-
-                        Card(colors = CardDefaults.cardColors(containerColor = resultColor.copy(alpha = 0.14f))) {
-                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    if (suspicious) tr("\u26a0\ufe0f شاكك في العبوة — راجع قبل الاستخدام", "\u26a0\ufe0f Suspicious bottle — verify first")
-                                    else tr("\u2705 مبدئياً مطمئن (${digits(takenCount.toString(), ar)}/3 صور)", "\u2705 Looks okay initially ($takenCount/3 photos)"),
-                                    color = resultColor, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium
-                                )
-                                if (suspicious) {
-                                    Text(tr("السبب: ", "Reason: ") + reasons.joinToString(" • "), style = MaterialTheme.typography.bodySmall)
-                                }
-                                Text(
-                                    tr("ملحوظة: التحليل التلقائي بالذكاء الاصطناعي من الصورة يحتاج ربط API لاحقاً.", "Note: Automatic AI photo reading requires connecting a Vision API later."),
-                                    style = MaterialTheme.typography.labelSmall, color = Color.Gray
-                                )
-                            }
-                        }
                     } else {
                         Box(
-                            Modifier.fillMaxWidth().height(120.dp)
+                            Modifier.fillMaxWidth().height(130.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
                                 .clickable { cameraLauncher.launch(null) },
@@ -927,42 +1014,52 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                    }
 
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            crops.forEach { c ->
-                                val cid = c.getString("id")
-                                FilterChip(selectedTree == cid, { selectedTree = cid }, { Text(c.getString("icon") + " " + c.getString(lang())) })
+                    val targetBmp = if (mode == 0) bottlePhotos.firstOrNull { it != null } else treePhoto
+                    Button(
+                        enabled = targetBmp != null && !aiBusy,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            val bmp = targetBmp ?: return@Button
+                            aiBusy = true; aiAnswer = ""; aiError = ""
+                            val prompt = if (mode == 0) {
+                                "أنت خبير زراعي مصري. افحص صورة عبوة المبيد/الدواء الزراعي دي بإيجاز وبلهجة واضحة: " +
+                                    "1) اسم المنتج والمادة الفعالة لو واضحين. " +
+                                    "2) هل العبوة مبدئياً مطمئنة ولا فيها علامات شك (طباعة باهتة، تاريخ معدل، ختم مكسور، غياب رقم تسجيل). " +
+                                    "3) نصيحة سريعة قبل الاستخدام."
+                            } else {
+                                "أنت خبير أمراض نبات في مصر. افحص صورة الشجرة/الورقة دي بإيجاز: " +
+                                    "1) نوع الشجرة/المحصول المتوقع. " +
+                                    "2) المرض أو الآفة أو نقص العناصر المحتمل. " +
+                                    "3) الخطوة العلاجية أو الوقائية السريعة (مع التنبيه بمراجعة مهندس زراعي)."
+                            }
+                            scope.launch {
+                                val res = AiRouter.askVision(ctx, prompt, bmp)
+                                aiBusy = false
+                                if (res.ok) {
+                                    aiAnswer = res.text
+                                    aiProvider = res.providerUsed
+                                } else {
+                                    aiError = res.error
+                                }
                             }
                         }
+                    ) {
+                        Text(if (aiBusy) tr("جارٍ التحليل بالذكاء الاصطناعي...", "Analyzing...") else tr("\u2728 تحليل ذكي بالـ AI", "\u2728 Analyze with AI"))
+                    }
 
-                        Text(tr("إيه اللي ظاهر في الصورة؟", "Visible symptoms:"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(symSpots, { symSpots = it }); Text(tr("بقع بنية / سوداء على الورق أو الثمر", "Brown/black spots"), style = MaterialTheme.typography.bodySmall)
+                    if (aiError.isNotBlank()) {
+                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFC93B3B).copy(alpha = 0.14f))) {
+                            Text(tr("تعذّر التحليل: ", "Failed: ") + aiError, Modifier.padding(10.dp), color = Color(0xFFC93B3B), style = MaterialTheme.typography.bodySmall)
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(symYellow, { symYellow = it }); Text(tr("اصفرار أو ضعف عام في النمو", "Yellowing / weak growth"), style = MaterialTheme.typography.bodySmall)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(symPowder, { symPowder = it }); Text(tr("بودرة بيضاء أو عفن واضح", "White powder / mold"), style = MaterialTheme.typography.bodySmall)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(symPests, { symPests = it }); Text(tr("حشرات / نمل / عسلية لزجة", "Insects / sticky honeydew"), style = MaterialTheme.typography.bodySmall)
-                        }
+                    }
 
-                        val hint = when {
-                            symPowder -> tr("احتمال بياض دقيقي أو إصابة فطرية — راجع رشات الكبريت/النحاس في خطة المحصول.", "Possible powdery mildew / fungal issue — check sulfur/copper in crop plan.")
-                            symSpots -> tr("احتمال تبقع أو أعفان فطرية — يفضل فحص الرطوبة والتأكد من عدم خلط النحاس غلط.", "Possible fungal leaf spot/rot — verify humidity and spray plan.")
-                            symPests -> tr("احتمال منّ / ذبابة بيضاء / حشرة قشرية — راجع مهندس لاختيار مبيد حشري مناسب وفترة الأمان.", "Possible aphids/whitefly/scale — consult agronomist for targeted control.")
-                            symYellow -> tr("احتمال نقص عناصر (حديد/نيتروجين) أو زيادة ري — افحص التربة والجذور.", "Possible nutrient deficiency or overwatering — check soil/roots.")
-                            else -> tr("صوّر الورقة وحدد الأعراض الظاهرة لنتيجة مبدئية.", "Capture leaf and tick visible symptoms for a quick hint.")
-                        }
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))) {
+                    if (aiAnswer.isNotBlank()) {
+                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1B5E3F).copy(alpha = 0.14f))) {
                             Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(hint, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
-                                Text(
-                                    tr("ملحوظة: التعرف التلقائي على نوع الشجرة والمرض مباشرة من الصورة يحتاج ربط Gemini Vision API.", "Note: Auto AI tree/disease recognition requires connecting Gemini Vision API."),
-                                    style = MaterialTheme.typography.labelSmall, color = Color.Gray
-                                )
+                                Text(tr("النتيجة (عبر $aiProvider):", "Result (via $aiProvider):"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                                Text(aiAnswer, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
