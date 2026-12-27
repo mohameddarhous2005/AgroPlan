@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 import java.util.Calendar
+import java.util.concurrent.TimeUnit
 
 /** Per-crop inputs stored separately for each crop block. */
 data class Farm(
@@ -104,14 +105,22 @@ private fun friendlyWhy(t: JSONObject, ar: Boolean): String {
 fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean, low: Boolean) {
     fun tr(a: String, e: String) = if (ar) a else e
     val ctx = LocalContext.current
+    val prefs = ctx.prefs()
     val ai = t.getString("activeIngredient")
     val name = t.getString(if (ar) "ar" else "en")
     val uid = "${crop}_${t.getInt("month")}_${t.getString("en")}"
-    val key = "done_${Calendar.getInstance().get(Calendar.YEAR)}_$uid"
-    var done by remember(key) { mutableStateOf(ctx.prefs().getBoolean(key, false)) }
+    val year = Calendar.getInstance().get(Calendar.YEAR)
+    val key = "done_${year}_$uid"
+    val phiStartKey = "phi_start_${year}_$uid"
+    val phiDaysKey = "phi_days_$uid"
+
+    var done by remember(key) { mutableStateOf(prefs.getBoolean(key, false)) }
+    var phiStart by remember(phiStartKey) { mutableStateOf(prefs.getLong(phiStartKey, 0L)) }
+    var phiDaysText by remember(phiDaysKey) { mutableStateOf(prefs.getString(phiDaysKey, "14") ?: "14") }
     var showWhy by remember { mutableStateOf(false) }
     var showHowTo by remember { mutableStateOf(false) }
 
+    val followStatus = prefs.getString("follow_status_$uid", null)
     val tool = t.optString(if (ar) "toolAr" else "toolEn", if (ar) "موتور رش" else "Motor sprayer")
     val target = t.optString(if (ar) "targetAr" else "targetEn", if (ar) "الشجرة والأوراق" else "Tree and leaves")
 
@@ -139,6 +148,13 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
     Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (followStatus != null) {
+                val badge = if (followStatus == "done")
+                    tr("\u2705 تم تأكيد المتابعة من الإشعار", "\u2705 Follow-up marked done")
+                else
+                    tr("\u23ed\ufe0f تم تخطي المتابعة", "\u23ed\ufe0f Follow-up skipped")
+                Text(badge, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
             if (ai.isNotEmpty()) {
                 val treeNote = if (farm.trees.num() > 0) tr(" | الشجر: ", " | Trees: ") + fmt(farm.trees.num(), ar, 0) else ""
                 Text(
@@ -214,11 +230,46 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                 if (crop == "mandarin") Text(stringResource(R.string.unsafe), color = Color(0xFFC93B3B))
                 Products(uid, name, ai, t, farm, ar, low)
             }
+
+            // PHI countdown box after spraying
+            if (done && ai.isNotEmpty() && phiStart > 0L) {
+                val phiDays = phiDaysText.num().toLong().coerceAtLeast(0L)
+                val elapsed = TimeUnit.MILLISECONDS.toDays((System.currentTimeMillis() - phiStart).coerceAtLeast(0L))
+                val remaining = (phiDays - elapsed).coerceAtLeast(0L)
+                val safe = remaining == 0L
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (safe) Color(0xFF1B5E3F).copy(alpha = 0.12f) else Color(0xFFC93B3B).copy(alpha = 0.12f)
+                    )
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            if (safe) tr("\u2705 عدّت فترة الأمان — آمن للجمع دلوقتي", "\u2705 PHI complete — safe to harvest")
+                            else tr("\u23f3 فترة الأمان (PHI): فاضل ${digits(remaining.toString(), ar)} يوم قبل الجمع",
+                                "\u23f3 Pre-harvest interval: $remaining day(s) left"),
+                            fontWeight = FontWeight.Bold,
+                            color = if (safe) Color(0xFF1B5E3F) else Color(0xFFC93B3B)
+                        )
+                        NumField(
+                            value = phiDaysText,
+                            label = tr("أيام الأمان على العبوة (عدّلها)", "Label PHI days (editable)"),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            phiDaysText = it
+                            prefs.edit().putString(phiDaysKey, it).apply()
+                        }
+                    }
+                }
+            }
+
             Button(enabled = !done, onClick = {
                 done = true
-                ctx.prefs().edit().putBoolean(key, true).apply()
+                val now = System.currentTimeMillis()
+                phiStart = now
+                prefs.edit().putBoolean(key, true).putLong(phiStartKey, now).apply()
                 if (ai.isNotEmpty()) scheduleFollowUp(ctx, JSONObject(t.toString()).put("id", uid).put("followUpDays", 7))
-            }) { Text(stringResource(R.string.done)) }
+            }) { Text(if (done) tr("\u2705 تم تسجيل الرش", "\u2705 Recorded") else stringResource(R.string.done)) }
         }
     }
 }
