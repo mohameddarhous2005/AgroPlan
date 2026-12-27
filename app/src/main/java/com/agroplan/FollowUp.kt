@@ -15,11 +15,13 @@ const val ACTION_FOLLOW_DONE = "com.agroplan.ACTION_FOLLOW_DONE"
 const val ACTION_FOLLOW_SKIP = "com.agroplan.ACTION_FOLLOW_SKIP"
 
 fun scheduleFollowUp(ctx: Context, t: JSONObject) {
+    val id = t.optString("id", "spray_followup")
+    val delayDays = t.optLong("followUpDays", 7L).coerceAtLeast(1L)
     val work = OneTimeWorkRequestBuilder<FollowUpWorker>()
-        .setInitialDelay(t.getLong("followUpDays"), TimeUnit.DAYS)
-        .setInputData(workDataOf("id" to t.getString("id"), "ar" to t.getString("ar"), "en" to t.getString("en")))
+        .setInitialDelay(delayDays, TimeUnit.DAYS)
+        .setInputData(workDataOf("id" to id, "ar" to t.optString("ar"), "en" to t.optString("en")))
         .build()
-    WorkManager.getInstance(ctx).enqueueUniqueWork(t.getString("id"), ExistingWorkPolicy.REPLACE, work)
+    WorkManager.getInstance(ctx).enqueueUniqueWork(id, ExistingWorkPolicy.REPLACE, work)
 }
 
 fun testFollowUpNow(ctx: Context, id: String = "test_notif", arText: String = "تجربة إشعار متابعة الرش", enText: String = "Test follow-up notification") {
@@ -60,6 +62,13 @@ class FollowUpWorker(ctx: Context, p: WorkerParameters) : Worker(ctx, p) {
         )
 
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val openPi = PendingIntent.getActivity(
+            applicationContext,
+            notifId,
+            Intent(applicationContext, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            flags
+        )
         val donePi = PendingIntent.getBroadcast(
             applicationContext,
             notifId + 1,
@@ -95,6 +104,7 @@ class FollowUpWorker(ctx: Context, p: WorkerParameters) : Worker(ctx, p) {
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(c.getString(R.string.follow))
             .setContentText(inputData.getString(c.lang()))
+            .setContentIntent(openPi)
             .setAutoCancel(true)
             .addAction(doneAction)
             .addAction(skipAction)
