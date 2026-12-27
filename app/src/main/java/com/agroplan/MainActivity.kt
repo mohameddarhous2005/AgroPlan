@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -61,6 +63,20 @@ fun Context.localized(): Context {
 fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 
 fun String.num() = map { if (it.isDigit()) Character.getNumericValue(it).toString() else if (it == '\u066b') "." else it.toString() }.joinToString("").toDoubleOrNull() ?: 0.0
+
+private fun decodeSampledBitmap(ctx: Context, uri: Uri, maxDim: Int = 960): Bitmap? {
+    return try {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+        var sample = 1
+        val maxSide = maxOf(opts.outWidth, opts.outHeight)
+        while (maxSide / sample > maxDim * 2) sample *= 2
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+        ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
+    } catch (_: Exception) {
+        null
+    }
+}
 
 data class Region(val id: String, val ar: String, val en: String, val lat: String, val lon: String)
 
@@ -514,7 +530,6 @@ class MainActivity : ComponentActivity() {
                 DockButton("\uD83E\uDDEA", tr("فحص الخلط", "Mix Check"), Modifier.weight(1f), onMix)
                 DockButton("\uD83D\uDD14", tr("تجربة إشعار", "Test Alert"), Modifier.weight(1f), onTestNotif)
             }
-            // AI Settings Hub button
             Surface(
                 modifier = Modifier.fillMaxWidth().clickable(onClick = onAiSettings),
                 shape = RoundedCornerShape(18.dp),
@@ -536,7 +551,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            // Phase 5C: Fast winter crops & weekly banana planting timeline
             Surface(
                 modifier = Modifier.fillMaxWidth().clickable(onClick = onSeasonal),
                 shape = RoundedCornerShape(18.dp),
@@ -555,7 +569,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            // Smart Camera (Bottle / Tree) connected to AiRouter
             Surface(
                 modifier = Modifier.fillMaxWidth().clickable(onClick = onScanner),
                 shape = RoundedCornerShape(18.dp),
@@ -570,7 +583,7 @@ class MainActivity : ComponentActivity() {
                     Text("\uD83D\uDCF7", style = MaterialTheme.typography.headlineSmall)
                     Column(Modifier.weight(1f)) {
                         Text(tr("الكاميرا الذكية (تحليل بالـ AI)", "Smart Camera (AI Vision)"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                        Text(tr("فحص عبوة الدواء أو تشخيص الشجرة والمرض تلقائياً من الصورة", "Auto bottle check or tree/disease scan via AI Vision"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(tr("صور متعددة للأشجار أو عبوة الدواء للتشخيص وتأكيد نجاح العلاج", "Multi-photo scan for bottle authenticity or treatment verification"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -744,7 +757,7 @@ class MainActivity : ComponentActivity() {
                     OutlinedTextField(
                         value = githubKey,
                         onValueChange = { githubKey = it },
-                        label = { Text("GitHub Token (ghp_...)") },
+                        label = { Text("GitHub Token (Models: Read)") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -782,7 +795,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun SeasonalSheet(onDismiss: () -> Unit) {
         val ar = lang() == "ar"
-        var tab by remember { mutableIntStateOf(0) } // 0 = Fast winter crops, 1 = Banana weekly plan
+        var tab by remember { mutableIntStateOf(0) }
         var refreshTick by remember { mutableIntStateOf(0) }
 
         ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -928,11 +941,13 @@ class MainActivity : ComponentActivity() {
     private fun SmartScannerDialog(crops: List<JSONObject>, onDismiss: () -> Unit) {
         val ctx = this@MainActivity
         val scope = rememberCoroutineScope()
-        var mode by remember { mutableIntStateOf(0) }
+        val maxTreePhotos = 8
+        var mode by remember { mutableIntStateOf(0) } // 0 = Bottle, 1 = Tree
+        var treeCheckMode by remember { mutableIntStateOf(0) } // 0 = Diagnosis, 1 = Verify spray success
         var activeSlot by remember { mutableIntStateOf(0) }
 
         val bottlePhotos = remember { mutableStateListOf<Bitmap?>(null, null, null) }
-        var treePhoto by remember { mutableStateOf<Bitmap?>(null) }
+        val treePhotos = remember { mutableStateListOf<Bitmap>() }
 
         var aiBusy by remember { mutableStateOf(false) }
         var aiAnswer by remember { mutableStateOf("") }
@@ -941,8 +956,23 @@ class MainActivity : ComponentActivity() {
 
         val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
             if (bmp != null) {
-                if (mode == 0) bottlePhotos[activeSlot] = bmp
-                else treePhoto = bmp
+                if (mode == 0) {
+                    bottlePhotos[activeSlot] = bmp
+                } else if (treePhotos.size < maxTreePhotos) {
+                    treePhotos.add(bmp)
+                }
+                aiAnswer = ""; aiError = ""
+            }
+        }
+
+        val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+            if (uris.isNotEmpty()) {
+                val remaining = maxTreePhotos - treePhotos.size
+                uris.take(remaining.coerceAtLeast(0)).forEach { uri ->
+                    decodeSampledBitmap(ctx, uri)?.let { bmp ->
+                        treePhotos.add(bmp)
+                    }
+                }
                 aiAnswer = ""; aiError = ""
             }
         }
@@ -962,7 +992,7 @@ class MainActivity : ComponentActivity() {
                         FilterChip(
                             selected = mode == 1,
                             onClick = { mode = 1; aiAnswer = ""; aiError = "" },
-                            label = { Text(tr("فحص الشجرة والمرض", "Tree & Disease")) },
+                            label = { Text(tr("فحص الأشجار", "Trees Scan")) },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -976,7 +1006,7 @@ class MainActivity : ComponentActivity() {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             labels.forEachIndexed { idx, lbl ->
                                 val bmp = bottlePhotos[idx]
-                                Column(
+                                Box(
                                     Modifier.weight(1f)
                                         .clip(RoundedCornerShape(12.dp))
                                         .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
@@ -984,58 +1014,147 @@ class MainActivity : ComponentActivity() {
                                             activeSlot = idx
                                             cameraLauncher.launch(null)
                                         }
-                                        .padding(6.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        .padding(6.dp)
                                 ) {
-                                    if (bmp != null) {
-                                        Image(bmp.asImageBitmap(), null, Modifier.height(60.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
-                                    } else {
-                                        Text("\uD83D\uDCF8", style = MaterialTheme.typography.titleLarge)
+                                    Column(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        if (bmp != null) {
+                                            Image(bmp.asImageBitmap(), null, Modifier.height(60.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
+                                        } else {
+                                            Text("\uD83D\uDCF8", style = MaterialTheme.typography.titleLarge)
+                                        }
+                                        Text(lbl, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
-                                    Text(lbl, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (bmp != null) {
+                                        Box(
+                                            Modifier.align(Alignment.TopEnd)
+                                                .size(20.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFFC93B3B))
+                                                .clickable {
+                                                    bottlePhotos[idx] = null
+                                                    aiAnswer = ""; aiError = ""
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text("\u2715", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
                                 }
                             }
                         }
+                        Text(
+                            tr("صوّر زاوية أو أكتر للعبوة — كل الصور هتتبعت للـ AI مع بعض.", "Capture 1–3 angles — all photos are analyzed together."),
+                            style = MaterialTheme.typography.labelSmall, color = Color.Gray
+                        )
                     } else {
-                        Box(
-                            Modifier.fillMaxWidth().height(130.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
-                                .clickable { cameraLauncher.launch(null) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (treePhoto != null) {
-                                Image(treePhoto!!.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                            } else {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(
+                                selected = treeCheckMode == 0,
+                                onClick = { treeCheckMode = 0; aiAnswer = ""; aiError = "" },
+                                label = { Text(tr("تشخيص عام", "Diagnose"), maxLines = 1) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilterChip(
+                                selected = treeCheckMode == 1,
+                                onClick = { treeCheckMode = 1; aiAnswer = ""; aiError = "" },
+                                label = { Text(tr("تأكيد نجاح الدواء", "Verify Spray"), maxLines = 1) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                enabled = treePhotos.size < maxTreePhotos,
+                                onClick = { cameraLauncher.launch(null) },
+                                modifier = Modifier.weight(1f)
+                            ) { Text(tr("\uD83D\uDCF8 كاميرا", "\uD83D\uDCF8 Camera"), maxLines = 1) }
+                            OutlinedButton(
+                                enabled = treePhotos.size < maxTreePhotos,
+                                onClick = { galleryLauncher.launch("image/*") },
+                                modifier = Modifier.weight(1f)
+                            ) { Text(tr("\uD83D\uDDBC المعرض", "\uD83D\uDDBC Gallery"), maxLines = 1) }
+                        }
+
+                        if (treePhotos.isEmpty()) {
+                            Box(
+                                Modifier.fillMaxWidth().height(95.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                                    .clickable { cameraLauncher.launch(null) },
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("\uD83C\uDF33 \uD83D\uDCF8", style = MaterialTheme.typography.headlineMedium)
-                                    Text(tr("اضغط لتصوير الشجرة أو الورقة المصابة", "Tap to capture tree or leaf"), style = MaterialTheme.typography.labelMedium)
+                                    Text("\uD83C\uDF33 \uD83D\uDCF8", style = MaterialTheme.typography.headlineSmall)
+                                    Text(tr("تقدر تصوّر أكتر من شجرة (لحد 8 صور)", "Add up to 8 tree photos"), style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        } else {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    tr("الصور المضافة: ${treePhotos.size} / $maxTreePhotos", "Photos: ${treePhotos.size} / $maxTreePhotos"),
+                                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold
+                                )
+                                TextButton(onClick = { treePhotos.clear(); aiAnswer = ""; aiError = "" }) {
+                                    Text(tr("مسح الكل", "Clear all"))
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                treePhotos.forEachIndexed { idx, bmp ->
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Box(Modifier.size(86.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(12.dp))) {
+                                            Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                            Box(
+                                                Modifier.align(Alignment.TopEnd)
+                                                    .padding(3.dp)
+                                                    .size(20.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xFFC93B3B))
+                                                    .clickable {
+                                                        treePhotos.removeAt(idx)
+                                                        aiAnswer = ""; aiError = ""
+                                                    },
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text("\u2715", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                        Text(tr("صورة ${idx + 1}", "#${idx + 1}"), style = MaterialTheme.typography.labelSmall)
+                                    }
                                 }
                             }
                         }
                     }
 
-                    val targetBmp = if (mode == 0) bottlePhotos.firstOrNull { it != null } else treePhoto
+                    val photosToSend = if (mode == 0) bottlePhotos.filterNotNull() else treePhotos.toList()
                     Button(
-                        enabled = targetBmp != null && !aiBusy,
+                        enabled = photosToSend.isNotEmpty() && !aiBusy,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
-                            val bmp = targetBmp ?: return@Button
                             aiBusy = true; aiAnswer = ""; aiError = ""
-                            val prompt = if (mode == 0) {
-                                "أنت خبير زراعي مصري. افحص صورة عبوة المبيد/الدواء الزراعي دي بإيجاز وبلهجة واضحة: " +
-                                    "1) اسم المنتج والمادة الفعالة لو واضحين. " +
-                                    "2) هل العبوة مبدئياً مطمئنة ولا فيها علامات شك (طباعة باهتة، تاريخ معدل، ختم مكسور، غياب رقم تسجيل). " +
+                            val prompt = when {
+                                mode == 0 -> "أنت خبير زراعي مصري. مرفق ${photosToSend.size} صورة لنفس عبوة المبيد/الدواء الزراعي من زوايا مختلفة. اجمع التفاصيل من كل الصور وجاوب بإيجاز: " +
+                                    "1) اسم المنتج والمادة الفعالة وتاريخ الصلاحية لو واضحين. " +
+                                    "2) هل العبوة مطمئنة ولا فيها علامات شك (طباعة باهتة، تاريخ معدل، ختم مكسور، غياب رقم تسجيل). " +
                                     "3) نصيحة سريعة قبل الاستخدام."
-                            } else {
-                                "أنت خبير أمراض نبات في مصر. افحص صورة الشجرة/الورقة دي بإيجاز: " +
-                                    "1) نوع الشجرة/المحصول المتوقع. " +
-                                    "2) المرض أو الآفة أو نقص العناصر المحتمل. " +
+                                treeCheckMode == 1 -> "أنت خبير أمراض نبات في مصر. مرفق ${photosToSend.size} صورة لأشجار/نباتات بعد استخدام علاج أو رشة. افحص كل صورة بالترتيب وجاوب بإيجاز: " +
+                                    "1) نوع النبات/الشجرة المتوقع. " +
+                                    "2) حالة كل صورة (صورة 1، 2، ...): هل باين تعافي ولا لسه في إصابة/بقع/آفات؟ " +
+                                    "3) التقييم النهائي لنجاح الدواء (ناجح / تحسّن جزئي / غير ناجح وتحتاج مراجعة مهندس زراعي أو تغيير العلاج)."
+                                else -> "أنت خبير أمراض نبات في مصر. مرفق ${photosToSend.size} صورة لنباتات أو أشجار. افحص كل صورة وجاوب بإيجاز: " +
+                                    "1) نوع النبات/الشجرة المتوقع. " +
+                                    "2) المرض أو الآفة أو نقص العناصر المحتمل في كل صورة لو في اختلاف. " +
                                     "3) الخطوة العلاجية أو الوقائية السريعة (مع التنبيه بمراجعة مهندس زراعي)."
                             }
                             scope.launch {
-                                val res = AiRouter.askVision(ctx, prompt, bmp)
+                                val res = AiRouter.askVisionMulti(ctx, prompt, photosToSend)
                                 aiBusy = false
                                 if (res.ok) {
                                     aiAnswer = res.text
@@ -1046,12 +1165,15 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     ) {
-                        Text(if (aiBusy) tr("جارٍ التحليل بالذكاء الاصطناعي...", "Analyzing...") else tr("\u2728 تحليل ذكي بالـ AI", "\u2728 Analyze with AI"))
+                        Text(
+                            if (aiBusy) tr("جارٍ تحليل ${photosToSend.size} صور...", "Analyzing ${photosToSend.size} photos...")
+                            else tr("\u2728 تحليل ذكي (${photosToSend.size} صور)", "\u2728 Analyze (${photosToSend.size} photos)")
+                        )
                     }
 
                     if (aiError.isNotBlank()) {
                         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFC93B3B).copy(alpha = 0.14f))) {
-                            Text(tr("تعذّر التحليل: ", "Failed: ") + aiError, Modifier.padding(10.dp), color = Color(0xFFC93B3B), style = MaterialTheme.typography.bodySmall)
+                            Text(tr("تعذّر التحليل:\n• ", "Failed:\n• ") + aiError, Modifier.padding(10.dp), color = Color(0xFFC93B3B), style = MaterialTheme.typography.bodySmall)
                         }
                     }
 
