@@ -76,7 +76,7 @@ object AiRouter {
     fun getMode(ctx: Context): String = ctx.prefs().getString(PREF_MODE, "auto") ?: "auto"
     fun setMode(ctx: Context, mode: String) = ctx.prefs().edit().putString(PREF_MODE, mode).apply()
 
-    fun getSelected(ctx: Context): String = ctx.prefs().getString(PREF_SELECTED, "gemini") ?: "gemini"
+    fun getSelected(ctx: Context): String = ctx.prefs().getString(PREF_SELECTED, "openrouter") ?: "openrouter"
     fun setSelected(ctx: Context, provider: String) = ctx.prefs().edit().putString(PREF_SELECTED, provider).apply()
 
     fun getDailyLimit(ctx: Context): Int = ctx.prefs().getInt(PREF_DAILY_LIMIT, 40)
@@ -158,7 +158,7 @@ object AiRouter {
         return if (getMode(ctx) == "manual") {
             listOf(getSelected(ctx))
         } else {
-            val all = listOf("gemini", "github", "openrouter")
+            val all = listOf("openrouter", "gemini", "github")
             val first = getSelected(ctx)
             listOf(first) + all.filter { it != first }
         }
@@ -200,7 +200,7 @@ object AiRouter {
 
             if (res.ok && res.text.isNotBlank()) {
                 recordUsage(ctx)
-                return res
+                return res.copy(text = res.text.replace("**", "").trim())
             } else {
                 errors.add("${res.providerUsed}: ${res.error}")
             }
@@ -213,6 +213,14 @@ object AiRouter {
             else errors.joinToString("\n• ")
         )
     }
+
+    private data class CallOutcome(val ok: Boolean, val text: String, val code: Int, val err: String)
+    private data class HttpResp(
+        val code: Int,
+        val body: String,
+        val contentType: String = "",
+        val finalUrl: String = ""
+    )
 
     private fun callGemini(
         ctx: Context,
@@ -238,32 +246,34 @@ object AiRouter {
                 ctx.prefs().edit().putString(PREF_GEMINI_MODEL, model).apply()
                 return AiResult(true, text, "gemini ($model)")
             }
-            lastErr = errMsg
+            lastErr = "$model → $errMsg"
             if (code == 401 || code == 403) {
                 return AiResult(false, "", "gemini", lastErr)
             }
-            if (code != 404 && code != 429 && !errMsg.lowercase(Locale.ENGLISH).contains("not found")) {
+            val lowerErr = errMsg.lowercase(Locale.ENGLISH)
+            val shouldRetry = code == 404 || code == 429 || code in 500..504 ||
+                lowerErr.contains("not found") ||
+                lowerErr.contains("high demand") ||
+                lowerErr.contains("overloaded")
+            if (!shouldRetry) {
                 return AiResult(false, "", "gemini", lastErr)
             }
         }
 
-        // Fallback: dynamically list active models from Google AI API
-        val discovered = discoverGeminiModels(key).filter { it !in tried }.take(4)
+        val discovered = discoverGeminiModels(key).filter { it !in tried }.take(3)
         for (model in discovered) {
             val (ok, text, code, errMsg) = sendGeminiRequest(key, model, prompt, base64List)
             if (ok) {
                 ctx.prefs().edit().putString(PREF_GEMINI_MODEL, model).apply()
                 return AiResult(true, text, "gemini ($model)")
             }
-            lastErr = errMsg
+            lastErr = "$model → $errMsg"
             if (code == 401 || code == 403) break
         }
 
         ctx.prefs().edit().remove(PREF_GEMINI_MODEL).apply()
         return AiResult(false, "", "gemini", lastErr)
     }
-
-    private data class CallOutcome(val ok: Boolean, val text: String, val code: Int, val err: String)
 
     private fun sendGeminiRequest(
         key: String,
@@ -287,20 +297,35 @@ object AiRouter {
             "contents",
             JSONArray().put(JSONObject().put("parts", parts))
         )
-        val (code, raw) = postJson(endpoint, body.toString(), emptyMap())
-        if (code !in 200..299) {
-            return CallOutcome(false, "", code, extractErrorMessage(raw, code))
+        val resp = postJson(endpoint, body.toString(), emptyMap())
+        if (resp.code !in 200..299) {
+            return CallOutcome(false, "", resp.code, extractErrorMessage(resp.body, resp.code))
         }
-        val json = JSONObject(raw)
-        val text = json.optJSONArray("candidates")
+        val json = try {
+            JSONObject(resp.body)
+        } catch (_: Exception) {
+            val preview = resp.body.trim().replace(Regex("\\s+"), " ").take(120)
+            return CallOutcome(false, "", resp.code, "رد غير JSON (HTTP ${resp.code} | ${resp.contentType}): \"$preview\"")
+        }
+        val outParts = json.optJSONArray("candidates")
             ?.optJSONObject(0)
             ?.optJSONObject("content")
             ?.optJSONArray("parts")
-            ?.optJSONObject(0)
-            ?.optString("text", "")
-            ?.trim() ?: ""
-        return if (text.isNotBlank()) CallOutcome(true, text, code, "")
-        else CallOutcome(false, "", code, "Empty response")
+        val sb = StringBuilder()
+        if (outParts != null) {
+            for (i in 0 until outParts.length()) {
+                val p = outParts.optJSONObject(i) ?: continue
+                if (p.optBoolean("thought", false)) continue
+                val t = p.optString("text", "")
+                if (t.isNotBlank()) {
+                    if (sb.isNotEmpty()) sb.append("\n")
+                    sb.append(t)
+                }
+            }
+        }
+        val text = sb.toString().trim()
+        return if (text.isNotBlank()) CallOutcome(true, text, resp.code, "")
+        else CallOutcome(false, "", resp.code, "Empty response")
     }
 
     private fun discoverGeminiModels(key: String): List<String> {
@@ -355,7 +380,7 @@ object AiRouter {
             "openai/gpt-4o"
         )).distinct()
         val headers = mapOf(
-            "Accept" to "application/vnd.github+json",
+            "Accept" to "application/json",
             "X-GitHub-Api-Version" to "2022-11-28"
         )
         var lastErr = "HTTP 404"
@@ -373,10 +398,12 @@ object AiRouter {
                 return AiResult(true, text, "github ($model)")
             }
             lastErr = if (code == 401 || code == 403) {
-                "$errMsg (تأكد إن التوكن فيه صلاحية Models: Read)"
-            } else errMsg
+                "$model → $errMsg (تأكد إن التوكن فيه صلاحية Models: Read)"
+            } else "$model → $errMsg"
             if (code == 401 || code == 403) break
-            if (code != 404 && code != 429 && !errMsg.lowercase(Locale.ENGLISH).contains("unknown model")) break
+            val shouldRetry = code == 404 || code == 429 || code in 500..504 ||
+                errMsg.lowercase(Locale.ENGLISH).contains("unknown model")
+            if (!shouldRetry) break
         }
         return AiResult(false, "", "github", lastErr)
     }
@@ -403,7 +430,7 @@ object AiRouter {
                 extraHeaders = headers
             )
             if (ok) return AiResult(true, text, "openrouter ($cached)")
-            lastErr = errMsg
+            lastErr = "$cached → $errMsg"
             if (code == 401 || code == 402 || code == 403) {
                 return AiResult(false, "", "openrouter", lastErr)
             }
@@ -411,7 +438,7 @@ object AiRouter {
 
         val discovered = discoverOpenRouterFreeModels(needsVision)
             .filter { it != cached }
-            .take(5)
+            .take(4)
         val fallback = if (discovered.isNotEmpty()) discovered
         else if (!needsVision) listOf("openrouter/free")
         else emptyList()
@@ -516,18 +543,28 @@ object AiRouter {
             .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
         val headers = mutableMapOf("Authorization" to "Bearer $key")
         headers.putAll(extraHeaders)
-        val (code, raw) = postJson(url, body.toString(), headers)
-        if (code !in 200..299) {
-            return CallOutcome(false, "", code, extractErrorMessage(raw, code))
+        val resp = postJson(url, body.toString(), headers)
+        if (resp.code !in 200..299) {
+            return CallOutcome(false, "", resp.code, extractErrorMessage(resp.body, resp.code))
         }
-        val json = JSONObject(raw)
+        val json = try {
+            JSONObject(resp.body)
+        } catch (_: Exception) {
+            val preview = resp.body.trim().replace(Regex("\\s+"), " ").take(120)
+            return CallOutcome(
+                false,
+                "",
+                resp.code,
+                "رد غير JSON (HTTP ${resp.code} | ${resp.contentType} | ${resp.finalUrl}): \"$preview\""
+            )
+        }
         val text = json.optJSONArray("choices")
             ?.optJSONObject(0)
             ?.optJSONObject("message")
             ?.optString("content", "")
             ?.trim() ?: ""
-        return if (text.isNotBlank()) CallOutcome(true, text, code, "")
-        else CallOutcome(false, "", code, "Empty response")
+        return if (text.isNotBlank()) CallOutcome(true, text, resp.code, "")
+        else CallOutcome(false, "", resp.code, "Empty response")
     }
 
     private fun extractErrorMessage(raw: String, code: Int): String {
@@ -542,31 +579,49 @@ object AiRouter {
         return if (msg.isBlank()) "HTTP $code" else "HTTP $code: $msg"
     }
 
-    private fun postJson(urlStr: String, body: String, headers: Map<String, String>): Pair<Int, String> {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 20000
-            readTimeout = 45000
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-            headers.forEach { (k, v) -> setRequestProperty(k, v) }
+    private fun postJson(urlStr: String, body: String, headers: Map<String, String>): HttpResp {
+        val origHost = URL(urlStr).host
+        var currentUrl = urlStr
+        for (hop in 0..1) {
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 12000
+                readTimeout = 25000
+                doOutput = true
+                instanceFollowRedirects = false
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                headers.forEach { (k, v) -> setRequestProperty(k, v) }
+            }
+            try {
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                val ct = conn.contentType ?: ""
+                val loc = conn.getHeaderField("Location") ?: ""
+                if (code in listOf(301, 302, 303, 307, 308) && loc.isNotBlank()) {
+                    val nextUrl = URL(URL(currentUrl), loc)
+                    if (hop == 0 && nextUrl.protocol.equals("https", ignoreCase = true) &&
+                        nextUrl.host.equals(origHost, ignoreCase = true)
+                    ) {
+                        currentUrl = nextUrl.toString()
+                        continue
+                    }
+                    return HttpResp(code, "Redirect to $loc", ct, currentUrl)
+                }
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
+                return HttpResp(code, text, ct, currentUrl)
+            } finally {
+                conn.disconnect()
+            }
         }
-        return try {
-            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
-            code to text
-        } finally {
-            conn.disconnect()
-        }
+        return HttpResp(500, "Too many redirects", "", currentUrl)
     }
 
     private fun getJson(urlStr: String, headers: Map<String, String> = emptyMap()): Pair<Int, String> {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = 15000
-            readTimeout = 20000
+            connectTimeout = 10000
+            readTimeout = 15000
             headers.forEach { (k, v) -> setRequestProperty(k, v) }
         }
         return try {
