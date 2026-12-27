@@ -1,4 +1,5 @@
 package com.agroplan
+
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -51,7 +52,9 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 fun Context.prefs() = getSharedPreferences("agro", Context.MODE_PRIVATE)
 fun Context.lang() = prefs().getString("lang", "ar")!!
@@ -99,8 +102,9 @@ private val mixMaterials = listOf(
     "phosphorus" to ("فسفور / بوتاسيوم عالي" to "Phosphorus / High K")
 )
 
-private data class FastCrop(
+private data class SeasonalCrop(
     val id: String,
+    val season: String, // "winter" or "summer"
     val icon: String,
     val ar: String,
     val en: String,
@@ -109,22 +113,166 @@ private data class FastCrop(
     val tipEn: String
 )
 
-private val fastWinterCrops = listOf(
-    FastCrop("radish", "\uD83E\uDED8", "فجل", "Radish", 30,
-        "ري خفيف منتظم عشان الجذور ما تتشققش. يجمع خلال 25–35 يوم.",
+private val egyptSeasonalCrops = listOf(
+    // --- Winter Crops (محاصيل الشتاء في مصر) ---
+    SeasonalCrop("radish", "winter", "\uD83E\uDED8", "فجل", "Radish", 30,
+        "ري خفيف منتظم عشان الجذور ما تتشققش. الجمع خلال 25–35 يوم.",
         "Light regular watering to avoid cracking. Harvest in 25–35 days."),
-    FastCrop("arugula", "\uD83C\uDF3F", "جرجير", "Arugula", 35,
-        "أول حش بعد 30–35 يوم وممكن يتحش أكتر من مرة لو الأرض طينية مخدومة.",
-        "First cut in 30–35 days; multiple cuts possible in fertile soil."),
-    FastCrop("lettuce", "\uD83E\uDD6C", "خس", "Lettuce", 65,
-        "حافظ على رطوبة خفيفة وتجنب العطش أو التغريق. يجمع خلال 60–70 يوم.",
-        "Keep soil evenly moist. Avoid stress. Ready in 60–70 days."),
-    FastCrop("peas", "\uD83E\uDEDB", "بسلة", "Peas", 75,
-        "تحتاج خدمة خفيفة وري منتظم وقت التزهير والعقد بدون زيادة أزوت.",
-        "Moderate irrigation during flowering; avoid excess nitrogen."),
-    FastCrop("carrot", "\uD83E\uDD55", "جزر", "Carrot", 95,
-        "نخفف النباتات بعد الإنبات ونروي بانتظام عشان الجذور تطلع مستقيمة وناعمة.",
-        "Thin seedlings early and water evenly for smooth straight roots.")
+    SeasonalCrop("arugula", "winter", "\uD83C\uDF3F", "جرجير", "Arugula", 35,
+        "أول حش بعد 30–35 يوم ويتحش أكتر من مرة في الأرض الطينية المخدومة.",
+        "First cut in 30–35 days; multiple cuts in fertile clay soil."),
+    SeasonalCrop("herbs_w", "winter", "\uD83C\uDF3F", "كزبرة / شبت / بقدونس", "Coriander / Dill / Parsley", 40,
+        "ورقيات سريعة بتجيب دورة كاش قريبة، راقب رطوبة السطح وقت الإنبات.",
+        "Fast leafy cash crops; keep topsoil evenly moist during germination."),
+    SeasonalCrop("spinach", "winter", "\uD83E\uDD6C", "سبانخ", "Spinach", 45,
+        "ممتازة في الطمي والتربة الطينية؛ ري متوازن وتجنب تغريق الجذور.",
+        "Thrives in clay/loam; balanced watering without waterlogging."),
+    SeasonalCrop("turnip", "winter", "\uD83E\uDED8", "لفت", "Turnip", 50,
+        "تسميد بوتاسي خفيف وري منتظم عشان يطلع حجم موحّد وطري.",
+        "Light potassium feeding and steady watering for uniform roots."),
+    SeasonalCrop("chard", "winter", "\uD83E\uDD6C", "سلق", "Swiss Chard", 50,
+        "يتحمل البرودة ويتحش أكتر من مرة طول الشتاء.",
+        "Cold-tolerant and supports repeated harvests across winter."),
+    SeasonalCrop("cucumber_gh", "winter", "\uD83E\uDD52", "خيار صوب", "Greenhouse Cucumber", 55,
+        "يحتاج تهوية كويسة لمنع البياض الدقيقي والزغبي ومتابعة الرطوبة.",
+        "Needs good ventilation against powdery/downy mildew."),
+    SeasonalCrop("squash_w", "winter", "\uD83E\uDD52", "كوسة شتوي / مغطاة", "Winter Squash", 60,
+        "جمع مبكر وتغطية من الصقيع؛ راقب البياض الزغبي والذبابة البيضاء.",
+        "Protect from frost; monitor downy mildew and whitefly."),
+    SeasonalCrop("berseem", "winter", "\uD83C\uDF3E", "برسيم مصري", "Berseem Clover", 60,
+        "أول حشة تقريباً بعد 55–65 يوم؛ مخصّب ممتاز للأرض الطينية قبل الموز.",
+        "First cut ~55–65 days; enriches clay soil with nitrogen."),
+    SeasonalCrop("lettuce", "winter", "\uD83E\uDD6C", "خس", "Lettuce", 65,
+        "رطوبة خفيفة متوازنة وتجنب العطش أو التغريق؛ جمع 60–70 يوم.",
+        "Even moisture without stress. Ready in 60–70 days."),
+    SeasonalCrop("beans_w", "winter", "\uD83E\uDEDB", "فاصوليا خضراء (خريفي/شتوي)", "Green Beans", 70,
+        "تجنب الصقيع وزيادة الأزوت؛ انتظم في الري وقت التزهير.",
+        "Avoid frost and excess nitrogen; steady irrigation at flowering."),
+    SeasonalCrop("peas", "winter", "\uD83E\uDEDB", "بسلة", "Peas", 75,
+        "خدمة خفيفة وري منتظم وقت التزهير والعقد بدون إسراف أزوت.",
+        "Moderate watering during flowering; avoid excess nitrogen."),
+    SeasonalCrop("beetroot", "winter", "\uD83E\uDED8", "بنجر أحمر", "Beetroot", 75,
+        "يتحمل الملوحة الخفيفة وبيعطي إنتاجية عالية في الطمي.",
+        "Handles mild salinity and yields well in fertile loam."),
+    SeasonalCrop("broccoli", "winter", "\uD83E\uDD66", "بروكلي", "Broccoli", 90,
+        "عناية بالكالسيوم والبورون وتجنب دودة ورق القطن وقت الشتل.",
+        "Watch calcium/boron and protect young transplants from worms."),
+    SeasonalCrop("carrot", "winter", "\uD83E\uDD55", "جزر", "Carrot", 95,
+        "خفف بعد الإنبات وروي بانتظام عشان الجذور تطلع مستقيمة وناعمة.",
+        "Thin early and water evenly for smooth straight roots."),
+    SeasonalCrop("cabbage", "winter", "\uD83E\uDD6C", "كرنب", "Cabbage", 95,
+        "مراقبة المن ودودة الكرنب مع تسميد متوازن لتكوين رأس تقيلة.",
+        "Monitor aphids and cabbage worms; balanced nutrition for tight heads."),
+    SeasonalCrop("cauliflower", "winter", "\uD83E\uDD66", "قرنبيط", "Cauliflower", 95,
+        "حماية الأقراص من تغيرات الحرارة وتوفير بوتاسيوم وبورون.",
+        "Protect curds from temperature swings; ensure K and boron."),
+    SeasonalCrop("tomato_w", "winter", "\uD83C\uDF45", "طماطم شتوي / عروة متأخرة", "Winter Tomato", 110,
+        "حماية من الندوة المتأخرة والصقيع ومتابعة توتا أبسلوتا والمن.",
+        "Guard against late blight, frost, and Tuta absoluta."),
+    SeasonalCrop("potato_w", "winter", "\uD83E\uDD54", "بطاطس شتوي / نيلي", "Potato", 110,
+        "تقاوي معتمدة وتفادي الرطوبة الزايدة عشان الندوة المتأخرة.",
+        "Use certified seed tubers; avoid excess moisture for blight control."),
+    SeasonalCrop("fava", "winter", "\uD83E\uDEDB", "فول بلدي / أخضر", "Fava Beans", 120,
+        "يحب التربة الطينية وبيثبّت نيتروجين؛ راقب المن والتبقع الشوكولاتي.",
+        "Great for clay soil; fixes nitrogen. Watch aphids and chocolate spot."),
+    SeasonalCrop("strawberry", "winter", "\uD83C\uDF53", "فراولة", "Strawberry", 120,
+        "موسم مستمر؛ يحتاج صرف ممتاز ومتابعة العفن الرمادي والعنكبوت.",
+        "Needs good drainage; watch gray mold and spider mites."),
+    SeasonalCrop("barley", "winter", "\uD83C\uDF3E", "شعير", "Barley", 140,
+        "منخفض التكلفة ويتحمل الجفاف والملوحة النسبية.",
+        "Low input cost; tolerates drought and moderate salinity."),
+    SeasonalCrop("onion_w", "winter", "\uD83E\uDDC5", "بصل شتوي", "Winter Onion", 150,
+        "قابل للتخزين — راقب البياض الزغبي والتربس وأوقف الري قبل الجمع.",
+        "Storable crop; watch downy mildew/thrips and stop water pre-harvest."),
+    SeasonalCrop("spices_w", "winter", "\uD83C\uDF3E", "كمون / كراوية / ينسون", "Cumin / Caraway / Anise", 150,
+        "تكلفة ري قليلة ومحصول تصديري قابل للتخزين.",
+        "Low water requirement; storable spice/export crop."),
+    SeasonalCrop("artichoke", "winter", "\uD83C\uDF3F", "خرشوف", "Artichoke", 150,
+        "مناسب للتصدير والطمي الخصب وبيحتاج تصريف جيد.",
+        "Strong export potential in well-drained fertile soils."),
+    SeasonalCrop("wheat", "winter", "\uD83C\uDF3E", "قمح", "Wheat", 160,
+        "محصول استراتيجي مستقر؛ ريات منظمة وقت طرد السنابل وامتلاء الحبة.",
+        "Stable staple; ensure water at heading and grain-fill."),
+    SeasonalCrop("garlic", "winter", "\uD83E\uDDC4", "ثوم", "Garlic", 180,
+        "قابل للتخزين والتصدير؛ تفادي تغريق التربة ومراقبة الصدأ.",
+        "Storable/export crop; prevent waterlogging and monitor rust."),
+    SeasonalCrop("sugar_beet", "winter", "\uD83E\uDED8", "بنجر سكر", "Sugar Beet", 185,
+        "تعاقد مصانع وعائد مستقر في الأراضي الطينية.",
+        "Contracted factory crop with stable returns in clay soil."),
+
+    // --- Summer Crops (محاصيل الصيف في مصر) ---
+    SeasonalCrop("greens_s", "summer", "\uD83C\uDF3F", "جرجير / فجل صيفي", "Summer Greens", 30,
+        "ري صباحي مبكر أو عصاري لتقليل الحر وتجنب الإزهار السريع.",
+        "Water early/late to beat heat and slow bolting."),
+    SeasonalCrop("molokhia", "summer", "\uD83C\uDF3F", "ملوخية", "Molokhia", 45,
+        "سريعة جداً في الصيف وتتحش كذا مرة؛ تجنب العطش الشديد.",
+        "Very fast summer crop with repeat cuts; avoid severe drought."),
+    SeasonalCrop("cucumber_s", "summer", "\uD83E\uDD52", "خيار مكشوف صيفي", "Summer Cucumber", 50,
+        "راقب الذبابة البيضاء والعنكبوت الأحمر والحر الشديد وقت العقد.",
+        "Monitor whitefly, spider mites, and heat stress during fruit set."),
+    SeasonalCrop("squash_s", "summer", "\uD83E\uDD52", "كوسة صيفي", "Summer Squash", 50,
+        "حساسية عالية لفيروس تجعد الأوراق؛ مكافحة مبكرة للذبابة البيضاء.",
+        "High virus sensitivity; control whitefly early."),
+    SeasonalCrop("faqous", "summer", "\uD83E\uDD52", "قثاء / فاقوس", "Snake Melon (Faqous)", 50,
+        "إقبال صيفي ممتاز في مصر ومصاريفه خفيفة نسبياً.",
+        "High local summer demand with relatively low costs."),
+    SeasonalCrop("mint_s", "summer", "\uD83C\uDF3F", "نعناع / ريحان", "Mint / Basil", 50,
+        "أول حشة خلال ~50 يوم ومستمر طول الموسم؛ راقب العنكبوت والتربس.",
+        "First cut ~50 days, continuous harvest; watch mites and thrips."),
+    SeasonalCrop("okra", "summer", "\uD83E\uDEDB", "بامية", "Okra", 60,
+        "تبدأ الجمع بعد ~60 يوم وتستمر طول الصيف؛ بتتحمل الحرارة العالية.",
+        "Starts yielding ~60 days and continues all summer; heat-tolerant."),
+    SeasonalCrop("beans_s", "summer", "\uD83E\uDEDB", "فاصوليا صيفي", "Summer Green Beans", 65,
+        "حافظ على ري منتظم وقت التزهير لتفادي تنفيل النوار.",
+        "Steady irrigation during flowering prevents blossom drop."),
+    SeasonalCrop("cowpea", "summer", "\uD83E\uDEDB", "لوبيا", "Cowpea", 75,
+        "يتحمل الحر وأقل تكلفة من محاصيل كتير؛ قابل للتخزين جاف.",
+        "Heat-tolerant, modest input cost, storable when dried."),
+    SeasonalCrop("eggplant", "summer", "\uD83C\uDF46", "باذنجان", "Eggplant", 75,
+        "مراقبة الحفار والعنكبوت الأحمر ودودة الثمار؛ إنتاج طويل.",
+        "Watch red mites and fruit borers; long harvest window."),
+    SeasonalCrop("pepper", "summer", "\uD83E\uDED1", "فلفل رومي / حامي", "Pepper", 75,
+        "توازن كالسيوم وبوتاسيوم ومكافحة التربس والذبابة البيضاء.",
+        "Balance Ca/K and manage thrips and whitefly."),
+    SeasonalCrop("melon", "summer", "\uD83C\uDF48", "كنتالوب / شمام", "Cantaloupe / Melon", 80,
+        "تفادي التغريق وقت النضج عشان السكر والجودة ما تقلش.",
+        "Reduce irrigation near ripening to maximize sweetness."),
+    SeasonalCrop("watermelon", "summer", "\uD83C\uDF49", "بطيخ", "Watermelon", 90,
+        "تنظيم الري والتسميد البوتاسي مهم جداً لمنع التشقق وضمان الحلاوة.",
+        "Controlled irrigation and potassium prevent cracking."),
+    SeasonalCrop("sunflower", "summer", "\uD83C\uDF3B", "دوار الشمس", "Sunflower", 95,
+        "سوق زيوت ومقرمشات؛ يتحمل ظروف صيفية مختلفة.",
+        "Oil/seed crop that handles diverse summer conditions."),
+    SeasonalCrop("sesame", "summer", "\uD83C\uDF3E", "سمسم", "Sesame", 100,
+        "طلب تصديري ومحلي عالي مع استهلاك ماء متوسط ومصاريف معقولة.",
+        "Strong local/export demand with moderate water needs."),
+    SeasonalCrop("tomato_s", "summer", "\uD83C\uDF45", "طماطم صيفي", "Summer Tomato", 100,
+        "مكافحة توتا أبسلوتا والذبابة وحماية الثمار من لفحة الشمس.",
+        "Manage Tuta absoluta, whitefly, and sunscald."),
+    SeasonalCrop("soybean", "summer", "\uD83E\uDEDB", "فول صويا", "Soybean", 105,
+        "تحسين التربة وتوفير علف وبروتين؛ راقب دودة ورق القطن.",
+        "Improves soil; watch cotton leafworm."),
+    SeasonalCrop("sorghum", "summer", "\uD83C\uDF3E", "ذرة رفيعة", "Sorghum", 105,
+        "تتحمل الحرارة العالية ونقص الماء أكتر من الذرة الشامية.",
+        "More heat- and drought-tolerant than maize."),
+    SeasonalCrop("maize", "summer", "\uD83C\uDF3D", "ذرة شامية", "Maize (Corn)", 110,
+        "حساسية عالية للعطش وقت التزهير؛ راقب دودة الحشد الخريفية.",
+        "Sensitive to water stress at tasseling; watch fall armyworm."),
+    SeasonalCrop("peanut", "summer", "\uD83E\uDD5C", "فول سوداني", "Peanut", 120,
+        "أفضل في الأراضي الخفيفة والرملية (أضعف في الطين الثقيل).",
+        "Prefers light sandy soil; less suited to heavy clay."),
+    SeasonalCrop("sweet_potato", "summer", "\uD83C\uDF60", "بطاطا حلوة", "Sweet Potato", 120,
+        "إنتاجية وتصدير قويين وبتتخزن؛ احرص على صرف كويس.",
+        "High yield and export potential; ensure good drainage."),
+    SeasonalCrop("rice", "summer", "\uD83C\uDF3E", "أرز", "Rice", 125,
+        "خاضع لمساحات الزراعة المسموح بها من وزارة الري والموارد المائية.",
+        "Subject to authorized rice-zone quotas by irrigation authorities."),
+    SeasonalCrop("cotton", "summer", "\uD83C\uDF3E", "قطن", "Cotton", 170,
+        "موسم طويل؛ مراقبة دودة اللوز والمن ومتابعة تسعير التعاقد.",
+        "Long season; watch bollworms/aphids and contract pricing."),
+    SeasonalCrop("taro", "summer", "\uD83E\uDD54", "قلقاس", "Taro", 210,
+        "مناسب للأرض الطينية ومياه النيل؛ يحتاج ري وفير وموسم طويل.",
+        "Suited to clay soil and Nile water; long wet-season crop.")
 )
 
 private data class BananaWeek(val week: Int, val arTitle: String, val enTitle: String, val arDesc: String, val enDesc: String)
@@ -155,6 +303,36 @@ private val bananaPlantingWeeks = listOf(
         "متابعة الإنبات بعد الغرس، الترقيع لو في غيبة، وري خفيف منتظم.",
         "Monitor sprouting, replace gaps, and maintain light watering.")
 )
+
+private fun harvestMonthFrom(startMonth: Int, days: Int): Int {
+    val monthsAhead = (days / 30.0).roundToInt().coerceAtLeast(1)
+    return ((startMonth - 1 + monthsAhead) % 12) + 1
+}
+
+private fun daysUntilNextMarch(): Int {
+    val now = Calendar.getInstance()
+    val target = Calendar.getInstance().apply {
+        set(Calendar.MONTH, Calendar.MARCH)
+        set(Calendar.DAY_OF_MONTH, 1)
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+        if (timeInMillis <= now.timeInMillis) add(Calendar.YEAR, 1)
+    }
+    return TimeUnit.MILLISECONDS.toDays(target.timeInMillis - now.timeInMillis).toInt().coerceAtLeast(1)
+}
+
+private fun cropStage(elapsed: Int, total: Int, ar: Boolean): String {
+    val ratio = elapsed.toFloat() / total.coerceAtLeast(1).toFloat()
+    return when {
+        ratio >= 1f -> if (ar) "مرحلة الحصاد والجمع" else "Harvest ready"
+        ratio >= 0.80f -> if (ar) "مرحلة النضج" else "Ripening"
+        ratio >= 0.55f -> if (ar) "التزهير / العقد وتكوين الثمار" else "Flowering / Fruit set"
+        ratio >= 0.20f -> if (ar) "النمو الخضري" else "Vegetative growth"
+        else -> if (ar) "الإنبات والتأسيس" else "Germination & establishment"
+    }
+}
 
 private fun checkMix(a: String, b: String, ar: Boolean): Triple<String, String, Color> {
     if (a == b) return Triple(
@@ -259,6 +437,22 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun saveLedger(arr: JSONArray) = save("ledger_v1", arr.toString())
+
+    private fun compactLedgerSummary(): String {
+        val list = loadLedger().objects()
+        if (list.isEmpty()) return ""
+        val byCrop = mutableMapOf<String, Pair<Double, Double>>()
+        list.forEach { o ->
+            val crop = o.optString("crop", "general")
+            val amt = o.optDouble("amount", 0.0)
+            val prev = byCrop[crop] ?: (0.0 to 0.0)
+            byCrop[crop] = if (o.optString("type") == "expense") (prev.first + amt) to prev.second
+            else prev.first to (prev.second + amt)
+        }
+        return byCrop.entries.take(5).joinToString(" | ") { (k, v) ->
+            "$k: exp=${v.first.toInt()}, rev=${v.second.toInt()}"
+        }
+    }
 
     private fun exportPrefsJson(): String {
         val out = JSONObject()
@@ -509,6 +703,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     fun QuickDock(
+        brainVersion: Int,
         onShop: () -> Unit,
         onLedger: () -> Unit,
         onBackup: () -> Unit,
@@ -517,8 +712,10 @@ class MainActivity : ComponentActivity() {
         onScanner: () -> Unit,
         onSeasonal: () -> Unit,
         onAiSettings: () -> Unit,
+        onBrain: () -> Unit,
         onTestNotif: () -> Unit
     ) {
+        val brainStats = remember(brainVersion) { AgroBrain.getStats(this@MainActivity) }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 DockButton("\uD83D\uDED2", tr("المشتريات", "Shopping"), Modifier.weight(1f), onShop)
@@ -529,6 +726,34 @@ class MainActivity : ComponentActivity() {
                 DockButton("\uD83D\uDCCB", tr("سجل الرش", "History"), Modifier.weight(1f), onHistory)
                 DockButton("\uD83E\uDDEA", tr("فحص الخلط", "Mix Check"), Modifier.weight(1f), onMix)
                 DockButton("\uD83D\uDD14", tr("تجربة إشعار", "Test Alert"), Modifier.weight(1f), onTestNotif)
+            }
+            // AgroBrain (Self-learning memory + Drive + Multi-phone sync + Outbreak radar)
+            Surface(
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onBrain),
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xFF2D1B4E).copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, Color(0xFFA78BFA).copy(alpha = 0.55f))
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("\uD83E\uDDE0", style = MaterialTheme.typography.headlineSmall)
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            tr("عقل التطبيق ورادار الأمراض (Drive + أوفلاين)", "AgroBrain & Outbreak Radar"),
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        val driveTag = if (brainStats.driveLinked) tr("Drive مربوط ✅", "Drive linked ✅") else tr("اربط Drive", "Link Drive")
+                        Text(
+                            tr("خبرات: ${brainStats.entriesCount} • تنبيهات: ${brainStats.alertsCount} • $driveTag",
+                                "Learned: ${brainStats.entriesCount} • Alerts: ${brainStats.alertsCount} • $driveTag"),
+                            style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
             Surface(
                 modifier = Modifier.fillMaxWidth().clickable(onClick = onAiSettings),
@@ -564,8 +789,8 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Text("\uD83C\uDF31", style = MaterialTheme.typography.headlineSmall)
                     Column(Modifier.weight(1f)) {
-                        Text(tr("الزراعات الشتوية وغرس الموز (Phase 5C)", "Winter Crops & Banana Plan"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                        Text(tr("متابعة باليوم: جزر، بسلة، فجل، خس، جرجير + جدول غرس الموز بالأسبوع", "Day tracking: carrot, peas, radish, lettuce, arugula + weekly banana plan"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(tr("محاصيل مصر (شتوي + صيفي) والموز", "Egypt Winter & Summer Crops + Banana"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                        Text(tr("متابعة من الزراعة للجمع + توقّع الربحية عند الحصاد بالـ AI", "Seed-to-harvest tracker + AI harvest-month forecast"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -582,8 +807,8 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Text("\uD83D\uDCF7", style = MaterialTheme.typography.headlineSmall)
                     Column(Modifier.weight(1f)) {
-                        Text(tr("الكاميرا الذكية (تحليل بالـ AI)", "Smart Camera (AI Vision)"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                        Text(tr("صور متعددة للأشجار أو عبوة الدواء للتشخيص وتأكيد نجاح العلاج", "Multi-photo scan for bottle authenticity or treatment verification"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(tr("الكاميرا الذكية (تتعلّم في العقل تلقائياً)", "Smart Camera (Auto-learns)"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                        Text(tr("تحليل متعدد الصور + حفظ في العقل للعمل أوفلاين عند انقطاع النت", "Multi-photo vision + saves to brain for offline use"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -623,7 +848,9 @@ class MainActivity : ComponentActivity() {
         var showScanner by remember { mutableStateOf(false) }
         var showSeasonal by remember { mutableStateOf(false) }
         var showAiSettings by remember { mutableStateOf(false) }
+        var showBrain by remember { mutableStateOf(false) }
         var ledgerVersion by remember { mutableIntStateOf(0) }
+        var brainVersion by remember { mutableIntStateOf(0) }
 
         val crop = crops.firstOrNull { it.getString("id") == selected }
         BackHandler(crop != null) { selected = null }
@@ -633,9 +860,10 @@ class MainActivity : ComponentActivity() {
         if (showBackup) BackupDialog { showBackup = false; recreate() }
         if (showHistory) SprayHistorySheet(crops) { showHistory = false }
         if (showMix) MixCheckDialog { showMix = false }
-        if (showScanner) SmartScannerDialog(crops) { showScanner = false }
-        if (showSeasonal) SeasonalSheet { showSeasonal = false }
+        if (showScanner) SmartScannerDialog(onBrainUpdated = { brainVersion++ }) { showScanner = false }
+        if (showSeasonal) SeasonalSheet(onBrainUpdated = { brainVersion++ }) { showSeasonal = false }
         if (showAiSettings) AiSettingsDialog { showAiSettings = false }
+        if (showBrain) BrainDialog(onChanged = { brainVersion++ }) { showBrain = false }
 
         Scaffold(topBar = {
             TopAppBar(
@@ -659,6 +887,7 @@ class MainActivity : ComponentActivity() {
                 }, ledgerVersion)
                 if (crop == null) {
                     QuickDock(
+                        brainVersion = brainVersion,
                         onShop = { showShop = true },
                         onLedger = { showLedger = true },
                         onBackup = { showBackup = true },
@@ -667,6 +896,7 @@ class MainActivity : ComponentActivity() {
                         onScanner = { showScanner = true },
                         onSeasonal = { showSeasonal = true },
                         onAiSettings = { showAiSettings = true },
+                        onBrain = { showBrain = true },
                         onTestNotif = {
                             if (Build.VERSION.SDK_INT >= 33 && !notifGranted) {
                                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
@@ -682,10 +912,347 @@ class MainActivity : ComponentActivity() {
                     )
                     crops.forEach { Block(it) { selected = it.getString("id") } }
                 } else {
-                    key(selected) { Detail(crop) }
+                    key(selected, brainVersion) { Detail(crop, onBrainUpdated = { brainVersion++ }) }
                 }
             }
         }
+    }
+
+    @Composable
+    private fun BrainDialog(onChanged: () -> Unit, onDismiss: () -> Unit) {
+        val ctx = this@MainActivity
+        val scope = rememberCoroutineScope()
+        var refresh by remember { mutableIntStateOf(0) }
+        var tab by remember { mutableIntStateOf(0) } // 0 = Brain/Offline, 1 = Outbreak Radar, 2 = Drive & Server
+        var statusMsg by remember { mutableStateOf("") }
+        var statusError by remember { mutableStateOf(false) }
+        var busy by remember { mutableStateOf(false) }
+
+        var searchQuery by remember { mutableStateOf("") }
+        var addCrop by remember { mutableStateOf("") }
+        var addDisease by remember { mutableStateOf("") }
+        var addTreatment by remember { mutableStateOf("") }
+
+        var alertCrop by remember { mutableStateOf("عام") }
+        var alertTitle by remember { mutableStateOf("") }
+        var alertPrev by remember { mutableStateOf("") }
+
+        var syncUrl by remember { mutableStateOf(AgroBrain.getSyncUrl(ctx)) }
+        var syncToken by remember { mutableStateOf(AgroBrain.getSyncToken(ctx)) }
+
+        val stats = remember(refresh) { AgroBrain.getStats(ctx) }
+        val entries = remember(refresh, searchQuery) {
+            if (searchQuery.isBlank()) AgroBrain.getEntries(ctx).take(25)
+            else AgroBrain.searchLocal(ctx, searchQuery, 25)
+        }
+        val alerts = remember(refresh) { AgroBrain.getAlerts(ctx) }
+
+        val createDriveLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("application/json")
+        ) { uri ->
+            if (uri != null) {
+                busy = true
+                scope.launch {
+                    AgroBrain.persistDrivePermission(ctx, uri)
+                    val (ok, msg) = AgroBrain.writeToUri(ctx, uri)
+                    busy = false
+                    statusError = !ok
+                    statusMsg = msg
+                    refresh++; onChanged()
+                }
+            }
+        }
+
+        val openDriveLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            if (uri != null) {
+                busy = true
+                scope.launch {
+                    AgroBrain.persistDrivePermission(ctx, uri)
+                    val (ok, msg) = AgroBrain.readAndMergeFromUri(ctx, uri)
+                    busy = false
+                    statusError = !ok
+                    statusMsg = msg
+                    refresh++; onChanged()
+                }
+            }
+        }
+
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(tr("\uD83E\uDDE0 عقل التطبيق ورادار الأمراض", "\uD83E\uDDE0 AgroBrain & Outbreaks")) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f))) {
+                        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                tr("الخبرات المحفوظة: ${stats.entriesCount} | تنبيهات وقائية: ${stats.alertsCount}",
+                                    "Learned: ${stats.entriesCount} | Alerts: ${stats.alertsCount}"),
+                                fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium
+                            )
+                            Text(
+                                tr("آخر حفظ Drive: ${AgroBrain.formatTime(stats.lastDriveSync)} | آخر سيرفر: ${AgroBrain.formatTime(stats.lastServerSync)}",
+                                    "Drive: ${AgroBrain.formatTime(stats.lastDriveSync)} | Server: ${AgroBrain.formatTime(stats.lastServerSync)}"),
+                                style = MaterialTheme.typography.labelSmall, color = Color.Gray
+                            )
+                        }
+                    }
+
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(tab == 0, { tab = 0 }, { Text(tr("الخبرات (أوفلاين)", "Memory")) })
+                        FilterChip(tab == 1, { tab = 1 }, { Text(tr("رادار الأمراض", "Outbreaks")) })
+                        FilterChip(tab == 2, { tab = 2 }, { Text(tr("Drive والسيرفر", "Drive / Sync")) })
+                    }
+
+                    if (statusMsg.isNotBlank()) {
+                        Card(colors = CardDefaults.cardColors(containerColor = (if (statusError) Color(0xFFC93B3B) else Color(0xFF1B5E3F)).copy(alpha = 0.14f))) {
+                            Text(statusMsg, Modifier.padding(8.dp), color = if (statusError) Color(0xFFC93B3B) else Color(0xFF1B5E3F), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    when (tab) {
+                        0 -> {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                label = { Text(tr("ابحث أوفلاين (مثال: سواد المانجا / نعناع)", "Offline search (crop or symptom)")) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            if (entries.isEmpty()) {
+                                Text(
+                                    tr("العقل لسه بيتعلم — كل صورة تحللها بالكاميرا أو حالة تضيفها هتتحفظ هنا أوتوماتيك.",
+                                        "Brain is learning — every AI scan or manual note is saved here."),
+                                    style = MaterialTheme.typography.bodySmall, color = Color.Gray
+                                )
+                            } else {
+                                entries.forEach { e ->
+                                    OutlinedCard(Modifier.fillMaxWidth()) {
+                                        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.Top) {
+                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text("${e.crop} — ${e.disease}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                                                Text(e.treatment, style = MaterialTheme.typography.labelSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                                                Text(
+                                                    tr("المصدر: ${e.source}${if (e.provider.isNotBlank()) " (${e.provider})" else ""}",
+                                                        "Source: ${e.source}"),
+                                                    style = MaterialTheme.typography.labelSmall, color = Color.Gray
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    AgroBrain.deleteEntry(ctx, e.id)
+                                                    refresh++; onChanged()
+                                                },
+                                                modifier = Modifier.size(30.dp)
+                                            ) {
+                                                Icon(Icons.Default.Delete, null, tint = Color(0xFFC93B3B), modifier = Modifier.size(16.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider()
+                            Text(tr("إضافة خبرة يدوياً للعقل:", "Add manual lesson:"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                            OutlinedTextField(addCrop, { addCrop = it }, label = { Text(tr("المحصول / الشجرة", "Crop / Tree")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(addDisease, { addDisease = it }, label = { Text(tr("المرض أو العرض", "Disease / Symptom")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(addTreatment, { addTreatment = it }, label = { Text(tr("العلاج أو الملاحظة", "Treatment / Note")) }, modifier = Modifier.fillMaxWidth())
+                            Button(
+                                enabled = addCrop.isNotBlank() && addTreatment.isNotBlank(),
+                                onClick = {
+                                    AgroBrain.addEntry(
+                                        ctx,
+                                        BrainEntry(
+                                            id = UUID.randomUUID().toString(),
+                                            crop = addCrop.trim(),
+                                            disease = addDisease.trim().ifBlank { "ملاحظة ميدانية" },
+                                            symptoms = addDisease.trim(),
+                                            treatment = addTreatment.trim(),
+                                            activeIngredient = "",
+                                            source = "manual",
+                                            provider = "",
+                                            ts = System.currentTimeMillis()
+                                        )
+                                    )
+                                    addCrop = ""; addDisease = ""; addTreatment = ""
+                                    statusError = false
+                                    statusMsg = tr("تم الحفظ في عقل التطبيق ✅", "Saved to AgroBrain ✅")
+                                    scope.launch { AgroBrain.tryAutoSyncDrive(ctx) }
+                                    refresh++; onChanged()
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(tr("حفظ الخبرة", "Save Lesson")) }
+                        }
+
+                        1 -> {
+                            val month = today.get(Calendar.MONTH) + 1
+                            Text(
+                                tr("بيفحص الأمراض الموسمية أو غير المعتادة في مصر (زي سواد المانجا، تساقط اليوسفي، جفاف الأشجار المفاجئ) ويضيفها كملاحظة وقائية جوه كل محصول.",
+                                    "Checks seasonal/emerging Egypt crop risks and attaches preventive banners to crops."),
+                                style = MaterialTheme.typography.bodySmall, color = Color.Gray
+                            )
+                            Button(
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    busy = true; statusMsg = ""
+                                    val temp = prefs().getString("w_temp", "") ?: ""
+                                    val prompt = "أنت مستشار وقاية نبات في مصر. الشهر الحالي: $month، الحرارة الحالية: ${temp}°C. " +
+                                        "اذكر أهم 4 مخاطر أو أمراض متوقعة/حديثة أو قد تظهر في غير ميعادها بسبب تغير الجو في مصر هذا الشهر (مثل الهباب الأسود/سواد المانجا، تساقط ثمار اليوسفي/الموالح، جفاف/موت فروع مفاجئ، ندوة/بياض/تربس). " +
+                                        "ارجع كل بند في سطر مستقل بهذا التنسيق الحرفي فقط بدون مقدمات:\n" +
+                                        "ALERT||اسم المحصول بالعربية||عنوان المرض||إجراء الوقاية السريع||وصف مختصر"
+                                    scope.launch {
+                                        val res = AiRouter.askText(ctx, prompt)
+                                        busy = false
+                                        if (res.ok) {
+                                            val count = AgroBrain.parseAndSaveOutbreaksFromAi(ctx, res.text, month)
+                                            AgroBrain.tryAutoSyncDrive(ctx)
+                                            statusError = false
+                                            statusMsg = tr("تمت إضافة $count تنبيهات وقائية (عبر ${res.providerUsed})", "Added $count alerts via ${res.providerUsed}")
+                                            refresh++; onChanged()
+                                        } else {
+                                            statusError = true
+                                            statusMsg = res.error
+                                        }
+                                    }
+                                }
+                            ) {
+                                Text(if (busy) tr("جارٍ فحص الأمراض...", "Scanning...") else tr("\uD83D\uDD0D تحديث رادار الأمراض بالـ AI", "\uD83D\uDD0D Check Outbreaks (AI)"))
+                            }
+
+                            alerts.forEach { a ->
+                                OutlinedCard(
+                                    Modifier.fillMaxWidth(),
+                                    border = BorderStroke(1.dp, Color(0xFFD97706).copy(alpha = 0.6f))
+                                ) {
+                                    Row(Modifier.padding(10.dp), verticalAlignment = Alignment.Top) {
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text("\u26a0\ufe0f ${a.crop} — ${a.title}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall, color = Color(0xFFD97706))
+                                            if (a.description.isNotBlank()) Text(a.description, style = MaterialTheme.typography.labelSmall)
+                                            Text(tr("الوقاية: ${a.prevention}", "Prevention: ${a.prevention}"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                AgroBrain.deleteAlert(ctx, a.id)
+                                                refresh++; onChanged()
+                                            },
+                                            modifier = Modifier.size(30.dp)
+                                        ) {
+                                            Icon(Icons.Default.Delete, null, tint = Color(0xFFC93B3B), modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider()
+                            Text(tr("إضافة شكوى/مرض منتشر يدوياً:", "Add outbreak note manually:"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                            OutlinedTextField(alertCrop, { alertCrop = it }, label = { Text(tr("المحصول (أو «عام»)", "Crop (or 'عام')")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(alertTitle, { alertTitle = it }, label = { Text(tr("الظاهرة (مثال: تساقط يوسفي مفاجئ)", "Issue")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(alertPrev, { alertPrev = it }, label = { Text(tr("الإجراء الوقائي المقترح", "Preventive action")) }, modifier = Modifier.fillMaxWidth())
+                            Button(
+                                enabled = alertTitle.isNotBlank() && alertPrev.isNotBlank(),
+                                onClick = {
+                                    AgroBrain.addAlert(
+                                        ctx,
+                                        OutbreakAlert(
+                                            id = UUID.randomUUID().toString(),
+                                            crop = alertCrop.trim().ifBlank { "عام" },
+                                            title = alertTitle.trim(),
+                                            month = month,
+                                            description = tr("بلاغ ميداني مسجل يدوياً — للوقاية.", "Manual field alert."),
+                                            prevention = alertPrev.trim(),
+                                            source = "manual",
+                                            ts = System.currentTimeMillis()
+                                        )
+                                    )
+                                    alertTitle = ""; alertPrev = ""
+                                    scope.launch { AgroBrain.tryAutoSyncDrive(ctx) }
+                                    statusError = false
+                                    statusMsg = tr("تم حفظ التنبيه الوقائي ✅", "Alert saved ✅")
+                                    refresh++; onChanged()
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(tr("إضافة تنبيه وقائي", "Add Alert")) }
+                        }
+
+                        2 -> {
+                            Text(tr("1) Google Drive (بدون OAuth):", "1) Google Drive Backup/Sync:"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                tr("اختار Google Drive من مدير الملفات واعمل فولدر باسم AgroPlan_Brain واحفظ فيه ملف agro_brain_v1.json. التطبيق هيحتفظ بمكانه ويحدّثه بعد كل خبرة جديدة.",
+                                    "Pick Google Drive in the file picker, create folder AgroPlan_Brain, and save agro_brain_v1.json."),
+                                style = MaterialTheme.typography.bodySmall, color = Color.Gray
+                            )
+                            Button(
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { createDriveLauncher.launch("agro_brain_v1.json") }
+                            ) { Text(tr("\uD83D\uDCC2 إنشاء / ربط ملف جديد على Drive", "\uD83D\uDCC2 Create / Link Drive File")) }
+                            OutlinedButton(
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { openDriveLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }
+                            ) { Text(tr("\uD83D\uDCE5 فتح / استرجاع عقل من Drive", "\uD83D\uDCE5 Restore & Merge from Drive")) }
+                            if (stats.driveLinked) {
+                                Button(
+                                    enabled = !busy,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = {
+                                        busy = true
+                                        scope.launch {
+                                            val (ok, msg) = AgroBrain.writeToUri(ctx, Uri.parse(AgroBrain.getDriveUri(ctx)))
+                                            busy = false
+                                            statusError = !ok
+                                            statusMsg = msg
+                                            refresh++; onChanged()
+                                        }
+                                    }
+                                ) { Text(tr("\u2601\ufe0f تحديث ملف Drive الآن", "\u2601\ufe0f Sync Drive Now")) }
+                            }
+
+                            HorizontalDivider()
+                            Text(tr("2) سيرفر مشترك لكل الموبايلات (اختياري):", "2) Multi-phone Shared Server (Optional):"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                tr("لو حطيت نفس رابط السيرفر هنا على كل تليفون مثبّت عليه التطبيق، كلهم هيسحبوا ويدمجوا ويرفعوا لنفس العقل.",
+                                    "Set the same HTTPS JSON endpoint on every phone to share one brain."),
+                                style = MaterialTheme.typography.bodySmall, color = Color.Gray
+                            )
+                            OutlinedTextField(
+                                value = syncUrl,
+                                onValueChange = { syncUrl = it },
+                                label = { Text("HTTPS Sync URL") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = syncToken,
+                                onValueChange = { syncToken = it },
+                                label = { Text(tr("رمز الحماية (اختياري)", "Bearer Token (optional)")) },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    AgroBrain.saveSyncConfig(ctx, syncUrl, syncToken)
+                                    busy = true
+                                    scope.launch {
+                                        val (ok, msg) = AgroBrain.syncWithServer(ctx)
+                                        busy = false
+                                        statusError = !ok
+                                        statusMsg = msg
+                                        refresh++; onChanged()
+                                    }
+                                }
+                            ) { Text(if (busy) tr("جارٍ المزامنة...", "Syncing...") else tr("\uD83D\uDD04 حفظ ومزامنة مع السيرفر", "\uD83D\uDD04 Save & Sync Server")) }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = onDismiss) { Text(tr("إغلاق", "Close")) } }
+        )
     }
 
     @Composable
@@ -771,7 +1338,8 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
-                        tr("المفاتيح بتتحفظ على موبايلك فقط ومش بتتبعت لأي سيرفر تاني.", "Keys are stored locally on your device only."),
+                        tr("المفاتيح بتتحفظ على موبايلك فقط. ولو خلصت التوكنز أو مفيش نت، التطبيق بيشتغل من عقل AgroBrain تلقائياً.",
+                            "Keys stay local. When offline or out of quota, AgroBrain answers from saved memory."),
                         style = MaterialTheme.typography.labelSmall, color = Color.Gray
                     )
                 }
@@ -793,10 +1361,25 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun SeasonalSheet(onDismiss: () -> Unit) {
+    private fun SeasonalSheet(onBrainUpdated: () -> Unit, onDismiss: () -> Unit) {
+        val ctx = this@MainActivity
+        val scope = rememberCoroutineScope()
         val ar = lang() == "ar"
-        var tab by remember { mutableIntStateOf(0) }
+        val currentMonth = today.get(Calendar.MONTH) + 1
+        val daysToMarch = remember { daysUntilNextMarch() }
+
+        var tab by remember { mutableIntStateOf(0) } // 0 = Winter, 1 = Summer, 2 = Banana
+        var query by remember { mutableStateOf("") }
         var refreshTick by remember { mutableIntStateOf(0) }
+
+        var forecastMonth by remember { mutableIntStateOf(currentMonth) }
+        var beforeMarchOnly by remember { mutableStateOf(true) }
+        var forecastBusy by remember { mutableStateOf(false) }
+        var forecastErr by remember { mutableStateOf("") }
+        val savedForecast = remember(refreshTick) { AgroBrain.getMarketForecast(ctx) }
+
+        var adviceBusyId by remember { mutableStateOf<String?>(null) }
+        var adviceMapText by remember { mutableStateOf>(emptyMap()) }
 
         ModalBottomSheet(onDismissRequest = onDismiss) {
             Column(
@@ -804,53 +1387,154 @@ class MainActivity : ComponentActivity() {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    tr("\uD83C\uDF31 الزراعات الشتوية وغرس الموز", "\uD83C\uDF31 Winter Crops & Banana Plan"),
+                    tr("\uD83C\uDF31 محاصيل مصر (شتوي + صيفي) والموز", "\uD83C\uDF31 Egypt Crops & Banana Plan"),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = tab == 0,
-                        onClick = { tab = 0 },
-                        label = { Text(tr("محاصيل شتوية (باليوم)", "Winter (by Day)")) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    FilterChip(
-                        selected = tab == 1,
-                        onClick = { tab = 1 },
-                        label = { Text(tr("غرس الموز (بالأسبوع)", "Banana (by Week)")) },
-                        modifier = Modifier.weight(1f)
-                    )
+
+                // Market Forecaster Card (evaluates harvest month supply/demand)
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1B5E3F).copy(alpha = 0.12f)),
+                    border = BorderStroke(1.dp, Color(0xFF3DA35D).copy(alpha = 0.4f))
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            tr("\uD83D\uDCC8 توقّع أعلى زرعة ربحية عند الجمع (العرض والطلب)", "\uD83D\uDCC8 AI Harvest-Month Profit Forecast"),
+                            fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            tr("بنحسب السعر المتوقع في شهر الحصاد نفسه (مثلاً لو زرعت في شهر $forecastMonth والزرعة تقعد 3 شهور، بنحلل سوق شهر ${harvestMonthFrom(forecastMonth, 90)}) مش سعر النهاردة.",
+                                "Evaluates market conditions at the harvest month, not today's price."),
+                            style = MaterialTheme.typography.labelSmall, color = Color.Gray
+                        )
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(currentMonth, ((currentMonth % 12) + 1), 1, 3, 5, 9).distinct().forEach { m ->
+                                FilterChip(forecastMonth == m, { forecastMonth = m }, { Text(tr("زراعة شهر $m", "Plant M$m")) })
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(beforeMarchOnly, { beforeMarchOnly = it })
+                            Text(tr("يفضّل محاصيل تخلص قبل غرس الموز (مارس)", "Prefer crops finishing before March banana"), style = MaterialTheme.typography.labelSmall)
+                        }
+                        Button(
+                            enabled = !forecastBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                forecastBusy = true; forecastErr = ""
+                                val ledgerInfo = compactLedgerSummary()
+                                val bananaNote = if (beforeMarchOnly) "ملاحظة مهمة: الأرض هتتجهز لغرس الموز في مارس، فالأفضل ترشيحات سريعة تخلص قبل مارس." else ""
+                                val prompt = "أنت خبير اقتصاد زراعي مصري. التربة: طينية ومياه نيل (الشرقية/العاشر). أخطط للزراعة في شهر $forecastMonth. $bananaNote " +
+                                    "قيّم المحاصيل بناءً على شهر الحصاد المتوقع لكل محصول (وليس سعر اليوم) باستخدام: " +
+                                    "1) حجم إقبال المزارعين ومبيعات البذور/الشتلات (الإقبال المفرط = فائض معروض ورخص سعر عند الجمع). " +
+                                    "2) الفجوة الموسمية وبداية/نهاية العروة. " +
+                                    "3) قابلية التخزين أو التصدير مقابل سرعة التلف. " +
+                                    "4) تكلفة المدخلات (تقاوي/سماد/عمالة) مقارنة بالعائد للفدان. " +
+                                    "5) مخاطر الطقس في مصر في شهور النمو. " +
+                                    (if (ledgerInfo.isNotBlank()) "سجل مبيعاتي/مصروفاتي الحقيقي: $ledgerInfo. " else "") +
+                                    "رشّح أفضل 3 محاصيل فقط بإيجاز شديد مع ذكر شهر الجمع المتوقع وسبب التوقع وتحذير من محصول متوقع يكون معروضه كبير ورخيص."
+                                scope.launch {
+                                    val res = AiRouter.askText(ctx, prompt)
+                                    forecastBusy = false
+                                    if (res.ok) {
+                                        AgroBrain.saveMarketForecast(ctx, forecastMonth, res.text)
+                                        AgroBrain.tryAutoSyncDrive(ctx)
+                                        refreshTick++; onBrainUpdated()
+                                    } else {
+                                        forecastErr = res.error
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(if (forecastBusy) tr("جارٍ حساب السوق عند الجمع...", "Forecasting...") else tr("\u2728 رشّح أفضل زرعة ربحية", "\u2728 Forecast Best Crop"))
+                        }
+                        if (forecastErr.isNotBlank()) {
+                            Text(forecastErr, color = Color(0xFFC93B3B), style = MaterialTheme.typography.labelSmall)
+                        }
+                        if (savedForecast != null) {
+                            Text(
+                                tr("آخر توقع (زراعة شهر ${savedForecast.first} — ${AgroBrain.formatTime(savedForecast.third)}):",
+                                    "Last forecast (Plant M${savedForecast.first}):"),
+                                fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(savedForecast.second, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                tr("تنبيه: ده تقدير موسمي ذكي؛ اسأل تجار البذور وسوق الجملة المحلي قبل زراعة مساحة كبيرة.",
+                                    "Note: seasonal estimate — verify locally with seed/wholesale dealers."),
+                                style = MaterialTheme.typography.labelSmall, color = Color.Gray
+                            )
+                        }
+                    }
                 }
 
-                if (tab == 0) {
-                    Text(
-                        tr("اضغط «بدء الزراعة اليوم» عشان يبدأ عدّاد الأيام للجمع لكل محصول.", "Tap 'Start Today' to begin the harvest day counter for each crop."),
-                        style = MaterialTheme.typography.bodySmall, color = Color.Gray
+                // 3 Tabs: Winter | Summer | Banana
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(tab == 0, { tab = 0; query = "" }, { Text(tr("الشتاء", "Winter"), maxLines = 1) }, modifier = Modifier.weight(1f))
+                    FilterChip(tab == 1, { tab = 1; query = "" }, { Text(tr("الصيف", "Summer"), maxLines = 1) }, modifier = Modifier.weight(1f))
+                    FilterChip(tab == 2, { tab = 2 }, { Text(tr("الموز", "Banana"), maxLines = 1) }, modifier = Modifier.weight(1f))
+                }
+
+                if (tab == 0 || tab == 1) {
+                    val seasonKey = if (tab == 0) "winter" else "summer"
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        label = { Text(tr("ابحث في المحاصيل...", "Search crops...")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    key(refreshTick) {
-                        fastWinterCrops.forEach { fc ->
+                    val qNorm = AgroBrain.normalizeAr(query)
+                    val filteredCrops = egyptSeasonalCrops.filter { fc ->
+                        fc.season == seasonKey && (
+                            qNorm.isBlank() ||
+                                AgroBrain.normalizeAr(fc.ar).contains(qNorm) ||
+                                AgroBrain.normalizeAr(fc.en).contains(qNorm)
+                            )
+                    }
+                    Text(
+                        tr("عدد المحاصيل: ${filteredCrops.size} — اضغط «بدء الزراعة اليوم» لمتابعة كل مرحلة حتى الجمع.",
+                            "Showing ${filteredCrops.size} crops — tap Start Today to track every stage."),
+                        style = MaterialTheme.typography.labelSmall, color = Color.Gray
+                    )
+
+                    key(refreshTick, seasonKey, query) {
+                        filteredCrops.forEach { fc ->
                             val startKey = "fast_start_${fc.id}"
                             val startTs = prefs().getLong(startKey, 0L)
                             val elapsed = if (startTs > 0L) TimeUnit.MILLISECONDS.toDays((System.currentTimeMillis() - startTs).coerceAtLeast(0L)).toInt() else 0
                             val remaining = (fc.days - elapsed).coerceAtLeast(0)
                             val progress = if (startTs > 0L) (elapsed.toFloat() / fc.days.toFloat()).coerceIn(0f, 1f) else 0f
+                            val expectedHarvestM = harvestMonthFrom(currentMonth, fc.days)
+                            val fitsBeforeMarch = fc.season == "winter" && fc.days <= daysToMarch
+                            val inlineAdvice = adviceMapText[fc.id] ?: AgroBrain.getCropAdvice(ctx, "crop_${fc.id}")?.first
 
                             OutlinedCard(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text("${fc.icon} ${if (ar) fc.ar else fc.en}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                        Text("${fc.icon} ${if (ar) fc.ar else fc.en}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                                         Text(
-                                            tr("الدورة: ${digits(fc.days.toString(), ar)} يوم", "${fc.days} days"),
+                                            tr("الدورة: ~${digits(fc.days.toString(), ar)} يوم", "~${fc.days} d"),
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.primary
                                         )
                                     }
+                                    Text(
+                                        tr("لو زرعت اليوم ← الجمع المتوقع: شهر ${digits(expectedHarvestM.toString(), ar)}${if (fitsBeforeMarch) " ✅ (يلحق قبل مارس)" else ""}",
+                                            "Plant today → est. harvest month $expectedHarvestM"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (fitsBeforeMarch) Color(0xFF1B5E3F) else Color.Gray
+                                    )
                                     Text(if (ar) fc.tipAr else fc.tipEn, style = MaterialTheme.typography.bodySmall)
+
                                     if (startTs > 0L) {
                                         LinearProgressIndicator(
                                             progress = { progress },
                                             modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
+                                        )
+                                        Text(
+                                            tr("المرحلة الحالية: ${cropStage(elapsed, fc.days, true)}", "Stage: ${cropStage(elapsed, fc.days, false)}"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
                                         )
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                             Text(
@@ -874,6 +1558,41 @@ class MainActivity : ComponentActivity() {
                                             },
                                             modifier = Modifier.fillMaxWidth()
                                         ) { Text(tr("بدء الزراعة اليوم", "Start Today")) }
+                                    }
+
+                                    OutlinedButton(
+                                        enabled = adviceBusyId != fc.id,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = {
+                                            adviceBusyId = fc.id
+                                            val temp = prefs().getString("w_temp", "") ?: ""
+                                            val stageStr = if (startTs > 0L) "يوم $elapsed (${cropStage(elapsed, fc.days, true)})" else "تجهيز قبل الزراعة"
+                                            val prompt = "نصيحة زراعية مختصرة جداً (3 سطور) لمحصول ${fc.ar} في مصر. " +
+                                                "الحالة: $stageStr. أرض طينية ومياه نيل. شهر $currentMonth. حرارة: ${temp}°C. " +
+                                                "أهم توصية ري وتسميد ووقاية دلوقتي."
+                                            scope.launch {
+                                                val res = AiRouter.askText(ctx, prompt)
+                                                adviceBusyId = null
+                                                if (res.ok) {
+                                                    AgroBrain.saveCropAdvice(ctx, "crop_${fc.id}", res.text)
+                                                    adviceMapText = adviceMapText + (fc.id to res.text)
+                                                    AgroBrain.tryAutoSyncDrive(ctx)
+                                                    onBrainUpdated()
+                                                } else {
+                                                    adviceMapText = adviceMapText + (fc.id to (AgroBrain.getCropAdvice(ctx, "crop_${fc.id}")?.first ?: res.error))
+                                                }
+                                            }
+                                        }
+                                    ) {
+                                        Text(
+                                            if (adviceBusyId == fc.id) tr("جارٍ التوصية...", "Asking AI...")
+                                            else tr("\u2728 استشارة ري/رعاية بالـ AI (نص قصير)", "\u2728 AI Care Tip")
+                                        )
+                                    }
+                                    if (!inlineAdvice.isNullOrBlank()) {
+                                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))) {
+                                            Text(inlineAdvice, Modifier.padding(8.dp), style = MaterialTheme.typography.labelSmall)
+                                        }
                                     }
                                 }
                             }
@@ -938,13 +1657,14 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun SmartScannerDialog(crops: List<JSONObject>, onDismiss: () -> Unit) {
+    private fun SmartScannerDialog(onBrainUpdated: () -> Unit, onDismiss: () -> Unit) {
         val ctx = this@MainActivity
         val scope = rememberCoroutineScope()
         val maxTreePhotos = 8
         var mode by remember { mutableIntStateOf(0) } // 0 = Bottle, 1 = Tree
         var treeCheckMode by remember { mutableIntStateOf(0) } // 0 = Diagnosis, 1 = Verify spray success
         var activeSlot by remember { mutableIntStateOf(0) }
+        var userNote by remember { mutableStateOf("") }
 
         val bottlePhotos = remember { mutableStateListOf<Bitmap?>(null, null, null) }
         val treePhotos = remember { mutableStateListOf<Bitmap>() }
@@ -953,6 +1673,7 @@ class MainActivity : ComponentActivity() {
         var aiAnswer by remember { mutableStateOf("") }
         var aiProvider by remember { mutableStateOf("") }
         var aiError by remember { mutableStateOf("") }
+        var offlineMatches by remember { mutableStateOf<List<BrainEntry>>(emptyList()) }
 
         val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
             if (bmp != null) {
@@ -961,7 +1682,7 @@ class MainActivity : ComponentActivity() {
                 } else if (treePhotos.size < maxTreePhotos) {
                     treePhotos.add(bmp)
                 }
-                aiAnswer = ""; aiError = ""
+                aiAnswer = ""; aiError = ""; offlineMatches = emptyList()
             }
         }
 
@@ -973,25 +1694,25 @@ class MainActivity : ComponentActivity() {
                         treePhotos.add(bmp)
                     }
                 }
-                aiAnswer = ""; aiError = ""
+                aiAnswer = ""; aiError = ""; offlineMatches = emptyList()
             }
         }
 
         AlertDialog(
             onDismissRequest = onDismiss,
-            title = { Text(tr("\uD83D\uDCF7 الكاميرا الذكية (AI)", "\uD83D\uDCF7 Smart Camera (AI)")) },
+            title = { Text(tr("\uD83D\uDCF7 الكاميرا الذكية (AI + العقل)", "\uD83D\uDCF7 Smart Camera (AI)")) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(
                             selected = mode == 0,
-                            onClick = { mode = 0; aiAnswer = ""; aiError = "" },
+                            onClick = { mode = 0; aiAnswer = ""; aiError = ""; offlineMatches = emptyList() },
                             label = { Text(tr("فحص عبوة الدواء", "Bottle Check")) },
                             modifier = Modifier.weight(1f)
                         )
                         FilterChip(
                             selected = mode == 1,
-                            onClick = { mode = 1; aiAnswer = ""; aiError = "" },
+                            onClick = { mode = 1; aiAnswer = ""; aiError = ""; offlineMatches = emptyList() },
                             label = { Text(tr("فحص الأشجار", "Trees Scan")) },
                             modifier = Modifier.weight(1f)
                         )
@@ -1046,10 +1767,6 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        Text(
-                            tr("صوّر زاوية أو أكتر للعبوة — كل الصور هتتبعت للـ AI مع بعض.", "Capture 1–3 angles — all photos are analyzed together."),
-                            style = MaterialTheme.typography.labelSmall, color = Color.Gray
-                        )
                     } else {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             FilterChip(
@@ -1081,7 +1798,7 @@ class MainActivity : ComponentActivity() {
 
                         if (treePhotos.isEmpty()) {
                             Box(
-                                Modifier.fillMaxWidth().height(95.dp)
+                                Modifier.fillMaxWidth().height(90.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
                                     .clickable { cameraLauncher.launch(null) },
@@ -1109,7 +1826,7 @@ class MainActivity : ComponentActivity() {
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 treePhotos.forEachIndexed { idx, bmp ->
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Box(Modifier.size(86.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(12.dp))) {
+                                        Box(Modifier.size(82.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(12.dp))) {
                                             Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                             Box(
                                                 Modifier.align(Alignment.TopEnd)
@@ -1133,34 +1850,41 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    OutlinedTextField(
+                        value = userNote,
+                        onValueChange = { userNote = it },
+                        label = { Text(tr("ملاحظة/اسم النبات أو العرض (مفيد للأوفلاين)", "Plant / symptom note (helps offline)")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
                     val photosToSend = if (mode == 0) bottlePhotos.filterNotNull() else treePhotos.toList()
                     Button(
                         enabled = photosToSend.isNotEmpty() && !aiBusy,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
-                            aiBusy = true; aiAnswer = ""; aiError = ""
+                            aiBusy = true; aiAnswer = ""; aiError = ""; offlineMatches = emptyList()
+                            val noteSuffix = if (userNote.isNotBlank()) " ملاحظة المستخدم: $userNote." else ""
+                            val footer = "\n\nوفي آخر الرد اكتب 4 سطور بالضبط للتخزين التلقائي:\nCROP: اسم النبات أو العبوة\nDISEASE: المرض أو الحالة\nACTIVE: المادة الفعالة إن وجدت\nTREATMENT: العلاج المختصر"
                             val prompt = when {
-                                mode == 0 -> "أنت خبير زراعي مصري. مرفق ${photosToSend.size} صورة لنفس عبوة المبيد/الدواء الزراعي من زوايا مختلفة. اجمع التفاصيل من كل الصور وجاوب بإيجاز: " +
-                                    "1) اسم المنتج والمادة الفعالة وتاريخ الصلاحية لو واضحين. " +
-                                    "2) هل العبوة مطمئنة ولا فيها علامات شك (طباعة باهتة، تاريخ معدل، ختم مكسور، غياب رقم تسجيل). " +
-                                    "3) نصيحة سريعة قبل الاستخدام."
-                                treeCheckMode == 1 -> "أنت خبير أمراض نبات في مصر. مرفق ${photosToSend.size} صورة لأشجار/نباتات بعد استخدام علاج أو رشة. افحص كل صورة بالترتيب وجاوب بإيجاز: " +
-                                    "1) نوع النبات/الشجرة المتوقع. " +
-                                    "2) حالة كل صورة (صورة 1، 2، ...): هل باين تعافي ولا لسه في إصابة/بقع/آفات؟ " +
-                                    "3) التقييم النهائي لنجاح الدواء (ناجح / تحسّن جزئي / غير ناجح وتحتاج مراجعة مهندس زراعي أو تغيير العلاج)."
-                                else -> "أنت خبير أمراض نبات في مصر. مرفق ${photosToSend.size} صورة لنباتات أو أشجار. افحص كل صورة وجاوب بإيجاز: " +
-                                    "1) نوع النبات/الشجرة المتوقع. " +
-                                    "2) المرض أو الآفة أو نقص العناصر المحتمل في كل صورة لو في اختلاف. " +
-                                    "3) الخطوة العلاجية أو الوقائية السريعة (مع التنبيه بمراجعة مهندس زراعي)."
+                                mode == 0 -> "أنت خبير زراعي مصري. مرفق ${photosToSend.size} صورة لنفس عبوة المبيد/الدواء الزراعي.$noteSuffix اجمع التفاصيل وجاوب بإيجاز: 1) اسم المنتج والمادة الفعالة وتاريخ الصلاحية. 2) هل العبوة مطمئنة ولا فيها علامات شك. 3) نصيحة سريعة قبل الاستخدام.$footer"
+                                treeCheckMode == 1 -> "أنت خبير أمراض نبات في مصر. مرفق ${photosToSend.size} صورة بعد علاج/رشة.$noteSuffix جاوب بإيجاز: 1) نوع النبات. 2) حالة كل صورة وهل في تعافي أم لا. 3) التقييم النهائي لنجاح الدواء (ناجح/تحسن جزئي/فشل).$footer"
+                                else -> "أنت خبير أمراض نبات في مصر. مرفق ${photosToSend.size} صورة لنباتات/أشجار.$noteSuffix جاوب بإيجاز: 1) نوع النبات المتوقع. 2) المرض أو الآفة أو نقص العناصر المحتمل. 3) العلاج أو الوقاية السريعة (مع التنبيه بمراجعة مهندس زراعي).$footer"
                             }
                             scope.launch {
                                 val res = AiRouter.askVisionMulti(ctx, prompt, photosToSend)
                                 aiBusy = false
                                 if (res.ok) {
-                                    aiAnswer = res.text
+                                    val modeLbl = if (mode == 0) "فحص عبوة" else if (treeCheckMode == 1) "تأكيد علاج" else "تشخيص نبات"
+                                    aiAnswer = AgroBrain.recordAiDiagnosis(ctx, modeLbl, userNote, res.text, res.providerUsed)
                                     aiProvider = res.providerUsed
+                                    AgroBrain.tryAutoSyncDrive(ctx)
+                                    onBrainUpdated()
                                 } else {
                                     aiError = res.error
+                                    if (userNote.isNotBlank()) {
+                                        offlineMatches = AgroBrain.searchLocal(ctx, userNote, 3)
+                                    }
                                 }
                             }
                         }
@@ -1173,14 +1897,25 @@ class MainActivity : ComponentActivity() {
 
                     if (aiError.isNotBlank()) {
                         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFC93B3B).copy(alpha = 0.14f))) {
-                            Text(tr("تعذّر التحليل:\n• ", "Failed:\n• ") + aiError, Modifier.padding(10.dp), color = Color(0xFFC93B3B), style = MaterialTheme.typography.bodySmall)
+                            Text(tr("تعذّر التحليل أونلاين:\n• ", "AI unavailable:\n• ") + aiError, Modifier.padding(10.dp), color = Color(0xFFC93B3B), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    if (offlineMatches.isNotEmpty()) {
+                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF2D1B4E).copy(alpha = 0.18f))) {
+                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(tr("\uD83E\uDDE0 أقرب خبرات محفوظة في عقل التطبيق (أوفلاين):", "\uD83E\uDDE0 Offline Brain Matches:"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                                offlineMatches.forEach { m ->
+                                    Text("\u2022 ${m.crop} — ${m.disease}: ${m.treatment}", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
                         }
                     }
 
                     if (aiAnswer.isNotBlank()) {
                         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1B5E3F).copy(alpha = 0.14f))) {
                             Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(tr("النتيجة (عبر $aiProvider):", "Result (via $aiProvider):"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                                Text(tr("النتيجة (عبر $aiProvider) • تم الحفظ في العقل \uD83E\uDDE0:", "Result ($aiProvider) • Learned:"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
                                 Text(aiAnswer, style = MaterialTheme.typography.bodySmall)
                             }
                         }
@@ -1695,7 +2430,7 @@ class MainActivity : ComponentActivity() {
             title = { Text(tr("\uD83D\uDCBE نسخ احتياطي واسترجاع", "\uD83D\uDCBE Backup & Restore")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(tr("انسخ النص ده واحفظه عندك، أو الصق نسخة قديمة واضغط «استرجاع».", "Copy this JSON to save your data, or paste an old backup and tap Restore."), style = MaterialTheme.typography.bodySmall)
+                    Text(tr("انسخ النص ده واحفظه عندك، أو الصق نسخة قديمة واضغط «استرجاع». (ملف عقل التطبيق له نسخ واسترجاع خاص على Google Drive من زرار AgroBrain).", "Copy this JSON to save your data, or paste an old backup and tap Restore."), style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(
                         value = jsonText,
                         onValueChange = { jsonText = it },
@@ -1768,13 +2503,24 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    fun Detail(c: JSONObject) {
+    fun Detail(c: JSONObject, onBrainUpdated: () -> Unit) {
+        val ctx = this@MainActivity
+        val scope = rememberCoroutineScope()
         val id = c.getString("id")
+        val cAr = c.getString("ar")
+        val cEn = c.getString("en")
         val month = today.get(Calendar.MONTH) + 1
         var full by rememberSaveable { mutableStateOf(false) }
         var low by remember { mutableStateOf(prefs().getBoolean("low_$id", false)) }
         var young by remember { mutableStateOf(prefs().getBoolean("young_$id", false)) }
         val owned = remember { mutableStateListOf<String>().apply { addAll(prefs().getStringSet("var_$id", emptySet())!!) } }
+
+        // Outbreak Alerts & Smart Spray Advice for this crop
+        val alerts = remember(id) { AgroBrain.alertsForCrop(ctx, id, cAr, cEn) }
+        var newSymptom by remember { mutableStateOf("") }
+        var adviceBusy by remember { mutableStateOf(false) }
+        var adviceErr by remember { mutableStateOf("") }
+        var savedAdvice by remember(id) { mutableStateOf(AgroBrain.getCropAdvice(ctx, id)) }
 
         var farm by remember(id) {
             mutableStateOf(
@@ -1786,6 +2532,92 @@ class MainActivity : ComponentActivity() {
                     water = prefs().getString("water_l_$id", "300")!!
                 )
             )
+        }
+
+        // Preventive outbreak banners (if any)
+        alerts.take(2).forEach { a ->
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFD97706).copy(alpha = 0.14f)),
+                border = BorderStroke(1.dp, Color(0xFFD97706).copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("\u26a0\ufe0f " + tr("تنبيه وقائي منتشر الفترة دي: ${a.title}", "Preventive Alert: ${a.title}"), fontWeight = FontWeight.Bold, color = Color(0xFFD97706), style = MaterialTheme.typography.bodySmall)
+                    if (a.description.isNotBlank()) Text(a.description, style = MaterialTheme.typography.labelSmall)
+                    Text(tr("الوقاية المقترحة: ${a.prevention}", "Prevention: ${a.prevention}"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+
+        // Smart Refresh Button Card (Short text = low tokens!)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(tr("\u2728 تحديث ذكي لأنسب رشة (نص قصير)", "\u2728 Smart Spray Suggestion (Low Tokens)"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(
+                    value = newSymptom,
+                    onValueChange = { newSymptom = it },
+                    label = { Text(tr("لاحظت عرض/مرض جديد بعد آخر رشة؟ (اختياري)", "New symptom noticed? (optional)")) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    enabled = !adviceBusy,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        adviceBusy = true; adviceErr = ""
+                        val temp = prefs().getString("w_temp", "") ?: ""
+                        val wind = prefs().getString("w_wind", "") ?: ""
+                        val alertTitles = alerts.take(3).joinToString("، ") { it.title }
+                        val recentLearned = AgroBrain.searchLocal(ctx, "$cAr $newSymptom", 2)
+                            .joinToString("؛ ") { "${it.disease}: ${it.treatment.take(70)}" }
+                        val prompt = "أنت خبير زراعي مصري. المحصول: $cAr. الشهر: $month. الجو الآن: حرارة ${temp}°C ورياح ${wind} كم/س. " +
+                            (if (newSymptom.isNotBlank()) "عرض جديد لاحظته: $newSymptom. " else "") +
+                            (if (alertTitles.isNotBlank()) "تنبيهات شائعة: $alertTitles. " else "") +
+                            (if (recentLearned.isNotBlank()) "خبرة سابقة: $recentLearned. " else "") +
+                            "اقترح بإيجاز (3–4 سطور): أنسب رشة وقائية/علاجية الآن، أنسب توقيت في اليوم، وأهم تحذير."
+                        scope.launch {
+                            val res = AiRouter.askText(ctx, prompt)
+                            adviceBusy = false
+                            if (res.ok) {
+                                AgroBrain.saveCropAdvice(ctx, id, res.text)
+                                if (newSymptom.isNotBlank()) {
+                                    AgroBrain.addEntry(
+                                        ctx,
+                                        BrainEntry(
+                                            id = UUID.randomUUID().toString(),
+                                            crop = cAr,
+                                            disease = newSymptom.trim(),
+                                            symptoms = newSymptom.trim(),
+                                            treatment = res.text.take(300),
+                                            activeIngredient = "",
+                                            source = "ai",
+                                            provider = res.providerUsed,
+                                            ts = System.currentTimeMillis()
+                                        )
+                                    )
+                                }
+                                savedAdvice = AgroBrain.getCropAdvice(ctx, id)
+                                AgroBrain.tryAutoSyncDrive(ctx)
+                                onBrainUpdated()
+                            } else {
+                                adviceErr = res.error
+                            }
+                        }
+                    }
+                ) {
+                    Text(if (adviceBusy) tr("جارٍ التحديث...", "Updating...") else tr("تحديث ذكي حسب الجو والشهر", "Smart Refresh Now"))
+                }
+                if (adviceErr.isNotBlank()) {
+                    Text(adviceErr, color = Color(0xFFC93B3B), style = MaterialTheme.typography.labelSmall)
+                }
+                savedAdvice?.let { (txt, ts) ->
+                    Text(tr("آخر توصية (${AgroBrain.formatTime(ts)}):", "Last advice:"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(txt, style = MaterialTheme.typography.bodySmall)
+                }
+            }
         }
 
         FarmCard(farm, c.getString(lang()), lang() == "ar") {
