@@ -1759,7 +1759,7 @@ class MainActivity : ComponentActivity() {
         var dailyLimitText by remember { mutableStateOf(AiRouter.getDailyLimit(ctx).toString()) }
 
         var checkingKeys by remember { mutableStateOf(false) }
-        var keyHealthMap by remember { mutableStateOf>(emptyMap()) }
+       var keyHealthMap by remember { mutableStateOf(emptyMap<String, AiRouter.KeyHealth>()) }
 
         val used = AiRouter.getTodayUsage(ctx)
         val limit = dailyLimitText.toIntOrNull()?.coerceAtLeast(5) ?: AiRouter.getDailyLimit(ctx)
