@@ -15,7 +15,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -33,7 +35,7 @@ object AiRouter {
     private const val PREF_GITHUB = "ai_key_github"
     private const val PREF_OPENROUTER = "ai_key_openrouter"
     private const val PREF_MODE = "ai_mode" // "auto" or "manual"
-    private const val PREF_SELECTED = "ai_selected" // "gemini", "github", "openrouter"
+    private const val PREF_SELECTED = "ai_selected" // "openrouter", "gemini", "github"
     private const val PREF_DAILY_LIMIT = "ai_daily_limit"
     private const val PREF_USAGE_DAY = "ai_usage_day"
     private const val PREF_USAGE_COUNT = "ai_usage_count"
@@ -194,6 +196,10 @@ object AiRouter {
                     "openrouter" -> callOpenRouter(ctx, key, prompt, base64List)
                     else -> AiResult(false, "", provider, "Unknown provider")
                 }
+            } catch (_: UnknownHostException) {
+                AiResult(false, "", provider, "تعذر الوصول للسيرفر (مشكلة DNS أو الشبكة) — جرّب بيانات الموبايل أو OpenRouter")
+            } catch (_: SocketTimeoutException) {
+                AiResult(false, "", provider, "انتهت مهلة الاتصال (النت بطيء أو السيرفر مضغوط)")
             } catch (e: Exception) {
                 AiResult(false, "", provider, e.message ?: "Network error")
             }
@@ -209,7 +215,7 @@ object AiRouter {
             false,
             "",
             "none",
-            if (errors.isEmpty()) "أضف مفتاح API واحد على الأقل من إعدادات AI"
+            if (errors.isEmpty()) "أضف مفتاح API واحد على الأقل من إعدادات AI (الترس فوق)"
             else errors.joinToString("\n• ")
         )
     }
@@ -230,14 +236,14 @@ object AiRouter {
     ): AiResult {
         val cached = ctx.prefs().getString(PREF_GEMINI_MODEL, "")?.takeIf { it.isNotBlank() }
         val defaults = listOf(
-            "gemini-2.5-flash",
             "gemini-2.5-flash-lite",
+            "gemini-2.5-flash",
             "gemini-flash-latest",
             "gemini-2.0-flash"
         )
         val initial = (listOfNotNull(cached) + defaults).distinct()
         val tried = mutableSetOf<String>()
-        var lastErr = "HTTP 404"
+        var lastErr = "HTTP 503"
 
         for (model in initial) {
             tried.add(model)
@@ -247,11 +253,11 @@ object AiRouter {
                 return AiResult(true, text, "gemini ($model)")
             }
             lastErr = "$model → $errMsg"
-            if (code == 401 || code == 403) {
+            if (code == 401 || code == 403 || code == -2) {
                 return AiResult(false, "", "gemini", lastErr)
             }
             val lowerErr = errMsg.lowercase(Locale.ENGLISH)
-            val shouldRetry = code == 404 || code == 429 || code in 500..504 ||
+            val shouldRetry = code == 404 || code == 429 || code in 500..504 || code == -1 ||
                 lowerErr.contains("not found") ||
                 lowerErr.contains("high demand") ||
                 lowerErr.contains("overloaded")
@@ -268,7 +274,7 @@ object AiRouter {
                 return AiResult(true, text, "gemini ($model)")
             }
             lastErr = "$model → $errMsg"
-            if (code == 401 || code == 403) break
+            if (code == 401 || code == 403 || code == -2) break
         }
 
         ctx.prefs().edit().remove(PREF_GEMINI_MODEL).apply()
@@ -297,15 +303,21 @@ object AiRouter {
             "contents",
             JSONArray().put(JSONObject().put("parts", parts))
         )
-        val resp = postJson(endpoint, body.toString(), emptyMap())
+        val resp = try {
+            postJson(endpoint, body.toString(), emptyMap())
+        } catch (_: UnknownHostException) {
+            return CallOutcome(false, "", -2, "مشكلة DNS: الشبكة لم تتعرف على سيرفر Gemini")
+        } catch (_: SocketTimeoutException) {
+            return CallOutcome(false, "", -1, "انتهت مهلة الاتصال (timeout)")
+        }
         if (resp.code !in 200..299) {
             return CallOutcome(false, "", resp.code, extractErrorMessage(resp.body, resp.code))
         }
         val json = try {
             JSONObject(resp.body)
         } catch (_: Exception) {
-            val preview = resp.body.trim().replace(Regex("\\s+"), " ").take(120)
-            return CallOutcome(false, "", resp.code, "رد غير JSON (HTTP ${resp.code} | ${resp.contentType}): \"$preview\"")
+            val preview = resp.body.trim().replace(Regex("\\s+"), " ").take(100)
+            return CallOutcome(false, "", resp.code, "رد غير JSON (HTTP ${resp.code}): \"$preview\"")
         }
         val outParts = json.optJSONArray("candidates")
             ?.optJSONObject(0)
@@ -397,10 +409,12 @@ object AiRouter {
                 ctx.prefs().edit().putString(PREF_GITHUB_MODEL, model).apply()
                 return AiResult(true, text, "github ($model)")
             }
-            lastErr = if (code == 401 || code == 403) {
-                "$model → $errMsg (تأكد إن التوكن فيه صلاحية Models: Read)"
-            } else "$model → $errMsg"
-            if (code == 401 || code == 403) break
+            lastErr = when {
+                code == 401 || code == 403 -> "$model → $errMsg (تأكد إن التوكن فيه صلاحية Models: Read)"
+                errMsg.contains("text/plain") -> "السيرفر رد بنص \"OK\" بدل JSON — غالباً وسيط على الشبكة أو التوكن محتاج تجديد بصلاحية Models: Read"
+                else -> "$model → $errMsg"
+            }
+            if (code == 401 || code == 403 || errMsg.contains("text/plain")) break
             val shouldRetry = code == 404 || code == 429 || code in 500..504 ||
                 errMsg.lowercase(Locale.ENGLISH).contains("unknown model")
             if (!shouldRetry) break
@@ -555,7 +569,7 @@ object AiRouter {
                 false,
                 "",
                 resp.code,
-                "رد غير JSON (HTTP ${resp.code} | ${resp.contentType} | ${resp.finalUrl}): \"$preview\""
+                "رد غير JSON (HTTP ${resp.code} | ${resp.contentType}): \"$preview\""
             )
         }
         val text = json.optJSONArray("choices")
@@ -585,8 +599,8 @@ object AiRouter {
         for (hop in 0..1) {
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 12000
-                readTimeout = 25000
+                connectTimeout = 10000
+                readTimeout = 20000
                 doOutput = true
                 instanceFollowRedirects = false
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
