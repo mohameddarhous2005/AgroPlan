@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Settings
@@ -47,6 +48,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -334,6 +337,27 @@ private fun cropStage(elapsed: Int, total: Int, ar: Boolean): String {
     }
 }
 
+private fun typicalFruitingYears(cropId: String, ar: Boolean): String = when (cropId) {
+    "orange", "mandarin" -> if (ar) "تبدأ الإثمار الاقتصادي غالباً بعد 3–4 سنوات من الغرس (بشائر خفيفة بعد 2.5–3 سنوات)." else "Usually bears in 3–4 years."
+    "mango" -> if (ar) "الأصناف المطعومة/الأجنبية تثمر غالباً بعد 3–4 سنوات، والبلدي قد يأخذ 5–7 سنوات." else "Grafted: 3–4 years; local: 5–7 years."
+    "banana" -> if (ar) "شتلات الأنسجة بتطلع أول سباطة غالباً بعد 10–14 شهر من الغرس." else "First bunch typically in 10–14 months."
+    else -> if (ar) "تعتمد المدة على نوع المحصول والصنف (أشجار مطعومة غالباً 3–4 سنوات، محاصيل موسمية 2–6 شهور)." else "Depends on crop and variety."
+}
+
+private fun fertilizerRecommendation(yearsAgo: Int, month: Int, ar: Boolean): String {
+    return when {
+        yearsAgo >= 2 -> if (ar)
+            "الأرض بقالها $yearsAgo سنة بدون تسميد أرضي كافٍ! يُنصح بـ: سماد عضوي متحلل + سوبر فوسفات + سلفات بوتاسيوم + كبريت زراعي في الخدمة الشتوية (ديسمبر–فبراير)، ثم دفعات أزوت متوازنة وبوتاسيوم مع التزهير والتحجيم."
+        else "Due for full organic manure + superphosphate + potassium sulfate + sulfur this winter, then balanced NPK."
+        yearsAgo == 1 -> if (ar)
+            "مضت سنة على آخر تسميد — ممتاز تكمّل برنامج العناصر: ${if (month in listOf(12, 1, 2)) "خدمة شتوية خفيفة (كمبوست + سوبر فوسفات)." else if (month in 3..5) "نيتروجين متوازن + زنك وبورون وحديد ورقي." else "سلفات بوتاسيوم + نترات كالسيوم للتحجيم وتقوية القشرة."}"
+        else "1 year since last manure — follow seasonal NPK and micronutrients."
+        else -> if (ar)
+            "التسميد الأرضي حديث (أقل من سنة) ✅. ركّز الشهر ده على التغذية الدورية بالري فقط: ${if (month in 3..5) "دفعات أزوت + عناصر صغرى (حديد/زنك/منجنيز)." else if (month in 6..9) "بوتاسيوم وكالسيوم للتحجيم." else "تسميد خفيف جداً أو راحة شتوية."}"
+        else "Recently fertilized — maintain light seasonal fertigation only."
+    }
+}
+
 private fun checkMix(a: String, b: String, ar: Boolean): Triple<String, String, Color> {
     if (a == b) return Triple(
         if (ar) "نفس المادة" else "Same material",
@@ -412,6 +436,7 @@ class MainActivity : ComponentActivity() {
         notifGranted = if (Build.VERSION.SDK_INT >= 33) {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         } else true
+        cleanupOldScanLogs()
     }
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(base.localized())
@@ -420,18 +445,91 @@ class MainActivity : ComponentActivity() {
         notifGranted = if (Build.VERSION.SDK_INT >= 33) {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         } else true
-        val crops = JSONArray(assets.open("plans.json").bufferedReader().use { it.readText() }).objects()
+        cleanupOldScanLogs()
+        val baseCrops = JSONArray(assets.open("plans.json").bufferedReader().use { it.readText() }).objects()
         setContent {
             val scheme = if (isSystemInDarkTheme())
                 darkColorScheme(primary = Color(0xFF3DA35D), background = Color(0xFF0A110E), surface = Color(0xFF101A15))
             else lightColorScheme(primary = Color(0xFF1B5E3F), background = Color(0xFFF3F6F1), surface = Color(0xFFFFFFFF))
-            MaterialTheme(colorScheme = scheme) { App(crops) }
+            MaterialTheme(colorScheme = scheme) { App(baseCrops) }
         }
     }
 
     private fun tr(ar: String, en: String) = if (lang() == "ar") ar else en
     private fun save(k: String, v: String) = prefs().edit().putString(k, v).apply()
 
+    // --- Custom crops stored in SharedPreferences ---
+    private fun loadCustomCrops(): List<JSONObject> {
+        return try { JSONArray(prefs().getString("custom_crops_v1", "[]") ?: "[]").objects() } catch (_: Exception) { emptyList() }
+    }
+
+    private fun saveCustomCrop(cropObj: JSONObject) {
+        val arr = try { JSONArray(prefs().getString("custom_crops_v1", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        arr.put(cropObj)
+        save("custom_crops_v1", arr.toString())
+    }
+
+    private fun deleteCustomCrop(id: String) {
+        val arr = try { JSONArray(prefs().getString("custom_crops_v1", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        val newArr = JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            if (o.optString("id") != id) newArr.put(o)
+        }
+        save("custom_crops_v1", newArr.toString())
+    }
+
+    // --- Auto-expiring 2-day AI photo scan logs ---
+    private fun scanDir(): File = File(filesDir, "ai_scan_logs").apply { if (!exists()) mkdirs() }
+
+    private fun loadScanLogs(): JSONArray {
+        return try { JSONArray(prefs().getString("scan_logs_v1", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+    }
+
+    private fun cleanupOldScanLogs() {
+        val cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(2)
+        val arr = loadScanLogs()
+        val kept = JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            if (o.optLong("ts", 0L) >= cutoff) {
+                kept.put(o)
+            } else {
+                val p = o.optString("photoPath", "")
+                if (p.isNotBlank()) try { File(p).delete() } catch (_: Exception) {}
+            }
+        }
+        if (kept.length() != arr.length()) save("scan_logs_v1", kept.toString())
+    }
+
+    private fun addScanLog(modeLbl: String, note: String, answer: String, provider: String, thumb: Bitmap?) {
+        cleanupOldScanLogs()
+        var path = ""
+        if (thumb != null) {
+            try {
+                val f = File(scanDir(), "scan_${System.currentTimeMillis()}.jpg")
+                val maxD = 420
+                val scale = if (thumb.width > maxD || thumb.height > maxD) maxD.toFloat() / maxOf(thumb.width, thumb.height).toFloat() else 1f
+                val scaled = if (scale < 1f) Bitmap.createScaledBitmap(thumb, (thumb.width * scale).toInt().coerceAtLeast(1), (thumb.height * scale).toInt().coerceAtLeast(1), true) else thumb
+                FileOutputStream(f).use { scaled.compress(Bitmap.CompressFormat.JPEG, 70, it) }
+                path = f.absolutePath
+            } catch (_: Exception) {}
+        }
+        val arr = loadScanLogs()
+        arr.put(
+            JSONObject()
+                .put("id", UUID.randomUUID().toString())
+                .put("mode", modeLbl)
+                .put("note", note)
+                .put("answer", answer.take(400))
+                .put("provider", provider)
+                .put("photoPath", path)
+                .put("ts", System.currentTimeMillis())
+        )
+        save("scan_logs_v1", arr.toString())
+    }
+
+    // --- Ledger ---
     private fun loadLedger(): JSONArray {
         return try { JSONArray(prefs().getString("ledger_v1", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
     }
@@ -559,10 +657,12 @@ class MainActivity : ComponentActivity() {
         crops.forEach { c ->
             val id = c.getString("id")
             val owned = prefs().getStringSet("var_$id", emptySet()) ?: emptySet()
-            val all = c.getJSONArray("plan").objects() + c.getJSONArray("extras").objects().filter { it.getString("variety") in owned }
-            val mList = all.filter { it.getInt("month") == month }
+            val plan = c.optJSONArray("plan")?.objects().orEmpty()
+            val extras = c.optJSONArray("extras")?.objects().orEmpty()
+            val all = plan + extras.filter { it.optString("variety") in owned }
+            val mList = all.filter { it.optInt("month") == month }
             totalTasks += mList.size
-            doneTasks += mList.count { prefs().getBoolean("done_${year}_${id}_${month}_${it.getString("en")}", false) }
+            doneTasks += mList.count { prefs().getBoolean("done_${year}_${id}_${month}_${it.optString("en")}", false) }
         }
 
         val totalExpense = remember(ledgerVersion) {
@@ -646,13 +746,13 @@ class MainActivity : ComponentActivity() {
                 val ok = windVal <= 15 && rainVal <= 0.1
                 val weatherMsg = when {
                     temp.isBlank() -> tr("جارٍ تحديث الطقس...", "Updating weather...")
-                    rainVal > 0.1 -> tr("استنى: احتمال مطر", "Hold: rain risk")
-                    windVal > 15 -> tr("استنى: هوا شديد ($wind كم/س)", "Hold: high wind ($wind km/h)")
+                    rainVal > 0.1 -> tr("تحذير مطر: أجّل الرش الفترة دي!", "Rain alert: delay spraying!")
+                    windVal > 15 -> tr("تحذير رياح ($wind كم/س): أجّل الرش!", "Wind alert ($wind km/h): hold spray!")
                     else -> tr("الجو مناسب للرش الآن", "Optimal spray window")
                 }
 
                 Surface(
-                    color = (if (ok) Color(0xFF4ADE80) else Color(0xFFF87171)).copy(alpha = 0.16f),
+                    color = (if (ok) Color(0xFF4ADE80) else Color(0xFFF87171)).copy(alpha = 0.18f),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -751,41 +851,156 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun OnboardingDialog(onFinish: () -> Unit) {
+    private fun AddCustomCropDialog(onAdded: () -> Unit, onDismiss: () -> Unit) {
+        val ctx = this@MainActivity
+        val scope = rememberCoroutineScope()
+        var cropName by remember { mutableStateOf("") }
+        var icon by remember { mutableStateOf("\uD83C\uDF33") }
+        var busy by remember { mutableStateOf(false) }
+        var err by remember { mutableStateOf("") }
+
+        val icons = listOf("\uD83C\uDF33", "\uD83C\uDF47", "\uD83E\uDED2", "\uD83C\uDF4B", "\uD83C\uDF4E", "\uD83C\uDF51", "\uD83C\uDF53", "\uD83E\uDD54", "\uD83C\uDF3E")
+
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(tr("\u2795 إضافة محصول جديد", "\u2795 Add New Crop")) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        tr("اكتب اسم أي محصول أو شجرة (مثل: عنب، زيتون، رمان، ليمون) وهينضاف للرئيسية **ولدفتر المبيعات** مع خطة سنوية ذكية بالـ AI.",
+                            "Enter any crop or tree name to add it to Home & Ledger with an AI annual plan."),
+                        style = MaterialTheme.typography.bodySmall, color = Color.Gray
+                    )
+                    OutlinedTextField(
+                        value = cropName,
+                        onValueChange = { cropName = it },
+                        label = { Text(tr("اسم المحصول", "Crop name")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(tr("اختر أيقونة:", "Pick an icon:"), style = MaterialTheme.typography.labelMedium)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        icons.forEach { ic ->
+                            FilterChip(icon == ic, { icon = ic }, { Text(ic) })
+                        }
+                    }
+                    if (err.isNotBlank()) Text(err, color = Color(0xFFC93B3B), style = MaterialTheme.typography.labelSmall)
+                }
+            },
+            dismissButton = { TextButton(onDismiss) { Text(tr("إلغاء", "Cancel")) } },
+            confirmButton = {
+                Button(
+                    enabled = cropName.isNotBlank() && !busy,
+                    onClick = {
+                        busy = true; err = ""
+                        val cleanName = cropName.trim()
+                        val id = "custom_${System.currentTimeMillis()}"
+                        val prompt = "أنت مهندس زراعي مصري. اعمل خطة سنوية مختصرة جداً لمحصول: $cleanName في مصر. " +
+                            "ارجع 6 مهام أو رشات رئيسية فقط، كل واحدة في سطر بهذا التنسيق الحرفي بدون مقدمات:\n" +
+                            "TASK||رقم الشهر 1-12||عنوان المهمة بالعربية||السبب||المادة الفعالة (أو اتركه فاضي لو خدمة أرض)"
+                        scope.launch {
+                            val res = AiRouter.askText(ctx, prompt)
+                            val planArr = JSONArray()
+                            if (res.ok) {
+                                res.text.lines().forEach { line ->
+                                    val parts = line.trim().split("||")
+                                    if (parts.size >= 4 && parts[0].contains("TASK")) {
+                                        val m = parts[1].trim().toIntOrNull()?.coerceIn(1, 12) ?: 1
+                                        val titleAr = parts[2].trim()
+                                        val whyAr = parts[3].trim()
+                                        val active = parts.getOrNull(4)?.trim() ?: ""
+                                        planArr.put(
+                                            JSONObject()
+                                                .put("month", m)
+                                                .put("ar", titleAr)
+                                                .put("en", titleAr)
+                                                .put("whyAr", whyAr)
+                                                .put("whyEn", whyAr)
+                                                .put("activeIngredient", if (active == "-" || active == "لا يوجد") "" else active)
+                                                .put("priority", "essential")
+                                                .put("irrigation", "")
+                                                .put("matureOnly", false)
+                                                .put("expectedAr", "")
+                                                .put("expectedEn", "")
+                                        )
+                                    }
+                                }
+                            }
+                            if (planArr.length() == 0) {
+                                planArr.put(
+                                    JSONObject()
+                                        .put("month", today.get(Calendar.MONTH) + 1)
+                                        .put("ar", "متابعة وخدمة $cleanName")
+                                        .put("en", "Care for $cleanName")
+                                        .put("whyAr", "تقدر تضغط «تحديث ذكي» جوه المحصول لتفاصيل أدق")
+                                        .put("whyEn", "Tap Smart Refresh inside for details")
+                                        .put("activeIngredient", "")
+                                        .put("priority", "essential")
+                                        .put("irrigation", "")
+                                        .put("matureOnly", false)
+                                        .put("expectedAr", "")
+                                        .put("expectedEn", "")
+                                )
+                            }
+                            val cropObj = JSONObject()
+                                .put("id", id)
+                                .put("ar", cleanName)
+                                .put("en", cleanName)
+                                .put("icon", icon)
+                                .put("isCustom", true)
+                                .put("varieties", JSONArray())
+                                .put("plan", planArr)
+                                .put("extras", JSONArray())
+                            saveCustomCrop(cropObj)
+                            busy = false
+                            onAdded()
+                            onDismiss()
+                        }
+                    }
+                ) {
+                    Text(if (busy) tr("جارٍ التجهيز...", "Generating...") else tr("إضافة المحصول", "Add Crop"))
+                }
+            }
+        )
+    }
+
+    @Composable
+    private fun OnboardingDialog(onSwitchTab: (Int) -> Unit, onFinish: () -> Unit) {
         var step by remember { mutableIntStateOf(0) }
         val steps = listOf(
             Triple(
                 "\uD83C\uDF3F",
                 tr("أهلاً بك في مزرعتي (AgroPlan)", "Welcome to AgroPlan"),
-                tr("التطبيق ده رفيقك اليومي لإدارة الأرض: بيعرض حالة الطقس للرش، خطة كل محصول، المصروفات، وتوقعات المحاصيل الجديدة — وبيتعلم من كل تجربة ويحفظها أوفلاين.",
-                    "Your daily farm companion: weather spray windows, crop schedules, ledger, seasonal planning, and an offline-first learning brain.")
-            ),
+                tr("ده دليلك السريع لأول فتح: هيعدّي معاك على كل تبويب عشان تعرف كل خانة بتعمل إيه. تقدر تضغط «تخطي» في أي وقت.",
+                    "Quick tour across every tab so you know where everything lives. Skip anytime.")
+            ) to 0,
             Triple(
                 "\uD83C\uDFE0",
-                tr("تبويب «الرئيسية»", "Home Tab"),
-                tr("من هنا بتشوف ملخص الشهر وحالة الطقس المناسبة للرش فوراً، وتحته كل المحاصيل المسجّلة. اضغط على أي محصول عشان تشوف رشات الشهر، التحديث الذكي، والتنبيهات الوقائية.",
-                    "View live weather, monthly progress, and all registered crops. Tap any crop for spray plans, smart refresh, and outbreak alerts.")
-            ),
+                tr("1) تبويب «الرئيسية»", "1) Home Tab"),
+                tr("فيه الطقس المباشر وتحذيرات المطر والرياح، وكل المحاصيل المسجّلة. اضغط زرار «+» لإضافة أي محصول جديد، وادخل جوه أي محصول للتبديل بين «لسه هزرع» و«شجر مثمر» والتسميد الأرضي.",
+                    "Live weather alerts, all crops, '+' button to add new crops, and New Planting vs Mature Tree modes.")
+            ) to 0,
             Triple(
                 "\uD83E\uDD16",
-                tr("تبويب «الزراعة الذكية»", "Smart Farming Tab"),
-                tr("فيه الكاميرا الذكية (صور النبات أو العبوة وتتعلم تلقائياً في عقل التطبيق)، ومحاصيل مصر (شتوي + صيفي) والموز مع توقّع الربحية عند شهر الحصاد، ورادار الأمراض.",
-                    "Contains Smart Camera, Egypt winter/summer crops & banana tracker with harvest-month forecasts, and the Outbreak Radar.")
-            ),
+                tr("2) تبويب «الزراعة الذكية»", "2) Smart Farming Tab"),
+                tr("فيه الكاميرا الذكية (صور النبات أو العبوة وتتمسح الصور تلقائياً بعد يومين لتوفير المساحة)، ومحاصيل مصر شتوي/صيفي مع توقّع الربحية عند الحصاد، ورادار الأمراض.",
+                    "Smart Camera with 2-day auto photo cleanup, Egypt winter/summer crops, and Outbreak Radar.")
+            ) to 1,
             Triple(
                 "\uD83D\uDED2",
-                tr("تبويب «المشتريات والسجل»", "Shopping & Records Tab"),
-                tr("هنا قايمة مشتريات الشهر جاهزة للإرسال على واتساب، وسجل الرش وتقرير المهندس، ودفتر الحسابات والمصروفات وصافي الربح.",
-                    "Access your monthly shopping list, spray history report for agronomists, and farm expense/profit ledger.")
-            ),
+                tr("3) تبويب «المشتريات والسجل»", "3) Shopping & Records Tab"),
+                tr("هنا قايمة المشتريات جاهزة للواتساب، سجل الرش وتقرير المهندس، ودفتر الحسابات اللي بيعرض جدول لكل محصول لوحده + صافي ربح كل المحاصيل.",
+                    "Shopping list, spray log, and farm ledger with per-crop tables and total net profit.")
+            ) to 2,
             Triple(
                 "\u2699\ufe0f",
-                tr("زرار الإعدادات (الترس فوق)", "Settings Gear"),
-                tr("حطّينا كل الإعدادات جوه الترس فوق عشان الشاشة تفضل هادية وواضحة: مفاتيح الذكاء الاصطناعي، ربط Google Drive والسيرفر المشترك لعقل AgroBrain، النسخ الاحتياطي، فحص الخلط، تجربة الإشعار، واللغة.",
-                    "All settings live cleanly inside the top gear icon: AI Hub keys, AgroBrain Drive/server sync, backup, mix check, test alerts, and language.")
-            )
+                tr("4) زرار الإعدادات (الترس فوق)", "4) Settings Gear"),
+                tr("جوه الترس هتلاقي إعدادات الذكاء الاصطناعي، ربط Google Drive وعقل التطبيق، فحص الخلط، النسخ الاحتياطي، تجربة الإشعار، واللغة.",
+                    "AI Hub keys, Google Drive sync, AgroBrain, mix checker, backup, alerts, and language.")
+            ) to 0
         )
-        val cur = steps[step]
+        val (cur, targetTab) = steps[step]
+        LaunchedEffect(step) { onSwitchTab(targetTab) }
 
         AlertDialog(
             onDismissRequest = onFinish,
@@ -798,21 +1013,17 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             },
-            text = {
-                Text(cur.third, style = MaterialTheme.typography.bodyMedium)
-            },
+            text = { Text(cur.third, style = MaterialTheme.typography.bodyMedium) },
             dismissButton = {
-                TextButton(onClick = {
-                    if (step > 0) step-- else onFinish()
-                }) {
-                    Text(if (step > 0) tr("السابق", "Back") else tr("تخطي", "Skip"))
+                TextButton(onClick = onFinish) {
+                    Text(tr("تخطي الشرح", "Skip"))
                 }
             },
             confirmButton = {
                 Button(onClick = {
                     if (step < steps.lastIndex) step++ else onFinish()
                 }) {
-                    Text(if (step < steps.lastIndex) tr("التالي", "Next") else tr("ابدأ الاستخدام", "Get Started"))
+                    Text(if (step < steps.lastIndex) tr("التالي ←", "Next") else tr("ابدأ الاستخدام", "Get Started"))
                 }
             }
         )
@@ -903,13 +1114,17 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    fun App(crops: List<JSONObject>) {
+    fun App(baseCrops: List<JSONObject>) {
+        var customVersion by remember { mutableIntStateOf(0) }
+        val crops = remember(customVersion) { baseCrops + loadCustomCrops() }
+
         var selected by rememberSaveable { mutableStateOf<String?>(null) }
         var homeTab by rememberSaveable { mutableIntStateOf(0) } // 0=Home, 1=Smart, 2=Shop & History
         var regionId by remember { mutableStateOf(prefs().getString("region_id", "sharqia") ?: "sharqia") }
 
         var showSettings by remember { mutableStateOf(false) }
-        var showOnboarding by remember { mutableStateOf(!prefs().getBoolean("onboarding_done_v1", false)) }
+        var showOnboarding by remember { mutableStateOf(!prefs().getBoolean("onboarding_done_v2", false)) }
+        var showAddCrop by remember { mutableStateOf(false) }
 
         var showShop by remember { mutableStateOf(false) }
         var showLedger by remember { mutableStateOf(false) }
@@ -923,14 +1138,43 @@ class MainActivity : ComponentActivity() {
         var ledgerVersion by remember { mutableIntStateOf(0) }
         var brainVersion by remember { mutableIntStateOf(0) }
 
+        // Background outbreak radar auto-check every 15 days (runs silently once when online & key exists)
+        LaunchedEffect(Unit) {
+            val lastCheck = prefs().getLong("auto_outbreak_ts", 0L)
+            val fifteenDays = TimeUnit.DAYS.toMillis(15)
+            val hasAnyKey = AiRouter.getKey(this@MainActivity, "openrouter").isNotBlank() ||
+                AiRouter.getKey(this@MainActivity, "gemini").isNotBlank() ||
+                AiRouter.getKey(this@MainActivity, "github").isNotBlank()
+            if (hasAnyKey && System.currentTimeMillis() - lastCheck > fifteenDays) {
+                val month = today.get(Calendar.MONTH) + 1
+                val temp = prefs().getString("w_temp", "") ?: ""
+                val prompt = "أنت مستشار وقاية نبات في مصر. الشهر الحالي: $month، الحرارة: ${temp}°C. " +
+                    "اذكر أهم 3 مخاطر أو أمراض متوقعة/حديثة هذا الشهر (مثل الهباب الأسود، تساقط ثمار، ذبول فروع، بياض). " +
+                    "ارجع كل بند في سطر مستقل بهذا التنسيق فقط:\nALERT||اسم المحصول بالعربية||عنوان المرض||إجراء الوقاية السريع||وصف مختصر"
+                val res = AiRouter.askText(this@MainActivity, prompt)
+                if (res.ok) {
+                    AgroBrain.parseAndSaveOutbreaksFromAi(this@MainActivity, res.text, month)
+                    prefs().edit().putLong("auto_outbreak_ts", System.currentTimeMillis()).apply()
+                    brainVersion++
+                }
+            }
+        }
+
         val crop = crops.firstOrNull { it.getString("id") == selected }
         BackHandler(crop != null) { selected = null }
 
         if (showOnboarding) {
-            OnboardingDialog {
-                prefs().edit().putBoolean("onboarding_done_v1", true).apply()
-                showOnboarding = false
-            }
+            OnboardingDialog(
+                onSwitchTab = { t -> selected = null; homeTab = t },
+                onFinish = {
+                    prefs().edit().putBoolean("onboarding_done_v2", true).apply()
+                    homeTab = 0
+                    showOnboarding = false
+                }
+            )
+        }
+        if (showAddCrop) {
+            AddCustomCropDialog(onAdded = { customVersion++ }) { showAddCrop = false }
         }
         if (showSettings) {
             SettingsSheet(
@@ -964,17 +1208,29 @@ class MainActivity : ComponentActivity() {
         if (showAiSettings) AiSettingsDialog { showAiSettings = false }
         if (showBrain) BrainDialog(onChanged = { brainVersion++ }) { showBrain = false }
 
-        Scaffold(topBar = {
-            TopAppBar(
-                title = { Text("\uD83C\uDF3F " + (crop?.getString(lang()) ?: stringResource(R.string.app)), fontWeight = FontWeight.Bold) },
-                navigationIcon = { if (crop != null) TextButton({ selected = null }) { Text(tr("رجوع", "Back")) } },
-                actions = {
-                    IconButton({ showSettings = true }) {
-                        Icon(Icons.Default.Settings, tr("الإعدادات", "Settings"))
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text("\uD83C\uDF3F " + (crop?.getString(lang()) ?: stringResource(R.string.app)), fontWeight = FontWeight.Bold) },
+                    navigationIcon = { if (crop != null) TextButton({ selected = null }) { Text(tr("رجوع", "Back")) } },
+                    actions = {
+                        IconButton({ showSettings = true }) {
+                            Icon(Icons.Default.Settings, tr("الإعدادات", "Settings"))
+                        }
+                    }
+                )
+            },
+            floatingActionButton = {
+                if (crop == null && homeTab == 0) {
+                    FloatingActionButton(
+                        onClick = { showAddCrop = true },
+                        containerColor = MaterialTheme.colorScheme.primary
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = tr("إضافة محصول", "Add crop"), tint = Color.White)
                     }
                 }
-            )
-        }) { pad ->
+            }
+        ) { pad ->
             Column(
                 Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -986,7 +1242,6 @@ class MainActivity : ComponentActivity() {
                 }, ledgerVersion)
 
                 if (crop == null) {
-                    // Clean Top Tabs to declutter the home screen
                     val tabTitles = listOf(
                         tr("الرئيسية", "Home"),
                         tr("الزراعة الذكية", "Smart"),
@@ -1007,12 +1262,33 @@ class MainActivity : ComponentActivity() {
 
                     when (homeTab) {
                         0 -> {
-                            Text(
-                                tr("المحاصيل المسجّلة", "Your Crops"),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            crops.forEach { Block(it) { selected = it.getString("id") } }
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    tr("المحاصيل المسجّلة", "Your Crops"),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                TextButton(onClick = { showAddCrop = true }) {
+                                    Text(tr("+ محصول جديد", "+ New Crop"))
+                                }
+                            }
+                            crops.forEach { c ->
+                                Block(
+                                    c = c,
+                                    open = { selected = c.getString("id") },
+                                    onDeleteCustom = if (c.optBoolean("isCustom", false)) {
+                                        {
+                                            deleteCustomCrop(c.getString("id"))
+                                            customVersion++
+                                        }
+                                    } else null
+                                )
+                            }
+                            Spacer(Modifier.height(64.dp))
                         }
 
                         1 -> {
@@ -1020,7 +1296,7 @@ class MainActivity : ComponentActivity() {
                             ActionBannerCard(
                                 icon = "\uD83D\uDCF7",
                                 title = tr("الكاميرا الذكية (تشخيص وتعلّم تلقائي)", "Smart Camera (AI + Auto-Learn)"),
-                                subtitle = tr("صوّر النبات أو عبوة الدواء (حتى 8 صور) والنتيجة بتتحفظ في العقل للأوفلاين.", "Multi-photo scan saved to offline brain."),
+                                subtitle = tr("صوّر النبات أو عبوة الدواء (حتى 8 صور) — والصور بتتمسح تلقائياً بعد يومين لتوفير المساحة.", "Multi-photo scan with 2-day auto cleanup."),
                                 bgColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                                 borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
                                 onClick = { showScanner = true }
@@ -1051,7 +1327,7 @@ class MainActivity : ComponentActivity() {
                             ActionBannerCard(
                                 icon = "\uD83D\uDCB0",
                                 title = tr("الحسابات والمصروفات والأرباح", "Farm Ledger & Profit"),
-                                subtitle = tr("تسجيل المصروفات والمبيعات، الدمج، وتقفيل حساب كل شهر أو سنة.", "Track expenses, sales, merge entries, and close reports."),
+                                subtitle = tr("جدول لكل محصول لوحده (تعديل/حذف/دمج) + ملخص إجمالي كل المحاصيل.", "Per-crop table + total net profit across all crops."),
                                 bgColor = MaterialTheme.colorScheme.surface,
                                 borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
                                 onClick = { showLedger = true }
@@ -1235,7 +1511,7 @@ class MainActivity : ComponentActivity() {
                         1 -> {
                             val month = today.get(Calendar.MONTH) + 1
                             Text(
-                                tr("بيفحص الأمراض الموسمية أو غير المعتادة في مصر (زي سواد المانجا، تساقط اليوسفي، جفاف الأشجار المفاجئ) ويضيفها كملاحظة وقائية جوه كل محصول.",
+                                tr("بيفحص الأمراض الموسمية أو غير المعتادة في مصر ويضيفها تلقائياً كملاحظة وقائية جوه كل محصول.",
                                     "Checks seasonal/emerging Egypt crop risks and attaches preventive banners to crops."),
                                 style = MaterialTheme.typography.bodySmall, color = Color.Gray
                             )
@@ -1359,11 +1635,6 @@ class MainActivity : ComponentActivity() {
 
                             HorizontalDivider()
                             Text(tr("2) سيرفر مشترك لكل الموبايلات (اختياري):", "2) Multi-phone Shared Server (Optional):"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-                            Text(
-                                tr("لو حطيت نفس رابط السيرفر هنا على كل تليفون مثبّت عليه التطبيق، كلهم هيسحبوا ويدمجوا ويرفعوا لنفس العقل.",
-                                    "Set the same HTTPS JSON endpoint on every phone to share one brain."),
-                                style = MaterialTheme.typography.bodySmall, color = Color.Gray
-                            )
                             OutlinedTextField(
                                 value = syncUrl,
                                 onValueChange = { syncUrl = it },
@@ -1431,10 +1702,6 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)),
                                 color = if (ratio >= 0.8f) Color(0xFFC93B3B) else MaterialTheme.colorScheme.primary
                             )
-                            Text(
-                                tr("هيجيلك إشعار تنبيه أول ما توصل 80% من الحد اليومي.", "Alert fires automatically at 80% of daily limit."),
-                                style = MaterialTheme.typography.labelSmall, color = Color.Gray
-                            )
                         }
                     }
 
@@ -1483,11 +1750,6 @@ class MainActivity : ComponentActivity() {
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        tr("يُنصح بوضع OpenRouter أساسياً مع وضع «تلقائي» عشان يرد فوراً ويبدّل لوحده لو أي سيرفر تاني ضغط أو فصل.",
-                            "Keep OpenRouter primary with Auto mode for instant fallback."),
-                        style = MaterialTheme.typography.labelSmall, color = Color.Gray
                     )
                 }
             },
@@ -1548,11 +1810,6 @@ class MainActivity : ComponentActivity() {
                             tr("\uD83D\uDCC8 توقّع أعلى زرعة ربحية عند الجمع (العرض والطلب)", "\uD83D\uDCC8 AI Harvest-Month Profit Forecast"),
                             fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium
                         )
-                        Text(
-                            tr("بنحسب السعر المتوقع في شهر الحصاد نفسه (مثلاً لو زرعت في شهر $forecastMonth والزرعة تقعد 3 شهور، بنحلل سوق شهر ${harvestMonthFrom(forecastMonth, 90)}) مش سعر النهاردة.",
-                                "Evaluates market conditions at the harvest month, not today's price."),
-                            style = MaterialTheme.typography.labelSmall, color = Color.Gray
-                        )
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(currentMonth, ((currentMonth % 12) + 1), 1, 3, 5, 9).distinct().forEach { m ->
                                 FilterChip(forecastMonth == m, { forecastMonth = m }, { Text(tr("زراعة شهر $m", "Plant M$m")) })
@@ -1571,13 +1828,9 @@ class MainActivity : ComponentActivity() {
                                 val bananaNote = if (beforeMarchOnly) "ملاحظة مهمة: الأرض هتتجهز لغرس الموز في مارس، فالأفضل ترشيحات سريعة تخلص قبل مارس." else ""
                                 val prompt = "أنت خبير اقتصاد زراعي مصري. التربة: طينية ومياه نيل (الشرقية/العاشر). أخطط للزراعة في شهر $forecastMonth. $bananaNote " +
                                     "قيّم المحاصيل بناءً على شهر الحصاد المتوقع لكل محصول (وليس سعر اليوم) باستخدام: " +
-                                    "1) حجم إقبال المزارعين ومبيعات البذور/الشتلات (الإقبال المفرط = فائض معروض ورخص سعر عند الجمع). " +
-                                    "2) الفجوة الموسمية وبداية/نهاية العروة. " +
-                                    "3) قابلية التخزين أو التصدير مقابل سرعة التلف. " +
-                                    "4) تكلفة المدخلات (تقاوي/سماد/عمالة) مقارنة بالعائد للفدان. " +
-                                    "5) مخاطر الطقس في مصر في شهور النمو. " +
+                                    "1) حجم إقبال المزارعين ومبيعات البذور. 2) الفجوة الموسمية. 3) التخزين والتصدير. 4) تكلفة المدخلات. 5) مخاطر الطقس. " +
                                     (if (ledgerInfo.isNotBlank()) "سجل مبيعاتي/مصروفاتي الحقيقي: $ledgerInfo. " else "") +
-                                    "رشّح أفضل 3 محاصيل فقط بإيجاز شديد مع ذكر شهر الجمع المتوقع وسبب التوقع وتحذير من محصول متوقع يكون معروضه كبير ورخيص."
+                                    "رشّح أفضل 3 محاصيل فقط بإيجاز شديد مع ذكر شهر الجمع المتوقع وتحذير من محصول معروضه كبير."
                                 scope.launch {
                                     val res = AiRouter.askText(ctx, prompt)
                                     forecastBusy = false
@@ -1591,23 +1844,15 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         ) {
-                            Text(if (forecastBusy) tr("جارٍ حساب السوق عند الجمع...", "Forecasting...") else tr("\u2728 رشّح أفضل زرعة ربحية", "\u2728 Forecast Best Crop"))
+                            Text(if (forecastBusy) tr("جارٍ حساب السوق...", "Forecasting...") else tr("\u2728 رشّح أفضل زرعة ربحية", "\u2728 Forecast Best Crop"))
                         }
-                        if (forecastErr.isNotBlank()) {
-                            Text(forecastErr, color = Color(0xFFC93B3B), style = MaterialTheme.typography.labelSmall)
-                        }
+                        if (forecastErr.isNotBlank()) Text(forecastErr, color = Color(0xFFC93B3B), style = MaterialTheme.typography.labelSmall)
                         if (savedForecast != null) {
                             Text(
-                                tr("آخر توقع (زراعة شهر ${savedForecast.first} — ${AgroBrain.formatTime(savedForecast.third)}):",
-                                    "Last forecast (Plant M${savedForecast.first}):"),
+                                tr("آخر توقع (زراعة شهر ${savedForecast.first} — ${AgroBrain.formatTime(savedForecast.third)}):", "Last forecast:"),
                                 fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary
                             )
                             Text(savedForecast.second, style = MaterialTheme.typography.bodySmall)
-                            Text(
-                                tr("تنبيه: ده تقدير موسمي ذكي؛ اسأل تجار البذور وسوق الجملة المحلي قبل زراعة مساحة كبيرة.",
-                                    "Note: seasonal estimate — verify locally with seed/wholesale dealers."),
-                                style = MaterialTheme.typography.labelSmall, color = Color.Gray
-                            )
                         }
                     }
                 }
@@ -1635,12 +1880,6 @@ class MainActivity : ComponentActivity() {
                                 AgroBrain.normalizeAr(fc.en).contains(qNorm)
                             )
                     }
-                    Text(
-                        tr("عدد المحاصيل: ${filteredCrops.size} — اضغط «بدء الزراعة اليوم» لمتابعة كل مرحلة حتى الجمع.",
-                            "Showing ${filteredCrops.size} crops — tap Start Today to track every stage."),
-                        style = MaterialTheme.typography.labelSmall, color = Color.Gray
-                    )
-
                     key(refreshTick, seasonKey, query) {
                         filteredCrops.forEach { fc ->
                             val startKey = "fast_start_${fc.id}"
@@ -1656,53 +1895,31 @@ class MainActivity : ComponentActivity() {
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Text("${fc.icon} ${if (ar) fc.ar else fc.en}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                                        Text(
-                                            tr("الدورة: ~${digits(fc.days.toString(), ar)} يوم", "~${fc.days} d"),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
+                                        Text(tr("~${digits(fc.days.toString(), ar)} يوم", "~${fc.days} d"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                                     }
                                     Text(
-                                        tr("لو زرعت اليوم ← الجمع المتوقع: شهر ${digits(expectedHarvestM.toString(), ar)}${if (fitsBeforeMarch) " ✅ (يلحق قبل مارس)" else ""}",
-                                            "Plant today → est. harvest month $expectedHarvestM"),
+                                        tr("الجمع المتوقع: شهر ${digits(expectedHarvestM.toString(), ar)}${if (fitsBeforeMarch) " ✅ (قبل مارس)" else ""}",
+                                            "Est. harvest month $expectedHarvestM"),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (fitsBeforeMarch) Color(0xFF1B5E3F) else Color.Gray
                                     )
                                     Text(if (ar) fc.tipAr else fc.tipEn, style = MaterialTheme.typography.bodySmall)
 
                                     if (startTs > 0L) {
-                                        LinearProgressIndicator(
-                                            progress = { progress },
-                                            modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
-                                        )
-                                        Text(
-                                            tr("المرحلة الحالية: ${cropStage(elapsed, fc.days, true)}", "Stage: ${cropStage(elapsed, fc.days, false)}"),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
+                                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)))
+                                        Text(tr("المرحلة: ${cropStage(elapsed, fc.days, true)}", "Stage: ${cropStage(elapsed, fc.days, false)}"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                             Text(
-                                                if (remaining == 0) tr("\u2705 جاهز للجمع دلوقتي!", "\u2705 Ready to harvest!")
-                                                else tr("يوم ${digits(elapsed.toString(), ar)} من ${digits(fc.days.toString(), ar)} (فاضل ${digits(remaining.toString(), ar)} يوم)",
-                                                    "Day $elapsed / ${fc.days} ($remaining left)"),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = if (remaining == 0) Color(0xFF1B5E3F) else MaterialTheme.colorScheme.primary
+                                                if (remaining == 0) tr("\u2705 جاهز للجمع!", "\u2705 Ready!")
+                                                else tr("يوم $elapsed من ${fc.days} (فاضل $remaining)", "Day $elapsed / ${fc.days}"),
+                                                style = MaterialTheme.typography.labelMedium
                                             )
-                                            TextButton(onClick = {
-                                                prefs().edit().remove(startKey).apply()
-                                                refreshTick++
-                                            }) { Text(tr("تصفير", "Reset")) }
+                                            TextButton(onClick = { prefs().edit().remove(startKey).apply(); refreshTick++ }) { Text(tr("تصفير", "Reset")) }
                                         }
                                     } else {
-                                        Button(
-                                            onClick = {
-                                                prefs().edit().putLong(startKey, System.currentTimeMillis()).apply()
-                                                refreshTick++
-                                            },
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) { Text(tr("بدء الزراعة اليوم", "Start Today")) }
+                                        Button(onClick = { prefs().edit().putLong(startKey, System.currentTimeMillis()).apply(); refreshTick++ }, modifier = Modifier.fillMaxWidth()) {
+                                            Text(tr("بدء الزراعة اليوم", "Start Today"))
+                                        }
                                     }
 
                                     OutlinedButton(
@@ -1712,9 +1929,7 @@ class MainActivity : ComponentActivity() {
                                             adviceBusyId = fc.id
                                             val temp = prefs().getString("w_temp", "") ?: ""
                                             val stageStr = if (startTs > 0L) "يوم $elapsed (${cropStage(elapsed, fc.days, true)})" else "تجهيز قبل الزراعة"
-                                            val prompt = "نصيحة زراعية مختصرة جداً (3 سطور) لمحصول ${fc.ar} في مصر. " +
-                                                "الحالة: $stageStr. أرض طينية ومياه نيل. شهر $currentMonth. حرارة: ${temp}°C. " +
-                                                "أهم توصية ري وتسميد ووقاية دلوقتي."
+                                            val prompt = "نصيحة مختصرة (3 سطور) لمحصول ${fc.ar} في مصر. الحالة: $stageStr. أرض طينية. شهر $currentMonth. حرارة: ${temp}°C."
                                             scope.launch {
                                                 val res = AiRouter.askText(ctx, prompt)
                                                 adviceBusyId = null
@@ -1730,10 +1945,7 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                     ) {
-                                        Text(
-                                            if (adviceBusyId == fc.id) tr("جارٍ التوصية...", "Asking AI...")
-                                            else tr("\u2728 استشارة ري/رعاية بالـ AI (نص قصير)", "\u2728 AI Care Tip")
-                                        )
+                                        Text(if (adviceBusyId == fc.id) tr("جارٍ التوصية...", "Asking AI...") else tr("\u2728 استشارة ري/رعاية بالـ AI", "\u2728 AI Care Tip"))
                                     }
                                     if (!inlineAdvice.isNullOrBlank()) {
                                         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))) {
@@ -1746,49 +1958,20 @@ class MainActivity : ComponentActivity() {
                     }
                 } else {
                     val doneWeeks = bananaPlantingWeeks.count { prefs().getBoolean("banana_w_${it.week}", false) }
-                    Text(
-                        tr("جدول تجهيز وزراعة الموز (8 أسابيع — هدف مارس):", "Banana planting prep (8 weeks — March target):"),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    LinearProgressIndicator(
-                        progress = { doneWeeks.toFloat() / bananaPlantingWeeks.size.toFloat() },
-                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
-                    )
-                    Text(
-                        tr("مكتمل ${digits(doneWeeks.toString(), ar)} من ${digits(bananaPlantingWeeks.size.toString(), ar)} أسابيع",
-                            "$doneWeeks / ${bananaPlantingWeeks.size} weeks completed"),
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary
-                    )
-
+                    Text(tr("جدول تجهيز وزراعة الموز (8 أسابيع — هدف مارس):", "Banana prep (8 weeks):"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    LinearProgressIndicator(progress = { doneWeeks.toFloat() / bananaPlantingWeeks.size.toFloat() }, modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)))
                     key(refreshTick) {
                         bananaPlantingWeeks.forEach { bw ->
                             val wKey = "banana_w_${bw.week}"
                             val checked = prefs().getBoolean(wKey, false)
                             Card(
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    prefs().edit().putBoolean(wKey, !checked).apply()
-                                    refreshTick++
-                                },
-                                colors = CardDefaults.cardColors(
-                                    containerColor = if (checked) Color(0xFF1B5E3F).copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface
-                                ),
-                                border = BorderStroke(1.dp, if (checked) Color(0xFF3DA35D) else Color.Gray.copy(alpha = 0.25f))
+                                modifier = Modifier.fillMaxWidth().clickable { prefs().edit().putBoolean(wKey, !checked).apply(); refreshTick++ },
+                                colors = CardDefaults.cardColors(containerColor = if (checked) Color(0xFF1B5E3F).copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface)
                             ) {
                                 Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Checkbox(
-                                        checked = checked,
-                                        onCheckedChange = {
-                                            prefs().edit().putBoolean(wKey, it).apply()
-                                            refreshTick++
-                                        }
-                                    )
+                                    Checkbox(checked = checked, onCheckedChange = { prefs().edit().putBoolean(wKey, it).apply(); refreshTick++ })
                                     Column(Modifier.weight(1f)) {
-                                        Text(
-                                            tr("أسبوع ${digits(bw.week.toString(), ar)}: ${bw.arTitle}", "Week ${bw.week}: ${bw.enTitle}"),
-                                            fontWeight = FontWeight.Bold,
-                                            style = MaterialTheme.typography.bodyMedium
-                                        )
+                                        Text(tr("أسبوع ${bw.week}: ${bw.arTitle}", "Week ${bw.week}: ${bw.enTitle}"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                                         Text(if (ar) bw.arDesc else bw.enDesc, style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
@@ -1796,7 +1979,6 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-
                 TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text(tr("إغلاق", "Close")) }
             }
         }
@@ -1807,8 +1989,8 @@ class MainActivity : ComponentActivity() {
         val ctx = this@MainActivity
         val scope = rememberCoroutineScope()
         val maxTreePhotos = 8
-        var mode by remember { mutableIntStateOf(0) } // 0 = Bottle, 1 = Tree
-        var treeCheckMode by remember { mutableIntStateOf(0) } // 0 = Diagnosis, 1 = Verify spray success
+        var mode by remember { mutableIntStateOf(0) } // 0 = Bottle, 1 = Tree, 2 = 2-Day Scan History
+        var treeCheckMode by remember { mutableIntStateOf(0) }
         var activeSlot by remember { mutableIntStateOf(0) }
         var userNote by remember { mutableStateOf("") }
 
@@ -1820,14 +2002,12 @@ class MainActivity : ComponentActivity() {
         var aiProvider by remember { mutableStateOf("") }
         var aiError by remember { mutableStateOf("") }
         var offlineMatches: List<BrainEntry> by remember { mutableStateOf(emptyList<BrainEntry>()) }
+        var logRefresh by remember { mutableIntStateOf(0) }
 
         val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
             if (bmp != null) {
-                if (mode == 0) {
-                    bottlePhotos[activeSlot] = bmp
-                } else if (treePhotos.size < maxTreePhotos) {
-                    treePhotos.add(bmp)
-                }
+                if (mode == 0) bottlePhotos[activeSlot] = bmp
+                else if (treePhotos.size < maxTreePhotos) treePhotos.add(bmp)
                 aiAnswer = ""; aiError = ""; offlineMatches = emptyList()
             }
         }
@@ -1836,9 +2016,7 @@ class MainActivity : ComponentActivity() {
             if (uris.isNotEmpty()) {
                 val remaining = maxTreePhotos - treePhotos.size
                 uris.take(remaining.coerceAtLeast(0)).forEach { uri ->
-                    decodeSampledBitmap(ctx, uri)?.let { bmp ->
-                        treePhotos.add(bmp)
-                    }
+                    decodeSampledBitmap(ctx, uri)?.let { treePhotos.add(it) }
                 }
                 aiAnswer = ""; aiError = ""; offlineMatches = emptyList()
             }
@@ -1846,223 +2024,146 @@ class MainActivity : ComponentActivity() {
 
         AlertDialog(
             onDismissRequest = onDismiss,
-            title = { Text(tr("\uD83D\uDCF7 الكاميرا الذكية (AI + العقل)", "\uD83D\uDCF7 Smart Camera (AI)")) },
+            title = { Text(tr("\uD83D\uDCF7 الكاميرا الذكية (AI + سجل يومين)", "\uD83D\uDCF7 Smart Camera (AI)")) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(
-                            selected = mode == 0,
-                            onClick = { mode = 0; aiAnswer = ""; aiError = ""; offlineMatches = emptyList() },
-                            label = { Text(tr("فحص عبوة الدواء", "Bottle Check")) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        FilterChip(
-                            selected = mode == 1,
-                            onClick = { mode = 1; aiAnswer = ""; aiError = ""; offlineMatches = emptyList() },
-                            label = { Text(tr("فحص الأشجار", "Trees Scan")) },
-                            modifier = Modifier.weight(1f)
-                        )
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(mode == 0, { mode = 0; aiAnswer = ""; aiError = "" }, { Text(tr("فحص عبوة", "Bottle")) })
+                        FilterChip(mode == 1, { mode = 1; aiAnswer = ""; aiError = "" }, { Text(tr("فحص الأشجار", "Trees")) })
+                        FilterChip(mode == 2, { mode = 2; logRefresh++ }, { Text(tr("السجل (48س)", "Log (48h)")) })
                     }
 
-                    if (mode == 0) {
-                        val labels = listOf(
-                            tr("الوش الأمامي", "Front"),
-                            tr("الخلف والصلاحية", "Back / Expiry"),
-                            tr("الختم / الباركود", "Seal / Barcode")
+                    if (mode == 2) {
+                        val logs = remember(logRefresh) { cleanupOldScanLogs(); loadScanLogs().objects().reversed() }
+                        Text(
+                            tr("الصور والنتائج دي بتتمسح تلقائياً بعد يومين (48 ساعة) عشان توفر مساحة الموبايل.",
+                                "Scan photos auto-delete after 48 hours to save storage."),
+                            style = MaterialTheme.typography.labelSmall, color = Color.Gray
                         )
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            labels.forEachIndexed { idx, lbl ->
-                                val bmp = bottlePhotos[idx]
-                                Box(
-                                    Modifier.weight(1f)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-                                        .clickable {
-                                            activeSlot = idx
-                                            cameraLauncher.launch(null)
-                                        }
-                                        .padding(6.dp)
-                                ) {
-                                    Column(
-                                        Modifier.fillMaxWidth(),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
+                        if (logs.isEmpty()) {
+                            Text(tr("مفيش فحوصات خلال آخر يومين.", "No scans in the last 48 hours."), style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            logs.forEach { o ->
+                                OutlinedCard(Modifier.fillMaxWidth()) {
+                                    Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        val p = o.optString("photoPath", "")
+                                        val bmp = remember(p) { if (p.isNotBlank() && File(p).exists()) BitmapFactory.decodeFile(p) else null }
                                         if (bmp != null) {
-                                            Image(bmp.asImageBitmap(), null, Modifier.height(60.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
-                                        } else {
-                                            Text("\uD83D\uDCF8", style = MaterialTheme.typography.titleLarge)
+                                            Image(bmp.asImageBitmap(), null, Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
                                         }
-                                        Text(lbl, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                    if (bmp != null) {
-                                        Box(
-                                            Modifier.align(Alignment.TopEnd)
-                                                .size(20.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(0xFFC93B3B))
-                                                .clickable {
-                                                    bottlePhotos[idx] = null
-                                                    aiAnswer = ""; aiError = ""
-                                                },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text("\u2715", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text("${o.optString("mode")} • ${AgroBrain.formatTime(o.optLong("ts"))}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall)
+                                            Text(o.optString("answer"), style = MaterialTheme.typography.labelSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                 }
                             }
                         }
                     } else {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(
-                                selected = treeCheckMode == 0,
-                                onClick = { treeCheckMode = 0; aiAnswer = ""; aiError = "" },
-                                label = { Text(tr("تشخيص عام", "Diagnose"), maxLines = 1) },
-                                modifier = Modifier.weight(1f)
-                            )
-                            FilterChip(
-                                selected = treeCheckMode == 1,
-                                onClick = { treeCheckMode = 1; aiAnswer = ""; aiError = "" },
-                                label = { Text(tr("تأكيد نجاح الدواء", "Verify Spray"), maxLines = 1) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                enabled = treePhotos.size < maxTreePhotos,
-                                onClick = { cameraLauncher.launch(null) },
-                                modifier = Modifier.weight(1f)
-                            ) { Text(tr("\uD83D\uDCF8 كاميرا", "\uD83D\uDCF8 Camera"), maxLines = 1) }
-                            OutlinedButton(
-                                enabled = treePhotos.size < maxTreePhotos,
-                                onClick = { galleryLauncher.launch("image/*") },
-                                modifier = Modifier.weight(1f)
-                            ) { Text(tr("\uD83D\uDDBC المعرض", "\uD83D\uDDBC Gallery"), maxLines = 1) }
-                        }
-
-                        if (treePhotos.isEmpty()) {
-                            Box(
-                                Modifier.fillMaxWidth().height(90.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
-                                    .clickable { cameraLauncher.launch(null) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("\uD83C\uDF33 \uD83D\uDCF8", style = MaterialTheme.typography.headlineSmall)
-                                    Text(tr("تقدر تصوّر أكتر من شجرة (لحد 8 صور)", "Add up to 8 tree photos"), style = MaterialTheme.typography.labelMedium)
+                        if (mode == 0) {
+                            val labels = listOf(tr("الوش الأمامي", "Front"), tr("الخلف والصلاحية", "Back / Expiry"), tr("الختم / الباركود", "Seal / Barcode"))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                labels.forEachIndexed { idx, lbl ->
+                                    val bmp = bottlePhotos[idx]
+                                    Box(
+                                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                                            .clickable { activeSlot = idx; cameraLauncher.launch(null) }
+                                            .padding(6.dp)
+                                    ) {
+                                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            if (bmp != null) Image(bmp.asImageBitmap(), null, Modifier.height(60.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
+                                            else Text("\uD83D\uDCF8", style = MaterialTheme.typography.titleLarge)
+                                            Text(lbl, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
                                 }
                             }
                         } else {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    tr("الصور المضافة: ${treePhotos.size} / $maxTreePhotos", "Photos: ${treePhotos.size} / $maxTreePhotos"),
-                                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold
-                                )
-                                TextButton(onClick = { treePhotos.clear(); aiAnswer = ""; aiError = "" }) {
-                                    Text(tr("مسح الكل", "Clear all"))
-                                }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(treeCheckMode == 0, { treeCheckMode = 0 }, { Text(tr("تشخيص عام", "Diagnose"), maxLines = 1) }, modifier = Modifier.weight(1f))
+                                FilterChip(treeCheckMode == 1, { treeCheckMode = 1 }, { Text(tr("تأكيد نجاح الدواء", "Verify Spray"), maxLines = 1) }, modifier = Modifier.weight(1f))
                             }
-                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                treePhotos.forEachIndexed { idx, bmp ->
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Box(Modifier.size(82.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(12.dp))) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(enabled = treePhotos.size < maxTreePhotos, onClick = { cameraLauncher.launch(null) }, modifier = Modifier.weight(1f)) { Text(tr("\uD83D\uDCF8 كاميرا", "\uD83D\uDCF8 Camera"), maxLines = 1) }
+                                OutlinedButton(enabled = treePhotos.size < maxTreePhotos, onClick = { galleryLauncher.launch("image/*") }, modifier = Modifier.weight(1f)) { Text(tr("\uD83D\uDDBC المعرض", "\uD83D\uDDBC Gallery"), maxLines = 1) }
+                            }
+                            if (treePhotos.isNotEmpty()) {
+                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    treePhotos.forEachIndexed { idx, bmp ->
+                                        Box(Modifier.size(72.dp).clip(RoundedCornerShape(10.dp))) {
                                             Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                             Box(
-                                                Modifier.align(Alignment.TopEnd)
-                                                    .padding(3.dp)
-                                                    .size(20.dp)
-                                                    .clip(CircleShape)
-                                                    .background(Color(0xFFC93B3B))
-                                                    .clickable {
-                                                        treePhotos.removeAt(idx)
-                                                        aiAnswer = ""; aiError = ""
-                                                    },
+                                                Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(Color(0xFFC93B3B))
+                                                    .clickable { treePhotos.removeAt(idx) },
                                                 contentAlignment = Alignment.Center
-                                            ) {
-                                                Text("\u2715", color = Color.White, style = MaterialTheme.typography.labelSmall)
-                                            }
+                                            ) { Text("\u2715", color = Color.White, style = MaterialTheme.typography.labelSmall) }
                                         }
-                                        Text(tr("صورة ${idx + 1}", "#${idx + 1}"), style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
                             }
                         }
-                    }
 
-                    OutlinedTextField(
-                        value = userNote,
-                        onValueChange = { userNote = it },
-                        label = { Text(tr("ملاحظة/اسم النبات أو العرض (مفيد للأوفلاين)", "Plant / symptom note (helps offline)")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    val photosToSend = if (mode == 0) bottlePhotos.filterNotNull() else treePhotos.toList()
-                    Button(
-                        enabled = photosToSend.isNotEmpty() && !aiBusy,
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = {
-                            aiBusy = true; aiAnswer = ""; aiError = ""; offlineMatches = emptyList()
-                            val noteSuffix = if (userNote.isNotBlank()) " ملاحظة المستخدم: $userNote." else ""
-                            val footer = "\n\nوفي آخر الرد اكتب 4 سطور بالضبط للتخزين التلقائي:\nCROP: اسم النبات أو العبوة\nDISEASE: المرض أو الحالة\nACTIVE: المادة الفعالة إن وجدت\nTREATMENT: العلاج المختصر"
-                            val prompt = when {
-                                mode == 0 -> "أنت خبير زراعي مصري. مرفق ${photosToSend.size} صورة لنفس عبوة المبيد/الدواء الزراعي.$noteSuffix اجمع التفاصيل وجاوب بإيجاز: 1) اسم المنتج والمادة الفعالة وتاريخ الصلاحية. 2) هل العبوة مطمئنة ولا فيها علامات شك. 3) نصيحة سريعة قبل الاستخدام.$footer"
-                                treeCheckMode == 1 -> "أنت خبير أمراض نبات في مصر. مرفق ${photosToSend.size} صورة بعد علاج/رشة.$noteSuffix جاوب بإيجاز: 1) نوع النبات. 2) حالة كل صورة وهل في تعافي أم لا. 3) التقييم النهائي لنجاح الدواء (ناجح/تحسن جزئي/فشل).$footer"
-                                else -> "أنت خبير أمراض نبات في مصر. مرفق ${photosToSend.size} صورة لنباتات/أشجار.$noteSuffix جاوب بإيجاز: 1) نوع النبات المتوقع. 2) المرض أو الآفة أو نقص العناصر المحتمل. 3) العلاج أو الوقاية السريعة (مع التنبيه بمراجعة مهندس زراعي).$footer"
-                            }
-                            scope.launch {
-                                val res = AiRouter.askVisionMulti(ctx, prompt, photosToSend)
-                                aiBusy = false
-                                if (res.ok) {
-                                    val modeLbl = if (mode == 0) "فحص عبوة" else if (treeCheckMode == 1) "تأكيد علاج" else "تشخيص نبات"
-                                    aiAnswer = AgroBrain.recordAiDiagnosis(ctx, modeLbl, userNote, res.text, res.providerUsed)
-                                    aiProvider = res.providerUsed
-                                    AgroBrain.tryAutoSyncDrive(ctx)
-                                    onBrainUpdated()
-                                } else {
-                                    aiError = res.error
-                                    if (userNote.isNotBlank()) {
-                                        offlineMatches = AgroBrain.searchLocal(ctx, userNote, 3)
-                                    }
-                                }
-                            }
-                        }
-                    ) {
-                        Text(
-                            if (aiBusy) tr("جارٍ تحليل ${photosToSend.size} صور...", "Analyzing ${photosToSend.size} photos...")
-                            else tr("\u2728 تحليل ذكي (${photosToSend.size} صور)", "\u2728 Analyze (${photosToSend.size} photos)")
+                        OutlinedTextField(
+                            value = userNote,
+                            onValueChange = { userNote = it },
+                            label = { Text(tr("ملاحظة/اسم النبات أو العرض (مفيد للأوفلاين)", "Plant / symptom note")) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
                         )
-                    }
 
-                    if (aiError.isNotBlank()) {
-                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFC93B3B).copy(alpha = 0.14f))) {
-                            Text(tr("تعذّر التحليل أونلاين:\n• ", "AI unavailable:\n• ") + aiError, Modifier.padding(10.dp), color = Color(0xFFC93B3B), style = MaterialTheme.typography.bodySmall)
+                        val photosToSend = if (mode == 0) bottlePhotos.filterNotNull() else treePhotos.toList()
+                        Button(
+                            enabled = photosToSend.isNotEmpty() && !aiBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                aiBusy = true; aiAnswer = ""; aiError = ""; offlineMatches = emptyList()
+                                val noteSuffix = if (userNote.isNotBlank()) " ملاحظة المستخدم: $userNote." else ""
+                                val footer = "\n\nوفي آخر الرد اكتب 4 سطور بالضبط للتخزين التلقائي:\nCROP: اسم النبات أو العبوة\nDISEASE: المرض أو الحالة\nACTIVE: المادة الفعالة إن وجدت\nTREATMENT: العلاج المختصر"
+                                val prompt = when {
+                                    mode == 0 -> "أنت خبير زراعي مصري. مرفق ${photosToSend.size} صورة لنفس عبوة المبيد/الدواء الزراعي.$noteSuffix اجمع التفاصيل وجاوب بإيجاز: 1) اسم المنتج والمادة الفعالة وتاريخ الصلاحية. 2) هل العبوة مطمئنة ولا فيها علامات شك. 3) نصيحة سريعة قبل الاستخدام.$footer"
+                                    treeCheckMode == 1 -> "أنت خبير أمراض نبات في مصر. مرفق ${photosToSend.size} صورة بعد علاج/رشة.$noteSuffix جاوب بإيجاز: 1) نوع النبات. 2) هل في تعافي أم لا. 3) التقييم النهائي لنجاح الدواء.$footer"
+                                    else -> "أنت خبير أمراض نبات في مصر. مرفق ${photosToSend.size} صورة لنباتات/أشجار.$noteSuffix جاوب بإيجاز: 1) نوع النبات المتوقع. 2) المرض أو الآفة. 3) العلاج أو الوقاية السريعة.$footer"
+                                }
+                                scope.launch {
+                                    val res = AiRouter.askVisionMulti(ctx, prompt, photosToSend)
+                                    aiBusy = false
+                                    if (res.ok) {
+                                        val modeLbl = if (mode == 0) "فحص عبوة" else if (treeCheckMode == 1) "تأكيد علاج" else "تشخيص نبات"
+                                        aiAnswer = AgroBrain.recordAiDiagnosis(ctx, modeLbl, userNote, res.text, res.providerUsed)
+                                        aiProvider = res.providerUsed
+                                        addScanLog(modeLbl, userNote, aiAnswer, res.providerUsed, photosToSend.firstOrNull())
+                                        AgroBrain.tryAutoSyncDrive(ctx)
+                                        onBrainUpdated()
+                                    } else {
+                                        aiError = res.error
+                                        if (userNote.isNotBlank()) offlineMatches = AgroBrain.searchLocal(ctx, userNote, 3)
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(if (aiBusy) tr("جارٍ تحليل الصور...", "Analyzing...") else tr("\u2728 تحليل ذكي (${photosToSend.size} صور)", "\u2728 Analyze (${photosToSend.size})"))
                         }
-                    }
 
-                    if (offlineMatches.isNotEmpty()) {
-                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF2D1B4E).copy(alpha = 0.18f))) {
-                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(tr("\uD83E\uDDE0 أقرب خبرات محفوظة في عقل التطبيق (أوفلاين):", "\uD83E\uDDE0 Offline Brain Matches:"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-                                offlineMatches.forEach { m ->
-                                    Text("\u2022 ${m.crop} — ${m.disease}: ${m.treatment}", style = MaterialTheme.typography.bodySmall)
+                        if (aiError.isNotBlank()) {
+                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFC93B3B).copy(alpha = 0.14f))) {
+                                Text(tr("تعذّر التحليل أونلاين:\n• ", "AI unavailable:\n• ") + aiError, Modifier.padding(10.dp), color = Color(0xFFC93B3B), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        if (offlineMatches.isNotEmpty()) {
+                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF2D1B4E).copy(alpha = 0.18f))) {
+                                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(tr("\uD83E\uDDE0 أقرب خبرات محفوظة أوفلاين:", "\uD83E\uDDE0 Offline Matches:"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                                    offlineMatches.forEach { m -> Text("\u2022 ${m.crop} — ${m.disease}: ${m.treatment}", style = MaterialTheme.typography.bodySmall) }
                                 }
                             }
                         }
-                    }
-
-                    if (aiAnswer.isNotBlank()) {
-                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1B5E3F).copy(alpha = 0.14f))) {
-                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(tr("النتيجة (عبر $aiProvider) • تم الحفظ في العقل \uD83E\uDDE0:", "Result ($aiProvider) • Learned:"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-                                Text(aiAnswer, style = MaterialTheme.typography.bodySmall)
+                        if (aiAnswer.isNotBlank()) {
+                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1B5E3F).copy(alpha = 0.14f))) {
+                                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(tr("النتيجة (عبر $aiProvider) • محفوظة يومين في السجل:", "Result ($aiProvider):"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                                    Text(aiAnswer, style = MaterialTheme.typography.bodySmall)
+                                }
                             }
                         }
                     }
@@ -2083,11 +2184,11 @@ class MainActivity : ComponentActivity() {
                 val id = c.getString("id")
                 val cName = c.getString(lang())
                 val owned = prefs().getStringSet("var_$id", emptySet()) ?: emptySet()
-                val all = c.getJSONArray("plan").objects() + c.getJSONArray("extras").objects().filter { it.getString("variety") in owned }
-                all.filter { it.getInt("month") == month && it.getString("activeIngredient").isNotEmpty() }.forEach { t ->
-                    val isDone = prefs().getBoolean("done_${year}_${id}_${month}_${t.getString("en")}", false)
+                val all = c.optJSONArray("plan")?.objects().orEmpty() + c.optJSONArray("extras")?.objects().orEmpty().filter { it.optString("variety") in owned }
+                all.filter { it.optInt("month") == month && it.optString("activeIngredient").isNotEmpty() }.forEach { t ->
+                    val isDone = prefs().getBoolean("done_${year}_${id}_${month}_${t.optString("en")}", false)
                     if (!isDone) {
-                        out.add("\u2022 $cName: ${t.getString(lang())} (${t.getString("activeIngredient")})")
+                        out.add("\u2022 $cName: ${t.optString(lang())} (${t.optString("activeIngredient")})")
                     }
                 }
             }
@@ -2097,9 +2198,8 @@ class MainActivity : ComponentActivity() {
             Column(Modifier.padding(20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(tr("\uD83D\uDED2 قايمة مشتريات شهر $month", "\uD83D\uDED2 Shopping List \u2014 Month $month"),
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                if (lines.isEmpty()) {
-                    Text(tr("كل رشات الشهر ده متسجلة كمكتملة أو مفيش رشات مطلوبة.", "No pending sprays left for this month."))
-                } else {
+                if (lines.isEmpty()) Text(tr("كل رشات الشهر ده متسجلة كمكتملة أو مفيش رشات مطلوبة.", "No pending sprays left for this month."))
+                else {
                     lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     Button(
                         onClick = {
@@ -2125,51 +2225,38 @@ class MainActivity : ComponentActivity() {
                 val id = c.getString("id")
                 val cName = c.getString(lang())
                 val owned = prefs().getStringSet("var_$id", emptySet()) ?: emptySet()
-                val all = c.getJSONArray("plan").objects() + c.getJSONArray("extras").objects().filter { it.getString("variety") in owned }
+                val all = c.optJSONArray("plan")?.objects().orEmpty() + c.optJSONArray("extras")?.objects().orEmpty().filter { it.optString("variety") in owned }
                 for (m in 1..12) {
-                    all.filter { it.getInt("month") == m }.forEach { t ->
-                        val isDone = prefs().getBoolean("done_${year}_${id}_${m}_${t.getString("en")}", false)
+                    all.filter { it.optInt("month") == m }.forEach { t ->
+                        val isDone = prefs().getBoolean("done_${year}_${id}_${m}_${t.optString("en")}", false)
                         if (isDone) {
                             val ai = t.optString("activeIngredient", "")
                             val aiPart = if (ai.isNotEmpty()) " ($ai)" else ""
-                            out.add(tr("شهر $m \u2022 $cName: ${t.getString(lang())}$aiPart", "Month $m \u2022 $cName: ${t.getString(lang())}$aiPart"))
+                            out.add(tr("شهر $m \u2022 $cName: ${t.optString(lang())}$aiPart", "Month $m \u2022 $cName: ${t.optString(lang())}$aiPart"))
                         }
                     }
                 }
             }
             out
         }
-        val yearExp = remember {
-            loadLedger().objects().filter { it.optString("type") == "expense" && entryYear(it) == year }.sumOf { it.optDouble("amount", 0.0) }
-        }
-        val yearRev = remember {
-            loadLedger().objects().filter { it.optString("type") == "income" && entryYear(it) == year }.sumOf { it.optDouble("amount", 0.0) }
-        }
+        val yearExp = remember { loadLedger().objects().filter { it.optString("type") == "expense" && entryYear(it) == year }.sumOf { it.optDouble("amount", 0.0) } }
+        val yearRev = remember { loadLedger().objects().filter { it.optString("type") == "income" && entryYear(it) == year }.sumOf { it.optDouble("amount", 0.0) } }
 
         ModalBottomSheet(onDismissRequest = onDismiss) {
-            Column(
-                Modifier.padding(20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(tr("\uD83D\uDCCB سجل الرش وتقرير المهندس ($year)", "\uD83D\uDCCB Spray History & Report ($year)"),
-                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                if (records.isEmpty()) {
-                    Text(tr("لسه مفيش رشات متسجلة كمكتملة في سنة $year.", "No completed sprays recorded in $year yet."))
-                } else {
-                    records.forEach { Text("\u2705 $it", style = MaterialTheme.typography.bodyMedium) }
-                }
+            Column(Modifier.padding(20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(tr("\uD83D\uDCCB سجل الرش وتقرير المهندس ($year)", "\uD83D\uDCCB Spray History & Report ($year)"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                if (records.isEmpty()) Text(tr("لسه مفيش رشات متسجلة كمكتملة في سنة $year.", "No completed sprays recorded in $year yet."))
+                else records.forEach { Text("\u2705 $it", style = MaterialTheme.typography.bodyMedium) }
                 HorizontalDivider()
                 Text(
                     tr("ملخص مالي للسنة: مصروفات ${fmt(yearExp, ar, 0)} ج | مبيعات ${fmt(yearRev, ar, 0)} ج | صافي ${fmt(yearRev - yearExp, ar, 0)} ج",
                         "Year totals: Exp ${fmt(yearExp, ar, 0)} | Sales ${fmt(yearRev, ar, 0)} | Net ${fmt(yearRev - yearExp, ar, 0)} EGP"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary
                 )
                 Button(
                     onClick = {
                         val header = tr("تقرير AgroPlan للمهندس الزراعي (سنة $year):\n", "AgroPlan Agronomist Report ($year):\n")
-                        val body = if (records.isEmpty()) tr("لا توجد رشات مسجلة بعد.", "No sprays recorded yet.")
-                        else records.joinToString("\n") { "\u2022 $it" }
+                        val body = if (records.isEmpty()) tr("لا توجد رشات مسجلة بعد.", "No sprays recorded yet.") else records.joinToString("\n") { "\u2022 $it" }
                         val finance = tr("\n\nالمصروفات: ${fmt(yearExp, ar, 0)} ج.م\nالمبيعات: ${fmt(yearRev, ar, 0)} ج.م\nصافي الربح: ${fmt(yearRev - yearExp, ar, 0)} ج.م",
                             "\n\nExpenses: ${fmt(yearExp, ar, 0)} EGP\nSales: ${fmt(yearRev, ar, 0)} EGP\nNet Profit: ${fmt(yearRev - yearExp, ar, 0)} EGP")
                         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, header + body + finance), null))
@@ -2195,15 +2282,11 @@ class MainActivity : ComponentActivity() {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(tr("المادة الأولى:", "First material:"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        mixMaterials.forEach { (id, labels) ->
-                            FilterChip(matA == id, { matA = id }, { Text(if (ar) labels.first else labels.second) })
-                        }
+                        mixMaterials.forEach { (id, labels) -> FilterChip(matA == id, { matA = id }, { Text(if (ar) labels.first else labels.second) }) }
                     }
                     Text(tr("المادة التانية:", "Second material:"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        mixMaterials.forEach { (id, labels) ->
-                            FilterChip(matB == id, { matB = id }, { Text(if (ar) labels.first else labels.second) })
-                        }
+                        mixMaterials.forEach { (id, labels) -> FilterChip(matB == id, { matB = id }, { Text(if (ar) labels.first else labels.second) }) }
                     }
                     Card(colors = CardDefaults.cardColors(containerColor = statusColor.copy(alpha = 0.14f))) {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -2225,6 +2308,9 @@ class MainActivity : ComponentActivity() {
         var entries by remember { mutableStateOf(loadLedger().objects()) }
         var selectedYear by remember { mutableIntStateOf(currentYear) }
         var selectedMonth by remember { mutableIntStateOf(0) }
+        var filterCropId by remember { mutableStateOf("all") } // "all" or specific crop id
+        var showAllCropsSummary by remember { mutableStateOf(false) }
+
         var isExpense by remember { mutableStateOf(true) }
         var selectedCrop by remember { mutableStateOf(crops.firstOrNull()?.getString("id") ?: "orange") }
         var title by remember { mutableStateOf("") }
@@ -2244,18 +2330,67 @@ class MainActivity : ComponentActivity() {
 
         var showCloseYear by remember { mutableStateOf(false) }
 
-        val years = remember(entries) {
-            (entries.map { entryYear(it) } + currentYear).distinct().sortedDescending()
-        }
-        val filtered = entries.mapIndexed { idx, obj -> idx to obj }
+        val years = remember(entries) { (entries.map { entryYear(it) } + currentYear).distinct().sortedDescending() }
+        val periodEntries = entries.mapIndexed { idx, obj -> idx to obj }
             .filter { (_, obj) ->
                 (selectedYear == 0 || entryYear(obj) == selectedYear) &&
                     (selectedMonth == 0 || entryMonth(obj) == selectedMonth)
             }
+        val filtered = periodEntries.filter { (_, obj) ->
+            filterCropId == "all" || obj.optString("crop") == filterCropId
+        }
 
         val totalExp = filtered.filter { it.second.optString("type") == "expense" }.sumOf { it.second.optDouble("amount", 0.0) }
         val totalRev = filtered.filter { it.second.optString("type") == "income" }.sumOf { it.second.optDouble("amount", 0.0) }
         val profit = totalRev - totalExp
+
+        if (showAllCropsSummary) {
+            val allExp = periodEntries.filter { it.second.optString("type") == "expense" }.sumOf { it.second.optDouble("amount", 0.0) }
+            val allRev = periodEntries.filter { it.second.optString("type") == "income" }.sumOf { it.second.optDouble("amount", 0.0) }
+            val allNet = allRev - allExp
+            AlertDialog(
+                onDismissRequest = { showAllCropsSummary = false },
+                title = { Text(tr("\uD83D\uDCCA صافي ربح كل المحاصيل", "\uD83D\uDCCA All Crops Profit Summary")) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))) {
+                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(tr("المصروفات الكلية: ${fmt(allExp, ar, 0)} ج.م", "Total Exp: ${fmt(allExp, ar, 0)} EGP"))
+                                Text(tr("المبيعات الكلية: ${fmt(allRev, ar, 0)} ج.م", "Total Sales: ${fmt(allRev, ar, 0)} EGP"))
+                                Text(
+                                    tr("صافي الربح الكلي: ${fmt(allNet, ar, 0)} ج.م", "Total Net: ${fmt(allNet, ar, 0)} EGP"),
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (allNet >= 0) Color(0xFF1B5E3F) else Color(0xFFC93B3B)
+                                )
+                            }
+                        }
+                        crops.forEach { c ->
+                            val cid = c.getString("id")
+                            val cList = periodEntries.filter { it.second.optString("crop") == cid }
+                            if (cList.isNotEmpty()) {
+                                val ce = cList.filter { it.second.optString("type") == "expense" }.sumOf { it.second.optDouble("amount", 0.0) }
+                                val cr = cList.filter { it.second.optString("type") == "income" }.sumOf { it.second.optDouble("amount", 0.0) }
+                                val cn = cr - ce
+                                OutlinedCard(Modifier.fillMaxWidth().clickable {
+                                    filterCropId = cid
+                                    selectedCrop = cid
+                                    showAllCropsSummary = false
+                                }) {
+                                    Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text("${c.getString("icon")} ${c.getString(lang())}", fontWeight = FontWeight.Bold)
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text(tr("صرف: ${fmt(ce, ar, 0)} | بيع: ${fmt(cr, ar, 0)}", "E:${fmt(ce, ar, 0)} S:${fmt(cr, ar, 0)}"), style = MaterialTheme.typography.labelSmall)
+                                            Text(tr("صافي: ${fmt(cn, ar, 0)} ج", "Net: ${fmt(cn, ar, 0)}"), fontWeight = FontWeight.Bold, color = if (cn >= 0) Color(0xFF1B5E3F) else Color(0xFFC93B3B), style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton({ showAllCropsSummary = false }) { Text(tr("إغلاق", "Close")) } }
+            )
+        }
 
         if (editingIndex != null) {
             AlertDialog(
@@ -2278,31 +2413,27 @@ class MainActivity : ComponentActivity() {
                             editAmount, { editAmount = it },
                             label = { Text(tr("المبلغ (ج.م)", "Amount (EGP)")) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
+                            singleLine = true, modifier = Modifier.fillMaxWidth()
                         )
                     }
                 },
                 confirmButton = {
-                    Button(
-                        enabled = editAmount.num() > 0,
-                        onClick = {
-                            val idx = editingIndex ?: return@Button
-                            val arr = loadLedger()
-                            if (idx in 0 until arr.length()) {
-                                val old = arr.getJSONObject(idx)
-                                old.put("type", if (editIsExpense) "expense" else "income")
-                                old.put("crop", editCrop)
-                                old.put("title", editTitle.ifBlank { if (editIsExpense) tr("مصروف عام", "Expense") else tr("مبيعات", "Sale") })
-                                old.put("amount", editAmount.num())
-                                arr.put(idx, old)
-                                saveLedger(arr)
-                                entries = arr.objects()
-                                onChanged()
-                            }
-                            editingIndex = null
+                    Button(enabled = editAmount.num() > 0, onClick = {
+                        val idx = editingIndex ?: return@Button
+                        val arr = loadLedger()
+                        if (idx in 0 until arr.length()) {
+                            val old = arr.getJSONObject(idx)
+                            old.put("type", if (editIsExpense) "expense" else "income")
+                            old.put("crop", editCrop)
+                            old.put("title", editTitle.ifBlank { if (editIsExpense) tr("مصروف عام", "Expense") else tr("مبيعات", "Sale") })
+                            old.put("amount", editAmount.num())
+                            arr.put(idx, old)
+                            saveLedger(arr)
+                            entries = arr.objects()
+                            onChanged()
                         }
-                    ) { Text(tr("حفظ التعديل", "Save")) }
+                        editingIndex = null
+                    }) { Text(tr("حفظ التعديل", "Save")) }
                 },
                 dismissButton = { TextButton({ editingIndex = null }) { Text(tr("إلغاء", "Cancel")) } }
             )
@@ -2310,66 +2441,34 @@ class MainActivity : ComponentActivity() {
 
         if (showMergeDialog && selectedForMerge.size >= 2) {
             val mergeObjs = selectedForMerge.mapNotNull { entries.getOrNull(it) }
-            val hasMixedTypes = mergeObjs.map { it.optString("type") }.distinct().size > 1
             val mergedTotal = mergeObjs.sumOf { it.optDouble("amount", 0.0) }
             val firstCrop = mergeObjs.firstOrNull()?.optString("crop") ?: (crops.firstOrNull()?.getString("id") ?: "orange")
             val firstTs = mergeObjs.maxOfOrNull { it.optLong("ts", System.currentTimeMillis()) } ?: System.currentTimeMillis()
-
             AlertDialog(
                 onDismissRequest = { showMergeDialog = false },
-                title = { Text(tr("دمج ${digits(mergeObjs.size.toString(), ar)} عمليات", "Merge ${mergeObjs.size} Entries")) },
+                title = { Text(tr("دمج ${mergeObjs.size} عمليات", "Merge ${mergeObjs.size} Entries")) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (hasMixedTypes) {
-                            Text(
-                                tr("\u26a0\ufe0f خلي بالك: إنت محدد مصروفات ومبيعات مع بعض. اختر النوع اللي يتسجل بيه المجموع، أو الغي التحديد.",
-                                    "\u26a0\ufe0f Mixed expenses and sales selected. Choose type for merged entry."),
-                                color = Color(0xFFC93B3B),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(mergeType == "expense", { mergeType = "expense" }, { Text(tr("مصروف", "Expense")) })
                             FilterChip(mergeType == "income", { mergeType = "income" }, { Text(tr("بيع / إنتاج", "Sale")) })
                         }
-                        OutlinedTextField(
-                            value = mergeName,
-                            onValueChange = { mergeName = it },
-                            label = { Text(tr("الاسم الموحد بعد الدمج", "Merged item name")) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text(
-                            tr("الإجمالي المجمّع: ", "Combined Total: ") + fmt(mergedTotal, ar, 0) + tr(" ج.م", " EGP"),
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        OutlinedTextField(mergeName, { mergeName = it }, label = { Text(tr("الاسم الموحد بعد الدمج", "Merged name")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Text(tr("الإجمالي المجمّع: ${fmt(mergedTotal, ar, 0)} ج.م", "Total: ${fmt(mergedTotal, ar, 0)} EGP"), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     }
                 },
                 confirmButton = {
-                    Button(
-                        enabled = mergeName.isNotBlank() && mergedTotal > 0,
-                        onClick = {
-                            val toRemove = selectedForMerge.toSet()
-                            val arr = loadLedger()
-                            val newArr = JSONArray()
-                            for (i in 0 until arr.length()) {
-                                if (i !in toRemove) newArr.put(arr.getJSONObject(i))
-                            }
-                            newArr.put(JSONObject()
-                                .put("type", mergeType)
-                                .put("crop", firstCrop)
-                                .put("title", mergeName.trim())
-                                .put("amount", mergedTotal)
-                                .put("ts", firstTs))
-                            saveLedger(newArr)
-                            entries = newArr.objects()
-                            selectedForMerge.clear()
-                            mergeMode = false
-                            showMergeDialog = false
-                            onChanged()
-                        }
-                    ) { Text(tr("تأكيد الدمج", "Merge")) }
+                    Button(enabled = mergeName.isNotBlank() && mergedTotal > 0, onClick = {
+                        val toRemove = selectedForMerge.toSet()
+                        val arr = loadLedger()
+                        val newArr = JSONArray()
+                        for (i in 0 until arr.length()) if (i !in toRemove) newArr.put(arr.getJSONObject(i))
+                        newArr.put(JSONObject().put("type", mergeType).put("crop", firstCrop).put("title", mergeName.trim()).put("amount", mergedTotal).put("ts", firstTs))
+                        saveLedger(newArr)
+                        entries = newArr.objects()
+                        selectedForMerge.clear(); mergeMode = false; showMergeDialog = false
+                        onChanged()
+                    }) { Text(tr("تأكيد الدمج", "Merge")) }
                 },
                 dismissButton = { TextButton({ showMergeDialog = false }) { Text(tr("إلغاء", "Cancel")) } }
             )
@@ -2377,27 +2476,22 @@ class MainActivity : ComponentActivity() {
 
         if (showCloseYear) {
             val yearLabel = if (selectedYear == 0) tr("كل السنوات", "All years") else selectedYear.toString()
-            val monthLabel = if (selectedMonth == 0) "" else tr(" — شهر $selectedMonth", " — Month $selectedMonth")
+            val cropLabel = if (filterCropId == "all") tr("كل المحاصيل", "All crops") else crops.firstOrNull { it.getString("id") == filterCropId }?.optString(lang()) ?: filterCropId
             AlertDialog(
                 onDismissRequest = { showCloseYear = false },
-                title = { Text(tr("تقفيل حساب $yearLabel$monthLabel", "Summary ($yearLabel$monthLabel)")) },
+                title = { Text(tr("تقفيل حساب $cropLabel ($yearLabel)", "Summary")) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(tr("عدد العمليات المسجلة: ", "Entries count: ") + digits(filtered.size.toString(), ar))
-                        Text(tr("إجمالي المصروفات: ", "Total Expenses: ") + fmt(totalExp, ar, 0) + tr(" ج.م", " EGP"))
-                        Text(tr("إجمالي المبيعات: ", "Total Sales: ") + fmt(totalRev, ar, 0) + tr(" ج.م", " EGP"))
-                        Text(
-                            tr("صافي الربح: ", "Net Profit: ") + fmt(profit, ar, 0) + tr(" ج.م", " EGP"),
-                            fontWeight = FontWeight.Bold,
-                            color = if (profit >= 0) Color(0xFF1B5E3F) else Color(0xFFC93B3B)
-                        )
+                        Text(tr("المصروفات: ${fmt(totalExp, ar, 0)} ج.م", "Expenses: ${fmt(totalExp, ar, 0)} EGP"))
+                        Text(tr("المبيعات: ${fmt(totalRev, ar, 0)} ج.م", "Sales: ${fmt(totalRev, ar, 0)} EGP"))
+                        Text(tr("صافي الربح: ${fmt(profit, ar, 0)} ج.م", "Net Profit: ${fmt(profit, ar, 0)} EGP"), fontWeight = FontWeight.Bold, color = if (profit >= 0) Color(0xFF1B5E3F) else Color(0xFFC93B3B))
                     }
                 },
                 confirmButton = {
                     Button(onClick = {
                         val summary = tr(
-                            "تقفيل حسابات المزرعة ($yearLabel$monthLabel)\nالمصروفات: ${fmt(totalExp, ar, 0)} ج.م\nالمبيعات: ${fmt(totalRev, ar, 0)} ج.م\nصافي الربح: ${fmt(profit, ar, 0)} ج.م",
-                            "Farm Summary ($yearLabel$monthLabel)\nExpenses: ${fmt(totalExp, ar, 0)} EGP\nSales: ${fmt(totalRev, ar, 0)} EGP\nNet Profit: ${fmt(profit, ar, 0)} EGP"
+                            "تقفيل حساب $cropLabel ($yearLabel)\nالمصروفات: ${fmt(totalExp, ar, 0)} ج.م\nالمبيعات: ${fmt(totalRev, ar, 0)} ج.م\nصافي الربح: ${fmt(profit, ar, 0)} ج.م",
+                            "Summary $cropLabel ($yearLabel)\nExpenses: ${fmt(totalExp, ar, 0)}\nSales: ${fmt(totalRev, ar, 0)}\nNet: ${fmt(profit, ar, 0)} EGP"
                         )
                         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, summary), null))
                     }) { Text(tr("مشاركة واتساب", "Share")) }
@@ -2407,65 +2501,60 @@ class MainActivity : ComponentActivity() {
         }
 
         ModalBottomSheet(onDismissRequest = onDismiss) {
-            Column(
-                Modifier.padding(20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(tr("\uD83D\uDCB0 دفتر المصروفات والإنتاج", "\uD83D\uDCB0 Farm Ledger & Profit"),
-                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Column(Modifier.padding(20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(tr("\uD83D\uDCB0 دفتر المصروفات والإنتاج", "\uD83D\uDCB0 Farm Ledger & Profit"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
 
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selectedYear == 0, { selectedYear = 0; selectedForMerge.clear() }, { Text(tr("كل السنوات", "All years")) })
-                    years.forEach { y ->
-                        FilterChip(selectedYear == y, { selectedYear = y; selectedForMerge.clear() }, { Text(digits(y.toString(), ar)) })
-                    }
+                Button(onClick = { showAllCropsSummary = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(tr("\uD83D\uDCCA عرض صافي الربح الكلي لكل المحاصيل", "\uD83D\uDCCA Total Profit Across All Crops"))
                 }
 
+                // Crop table filter bar
+                Text(tr("عرض جدول محصول معيّن:", "Filter by crop table:"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selectedMonth == 0, { selectedMonth = 0; selectedForMerge.clear() }, { Text(tr("كل الشهور", "All months")) })
-                    for (m in 1..12) {
-                        FilterChip(selectedMonth == m, { selectedMonth = m; selectedForMerge.clear() }, { Text(tr("شهر ${digits(m.toString(), ar)}", "M$m")) })
-                    }
-                }
-
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f))) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(tr("إجمالي المصروفات: ", "Total Expenses: ") + fmt(totalExp, ar, 0) + tr(" ج.م", " EGP"))
-                        Text(tr("إجمالي المبيعات: ", "Total Sales: ") + fmt(totalRev, ar, 0) + tr(" ج.م", " EGP"))
-                        Text(
-                            tr("صافي الربح: ", "Net Profit: ") + fmt(profit, ar, 0) + tr(" ج.م", " EGP"),
-                            fontWeight = FontWeight.Bold,
-                            color = if (profit >= 0) Color(0xFF1B5E3F) else Color(0xFFC93B3B)
+                    FilterChip(filterCropId == "all", { filterCropId = "all"; selectedForMerge.clear() }, { Text(tr("الكل", "All")) })
+                    crops.forEach { c ->
+                        val cid = c.getString("id")
+                        FilterChip(
+                            filterCropId == cid,
+                            { filterCropId = cid; selectedCrop = cid; selectedForMerge.clear() },
+                            { Text(c.getString("icon") + " " + c.getString(lang())) }
                         )
                     }
                 }
 
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { showCloseYear = true }, modifier = Modifier.weight(1f)) {
-                        Text(tr("\uD83D\uDCCA تقفيل / تقرير", "\uD83D\uDCCA Close / Report"), maxLines = 1)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selectedYear == 0, { selectedYear = 0; selectedForMerge.clear() }, { Text(tr("كل السنوات", "All years")) })
+                    years.forEach { y -> FilterChip(selectedYear == y, { selectedYear = y; selectedForMerge.clear() }, { Text(digits(y.toString(), ar)) }) }
+                }
+
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selectedMonth == 0, { selectedMonth = 0; selectedForMerge.clear() }, { Text(tr("كل الشهور", "All months")) })
+                    for (m in 1..12) FilterChip(selectedMonth == m, { selectedMonth = m; selectedForMerge.clear() }, { Text(tr("شهر ${digits(m.toString(), ar)}", "M$m")) })
+                }
+
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f))) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(tr("المصروفات: ${fmt(totalExp, ar, 0)} ج.م", "Expenses: ${fmt(totalExp, ar, 0)} EGP"))
+                        Text(tr("المبيعات: ${fmt(totalRev, ar, 0)} ج.م", "Sales: ${fmt(totalRev, ar, 0)} EGP"))
+                        Text(tr("صافي الربح: ${fmt(profit, ar, 0)} ج.م", "Net Profit: ${fmt(profit, ar, 0)} EGP"), fontWeight = FontWeight.Bold, color = if (profit >= 0) Color(0xFF1B5E3F) else Color(0xFFC93B3B))
                     }
-                    OutlinedButton(
-                        onClick = {
-                            mergeMode = !mergeMode
-                            if (!mergeMode) selectedForMerge.clear()
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(if (mergeMode) tr("إلغاء الدمج", "Cancel Merge") else tr("\uD83D\uDD17 تحديد للدمج", "\uD83D\uDD17 Select to Merge"), maxLines = 1)
+                }
+
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { showCloseYear = true }, modifier = Modifier.weight(1f)) { Text(tr("\uD83D\uDCCA تقفيل / تقرير", "\uD83D\uDCCA Close"), maxLines = 1) }
+                    OutlinedButton(onClick = { mergeMode = !mergeMode; if (!mergeMode) selectedForMerge.clear() }, modifier = Modifier.weight(1f)) {
+                        Text(if (mergeMode) tr("إلغاء الدمج", "Cancel") else tr("\uD83D\uDD17 دمج داخل الجدول", "\uD83D\uDD17 Merge"), maxLines = 1)
                     }
                 }
 
                 if (mergeMode && selectedForMerge.size >= 2) {
-                    Button(
-                        onClick = {
-                            val first = entries.getOrNull(selectedForMerge.first())
-                            mergeName = first?.optString("title") ?: ""
-                            mergeType = first?.optString("type") ?: "expense"
-                            showMergeDialog = true
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(tr("دمج المحدد (${digits(selectedForMerge.size.toString(), ar)} عمليات)", "Merge Selected (${selectedForMerge.size})"))
+                    Button(onClick = {
+                        val first = entries.getOrNull(selectedForMerge.first())
+                        mergeName = first?.optString("title") ?: ""
+                        mergeType = first?.optString("type") ?: "expense"
+                        showMergeDialog = true
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Text(tr("دمج المحدد (${selectedForMerge.size} عمليات)", "Merge Selected (${selectedForMerge.size})"))
                     }
                 }
 
@@ -2480,37 +2569,18 @@ class MainActivity : ComponentActivity() {
                             FilterChip(selectedCrop == cid, { selectedCrop = cid }, { Text(c.getString("icon") + " " + c.getString(lang())) })
                         }
                     }
-                    OutlinedTextField(title, { title = it }, label = { Text(tr("البيان (مثال: رشة نحاس / راتب عمال / بيع)", "Note (e.g. Copper spray / Labor / Sale)")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(
-                        amount, { amount = it },
-                        label = { Text(tr("المبلغ (ج.م)", "Amount (EGP)")) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth(), singleLine = true
-                    )
-                    Button(
-                        enabled = amount.num() > 0,
-                        onClick = {
-                            val arr = loadLedger()
-                            arr.put(JSONObject()
-                                .put("type", if (isExpense) "expense" else "income")
-                                .put("crop", selectedCrop)
-                                .put("title", title.ifBlank { if (isExpense) tr("مصروف عام", "Expense") else tr("مبيعات", "Sale") })
-                                .put("amount", amount.num())
-                                .put("ts", System.currentTimeMillis()))
-                            saveLedger(arr)
-                            entries = arr.objects()
-                            title = ""; amount = ""
-                            onChanged()
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(tr("إضافة للسجل", "Add Entry")) }
+                    OutlinedTextField(title, { title = it }, label = { Text(tr("البيان (مثال: رشة نحاس / بيع)", "Note")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(amount, { amount = it }, label = { Text(tr("المبلغ (ج.م)", "Amount (EGP)")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    Button(enabled = amount.num() > 0, onClick = {
+                        val arr = loadLedger()
+                        arr.put(JSONObject().put("type", if (isExpense) "expense" else "income").put("crop", selectedCrop).put("title", title.ifBlank { if (isExpense) tr("مصروف عام", "Expense") else tr("مبيعات", "Sale") }).put("amount", amount.num()).put("ts", System.currentTimeMillis()))
+                        saveLedger(arr); entries = arr.objects(); title = ""; amount = ""; onChanged()
+                    }, modifier = Modifier.fillMaxWidth()) { Text(tr("إضافة للسجل", "Add Entry")) }
                 }
 
                 HorizontalDivider()
-                Text(tr("عرض العمليات (${digits(filtered.size.toString(), ar)})", "Entries (${filtered.size})"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                if (filtered.isEmpty()) {
-                    Text(tr("مفيش عمليات مسجلة في الفترة دي.", "No entries recorded in this period."), style = MaterialTheme.typography.bodySmall)
-                }
+                Text(tr("جدول العمليات (${filtered.size})", "Table Entries (${filtered.size})"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                if (filtered.isEmpty()) Text(tr("مفيش عمليات مسجلة في الجدول ده.", "No entries in this table."), style = MaterialTheme.typography.bodySmall)
                 filtered.reversed().forEach { (origIdx, e) ->
                     val sign = if (e.optString("type") == "expense") "-" else "+"
                     val color = if (e.optString("type") == "expense") Color(0xFFC93B3B) else Color(0xFF1B5E3F)
@@ -2518,22 +2588,13 @@ class MainActivity : ComponentActivity() {
                     val dateStr = formatEntryDate(e.optLong("ts", 0L))
                     val checked = origIdx in selectedForMerge
                     Row(
-                        Modifier.fillMaxWidth()
-                            .clickable(enabled = mergeMode) {
-                                if (checked) selectedForMerge.remove(origIdx) else selectedForMerge.add(origIdx)
-                            }
-                            .padding(vertical = 4.dp),
+                        Modifier.fillMaxWidth().clickable(enabled = mergeMode) {
+                            if (checked) selectedForMerge.remove(origIdx) else selectedForMerge.add(origIdx)
+                        }.padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (mergeMode) {
-                            Checkbox(
-                                checked = checked,
-                                onCheckedChange = { on ->
-                                    if (on) { if (!checked) selectedForMerge.add(origIdx) } else selectedForMerge.remove(origIdx)
-                                }
-                            )
-                        }
+                        if (mergeMode) Checkbox(checked = checked, onCheckedChange = { on -> if (on) { if (!checked) selectedForMerge.add(origIdx) } else selectedForMerge.remove(origIdx) })
                         Column(Modifier.weight(1f)) {
                             Text("$cropIcon ${e.optString("title")}", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                             if (dateStr.isNotEmpty()) Text(dateStr, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
@@ -2541,24 +2602,15 @@ class MainActivity : ComponentActivity() {
                         Text("$sign${fmt(e.optDouble("amount"), ar, 0)}" + tr(" ج", " EGP"), color = color, fontWeight = FontWeight.Bold)
                         if (!mergeMode) {
                             IconButton(onClick = {
-                                editingIndex = origIdx
-                                editTitle = e.optString("title")
+                                editingIndex = origIdx; editTitle = e.optString("title")
                                 editAmount = e.optDouble("amount", 0.0).let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }
-                                editIsExpense = e.optString("type") == "expense"
-                                editCrop = e.optString("crop", crops.firstOrNull()?.getString("id") ?: "orange")
-                            }, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.Default.Edit, contentDescription = tr("تعديل", "Edit"), modifier = Modifier.size(18.dp))
-                            }
+                                editIsExpense = e.optString("type") == "expense"; editCrop = e.optString("crop", crops.firstOrNull()?.getString("id") ?: "orange")
+                            }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.Edit, null, modifier = Modifier.size(18.dp)) }
                             IconButton(onClick = {
-                                val arr = loadLedger()
-                                val newArr = JSONArray()
+                                val arr = loadLedger(); val newArr = JSONArray()
                                 for (i in 0 until arr.length()) if (i != origIdx) newArr.put(arr.getJSONObject(i))
-                                saveLedger(newArr)
-                                entries = newArr.objects()
-                                onChanged()
-                            }, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.Default.Delete, contentDescription = tr("حذف", "Delete"), tint = Color(0xFFC93B3B), modifier = Modifier.size(18.dp))
-                            }
+                                saveLedger(newArr); entries = newArr.objects(); onChanged()
+                            }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.Delete, null, tint = Color(0xFFC93B3B), modifier = Modifier.size(18.dp)) }
                         }
                     }
                 }
@@ -2576,21 +2628,15 @@ class MainActivity : ComponentActivity() {
             title = { Text(tr("\uD83D\uDCBE نسخ احتياطي واسترجاع", "\uD83D\uDCBE Backup & Restore")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(tr("انسخ النص ده واحفظه عندك، أو الصق نسخة قديمة واضغط «استرجاع». (ملف عقل التطبيق له نسخ واسترجاع خاص على Google Drive من إعدادات الترس ← عقل التطبيق).", "Copy this JSON to save your data, or paste an old backup and tap Restore."), style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(
-                        value = jsonText,
-                        onValueChange = { jsonText = it },
-                        modifier = Modifier.fillMaxWidth().height(170.dp),
-                        textStyle = MaterialTheme.typography.bodySmall
-                    )
+                    Text(tr("انسخ النص ده واحفظه عندك، أو الصق نسخة قديمة واضغط «استرجاع».", "Copy this JSON to save your data, or paste an old backup and tap Restore."), style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(value = jsonText, onValueChange = { jsonText = it }, modifier = Modifier.fillMaxWidth().height(170.dp), textStyle = MaterialTheme.typography.bodySmall)
                     if (status.isNotEmpty()) Text(status, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                 }
             },
             confirmButton = {
                 Button(onClick = {
                     val ok = importPrefsJson(jsonText)
-                    status = if (ok) tr("\u2705 تم الاسترجاع بنجاح", "\u2705 Restored successfully")
-                    else tr("\u26a0\ufe0f النص غير صالح", "\u26a0\ufe0f Invalid JSON")
+                    status = if (ok) tr("\u2705 تم الاسترجاع بنجاح", "\u2705 Restored successfully") else tr("\u26a0\ufe0f النص غير صالح", "\u26a0\ufe0f Invalid JSON")
                 }) { Text(tr("استرجاع", "Restore")) }
             },
             dismissButton = {
@@ -2605,21 +2651,23 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    fun Block(c: JSONObject, open: () -> Unit) {
+    fun Block(c: JSONObject, open: () -> Unit, onDeleteCustom: (() -> Unit)? = null) {
         val id = c.getString("id")
         val month = today.get(Calendar.MONTH) + 1
         val year = today.get(Calendar.YEAR)
         val owned = prefs().getStringSet("var_$id", emptySet()) ?: emptySet()
-        val all = c.getJSONArray("plan").objects() + c.getJSONArray("extras").objects().filter { it.getString("variety") in owned }
-        val due = all.filter { it.getInt("month") == month }
-        val done = due.count { prefs().getBoolean("done_${year}_${id}_${month}_${it.getString("en")}", false) }
+        val all = c.optJSONArray("plan")?.objects().orEmpty() + c.optJSONArray("extras")?.objects().orEmpty().filter { it.optString("variety") in owned }
+        val due = all.filter { it.optInt("month") == month }
+        val done = due.count { prefs().getBoolean("done_${year}_${id}_${month}_${it.optString("en")}", false) }
         val progress = if (due.isEmpty()) 1f else done.toFloat() / due.size.toFloat()
+        val mode = prefs().getString("crop_mode_$id", "mature") ?: "mature"
 
         val colors = when (id) {
             "orange" -> listOf(Color(0xFF7C2D12), Color(0xFFD97706))
             "mandarin" -> listOf(Color(0xFF7C2D12), Color(0xFF15803D))
             "mango" -> listOf(Color(0xFF14532D), Color(0xFFA16207))
-            else -> listOf(Color(0xFF064E3B), Color(0xFF16A34A))
+            "banana" -> listOf(Color(0xFF064E3B), Color(0xFF16A34A))
+            else -> listOf(Color(0xFF1E3A8A), Color(0xFF0F766E))
         }
         Column(
             Modifier.fillMaxWidth()
@@ -2628,16 +2676,24 @@ class MainActivity : ComponentActivity() {
                 .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(24.dp))
                 .clickable(onClick = open)
                 .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(c.getString(lang()), color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    val badge = if (due.isEmpty()) tr("مفيش مهام الشهر ده", "No tasks this month")
-                    else tr("مكتمل $done من ${due.size} للشهر", "$done / ${due.size} done this month")
+                    val modeTag = if (mode == "planting") tr("🌱 وضع: لسه هزرع", "🌱 New planting") else tr("🌳 وضع: شجر مثمر", "🌳 Mature")
+                    val badge = if (due.isEmpty()) "$modeTag • " + tr("مفيش مهام الشهر ده", "No tasks")
+                    else "$modeTag • " + tr("مكتمل $done من ${due.size}", "$done / ${due.size}")
                     Text(badge, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium)
                 }
-                Text(c.getString("icon"), style = MaterialTheme.typography.displayMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onDeleteCustom != null) {
+                        IconButton(onClick = onDeleteCustom) {
+                            Icon(Icons.Default.Delete, null, tint = Color.White.copy(alpha = 0.85f))
+                        }
+                    }
+                    Text(c.getString("icon"), style = MaterialTheme.typography.displayMedium)
+                }
             }
             LinearProgressIndicator(
                 progress = { progress },
@@ -2652,10 +2708,22 @@ class MainActivity : ComponentActivity() {
     fun Detail(c: JSONObject, onBrainUpdated: () -> Unit) {
         val ctx = this@MainActivity
         val scope = rememberCoroutineScope()
+        val ar = lang() == "ar"
         val id = c.getString("id")
         val cAr = c.getString("ar")
         val cEn = c.getString("en")
         val month = today.get(Calendar.MONTH) + 1
+
+        // Mode toggle: "mature" (producing trees) vs "planting" (starting from scratch)
+        var cropMode by remember(id) { mutableStateOf(prefs().getString("crop_mode_$id", "mature") ?: "mature") }
+        var varietyCount by remember(id) { mutableIntStateOf(prefs().getInt("plant_vcount_$id", 1)) }
+        var plantBusy by remember { mutableStateOf(false) }
+        var plantPlanText by remember(id) { mutableStateOf(prefs().getString("plant_plan_$id", "") ?: "") }
+        var plantErr by remember { mutableStateOf("") }
+
+        // Soil fertilization tracker (asks once, then runs automatically)
+        var fertSavedYears by remember(id) { mutableStateOf(prefs().getInt("fert_years_$id", -1)) }
+
         var full by rememberSaveable { mutableStateOf(false) }
         var low by remember { mutableStateOf(prefs().getBoolean("low_$id", false)) }
         var young by remember { mutableStateOf(prefs().getBoolean("young_$id", false)) }
@@ -2679,6 +2747,112 @@ class MainActivity : ComponentActivity() {
             )
         }
 
+        // Mode switcher always accessible at the top (so user can switch back anytime)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = cropMode == "mature",
+                onClick = { cropMode = "mature"; save("crop_mode_$id", "mature") },
+                label = { Text(tr("\uD83C\uDF33 شجر مثمر (خطة سنوية)", "\uD83C\uDF33 Mature Trees")) },
+                modifier = Modifier.weight(1f)
+            )
+            FilterChip(
+                selected = cropMode == "planting",
+                onClick = { cropMode = "planting"; save("crop_mode_$id", "planting") },
+                label = { Text(tr("\uD83C\uDF31 لسه هزرع (تأسيس)", "\uD83C\uDF31 New Planting")) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        FarmCard(farm, c.getString(lang()), ar) {
+            farm = it
+            save("area_f_$id", it.feddan); save("area_k_$id", it.kirat)
+            save("trees_$id", it.trees); save("tank_l_$id", it.tank); save("water_l_$id", it.water)
+        }
+
+        // Soil fertilization section
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF78350F).copy(alpha = 0.12f)),
+            border = BorderStroke(1.dp, Color(0xFFD97706).copy(alpha = 0.35f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(tr("\uD83E\uDD1A التسميد الأرضي للتربة", "\uD83E\uDD1A Soil Fertilization"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                if (fertSavedYears < 0) {
+                    Text(tr("سؤال مرة واحدة فقط: آخر مرة سمّدت الأرض سماد بلدي/أرضي كانت من كام سنة؟", "One-time setup: years since last soil manure?"), style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0 to tr("أقل من سنة", "<1 yr"), 1 to tr("سنة", "1 yr"), 2 to tr("سنتين+", "2+ yrs")).forEach { (y, lbl) ->
+                            FilterChip(false, {
+                                fertSavedYears = y
+                                prefs().edit().putInt("fert_years_$id", y).apply()
+                            }, { Text(lbl) })
+                        }
+                    }
+                } else {
+                    Text(fertilizerRecommendation(fertSavedYears, month, ar), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { fertSavedYears = -1; prefs().edit().remove("fert_years_$id").apply() }) {
+                        Text(tr("تحديث آخر ميعاد تسميد", "Update last fertilization"))
+                    }
+                }
+            }
+        }
+
+        if (cropMode == "planting") {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1B5E3F).copy(alpha = 0.12f)),
+                border = BorderStroke(1.dp, Color(0xFF3DA35D).copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(tr("\uD83C\uDF31 خطة تأسيس وزراعة $cAr من الصفر", "\uD83C\uDF31 New Planting Plan: $cAr"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text(typicalFruitingYears(id, ar), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    Text(tr("هتزرع كام صنف في المساحة (${fmt(farm.area, ar, 2)} فدان)؟", "How many varieties?"), style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(1, 2, 3).forEach { cnt ->
+                            FilterChip(
+                                selected = varietyCount == cnt,
+                                onClick = { varietyCount = cnt; prefs().edit().putInt("plant_vcount_$id", cnt).apply() },
+                                label = { Text(tr("$cnt صنف", "$cnt")) }
+                            )
+                        }
+                    }
+                    Button(
+                        enabled = !plantBusy,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            plantBusy = true; plantErr = ""
+                            val prompt = "أنت مهندس زراعي مصري خبير. عايز أزرع $cAr من البداية على مساحة ${fmt(farm.area, false, 2)} فدان (أرض طينية ومياه نيل). " +
+                                "عدد الأصناف المطلوبة: $varietyCount صنف. " +
+                                "اكتب خطة تأسيس شاملة ومرتبة وواضحة للمبتدئ تشمل: " +
+                                "1) أفضل $varietyCount أصناف في مصر مع تقسيم الفدان بينهم. " +
+                                "2) المسافة بين الأشجار وعدد الشتلات المطلوب تقريباً. " +
+                                "3) طريقة تجهيز الجورة والغرس والري الأسبوعي في السنة الأولى. " +
+                                "4) جدول تسميد ورش وقائي مبسط حتى يثمر. " +
+                                "5) التكلفة التقديرية التقريبية وميعاد أول إنتاج متوقع."
+                            scope.launch {
+                                val res = AiRouter.askText(ctx, prompt)
+                                plantBusy = false
+                                if (res.ok) {
+                                    plantPlanText = res.text
+                                    save("plant_plan_$id", res.text)
+                                } else {
+                                    plantErr = res.error
+                                }
+                            }
+                        }
+                    ) {
+                        Text(if (plantBusy) tr("جارٍ إعداد خطة المهندس...", "Generating plan...") else tr("\u2728 اعملّي خطة تأسيس كاملة بالـ AI", "\u2728 Generate Planting Plan (AI)"))
+                    }
+                    if (plantErr.isNotBlank()) Text(plantErr, color = Color(0xFFC93B3B), style = MaterialTheme.typography.labelSmall)
+                    if (plantPlanText.isNotBlank()) {
+                        HorizontalDivider()
+                        Text(plantPlanText, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            return
+        }
+
+        // --- Mature Tree Annual Plan ---
         alerts.take(2).forEach { a ->
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFFD97706).copy(alpha = 0.14f)),
@@ -2693,16 +2867,13 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(tr("\u2728 تحديث ذكي لأنسب رشة (نص قصير)", "\u2728 Smart Spray Suggestion (Low Tokens)"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(
                     value = newSymptom,
                     onValueChange = { newSymptom = it },
-                    label = { Text(tr("لاحظت عرض/مرض جديد بعد آخر رشة؟ (اختياري)", "New symptom noticed? (optional)")) },
+                    label = { Text(tr("لاحظت عرض/مرض جديد بعد آخر رشة؟ (اختياري)", "New symptom noticed?")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -2720,7 +2891,7 @@ class MainActivity : ComponentActivity() {
                             (if (newSymptom.isNotBlank()) "عرض جديد لاحظته: $newSymptom. " else "") +
                             (if (alertTitles.isNotBlank()) "تنبيهات شائعة: $alertTitles. " else "") +
                             (if (recentLearned.isNotBlank()) "خبرة سابقة: $recentLearned. " else "") +
-                            "اقترح بإيجاز (3–4 سطور): أنسب رشة وقائية/علاجية الآن، أنسب توقيت في اليوم، وأهم تحذير."
+                            "اقترح بإيجاز (3–4 سطور): أنسب رشة وقائية/علاجية الآن وأحدث بديل معروف، أنسب توقيت في اليوم، وأهم تحذير."
                         scope.launch {
                             val res = AiRouter.askText(ctx, prompt)
                             adviceBusy = false
@@ -2731,14 +2902,9 @@ class MainActivity : ComponentActivity() {
                                         ctx,
                                         BrainEntry(
                                             id = UUID.randomUUID().toString(),
-                                            crop = cAr,
-                                            disease = newSymptom.trim(),
-                                            symptoms = newSymptom.trim(),
-                                            treatment = res.text.take(300),
-                                            activeIngredient = "",
-                                            source = "ai",
-                                            provider = res.providerUsed,
-                                            ts = System.currentTimeMillis()
+                                            crop = cAr, disease = newSymptom.trim(), symptoms = newSymptom.trim(),
+                                            treatment = res.text.take(300), activeIngredient = "",
+                                            source = "ai", provider = res.providerUsed, ts = System.currentTimeMillis()
                                         )
                                     )
                                 }
@@ -2750,12 +2916,8 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                ) {
-                    Text(if (adviceBusy) tr("جارٍ التحديث...", "Updating...") else tr("تحديث ذكي حسب الجو والشهر", "Smart Refresh Now"))
-                }
-                if (adviceErr.isNotBlank()) {
-                    Text(adviceErr, color = Color(0xFFC93B3B), style = MaterialTheme.typography.labelSmall)
-                }
+                ) { Text(if (adviceBusy) tr("جارٍ التحديث...", "Updating...") else tr("تحديث ذكي حسب الجو والشهر", "Smart Refresh Now")) }
+                if (adviceErr.isNotBlank()) Text(adviceErr, color = Color(0xFFC93B3B), style = MaterialTheme.typography.labelSmall)
                 savedAdvice?.let { (txt, ts) ->
                     Text(tr("آخر توصية (${AgroBrain.formatTime(ts)}):", "Last advice:"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     Text(txt, style = MaterialTheme.typography.bodySmall)
@@ -2763,24 +2925,15 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        FarmCard(farm, c.getString(lang()), lang() == "ar") {
-            farm = it
-            save("area_f_$id", it.feddan)
-            save("area_k_$id", it.kirat)
-            save("trees_$id", it.trees)
-            save("tank_l_$id", it.tank)
-            save("water_l_$id", it.water)
-        }
-
-        val varieties = c.getJSONArray("varieties")
+        val varieties = c.optJSONArray("varieties") ?: JSONArray()
         for (i in 0 until varieties.length()) {
-            val (ar, en) = varieties.getString(i).split("|")
+            val (vAr, vEn) = varieties.getString(i).split("|")
             Row {
-                Checkbox(en in owned, {
-                    if (it) owned.add(en) else owned.remove(en)
+                Checkbox(vEn in owned, {
+                    if (it) owned.add(vEn) else owned.remove(vEn)
                     prefs().edit().putStringSet("var_$id", owned.toSet()).apply()
                 })
-                Text(tr(ar, en), Modifier.padding(top = 12.dp))
+                Text(tr(vAr, vEn), Modifier.padding(top = 12.dp))
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2788,28 +2941,28 @@ class MainActivity : ComponentActivity() {
             FilterChip(young, { young = !young; prefs().edit().putBoolean("young_$id", young).apply() }, { Text(stringResource(R.string.young)) })
         }
 
-        val all = c.getJSONArray("plan").objects() +
-            c.getJSONArray("extras").objects().filter { it.getString("variety") in owned }
+        val all = c.optJSONArray("plan")?.objects().orEmpty() +
+            c.optJSONArray("extras")?.objects().orEmpty().filter { it.optString("variety") in owned }
         val list = all.filter {
-            it.getInt("month") == month && !(young && it.getBoolean("matureOnly")) &&
-                !(low && it.getString("priority") != "essential")
+            it.optInt("month") == month && !(young && it.optBoolean("matureOnly")) &&
+                !(low && it.optString("priority") != "essential")
         }
         Track(c.getString("icon"), month)
         if (list.isEmpty()) Text(tr("لا يوجد رش مطلوب", "No spray needed"))
-        list.forEach { key(id, it.getString("en")) { SprayCard(id, c.getString("icon"), it, farm, lang() == "ar", low) } }
+        list.forEach { key(id, it.optString("en")) { SprayCard(id, c.getString("icon"), it, farm, ar, low) } }
         OutlinedButton({ full = !full }) { Text(tr("الخطة كاملة", "Full Plan") + if (full) " \u25b2" else " \u25bc") }
         if (full) for (m in 1..12) {
             val items = all.filter {
-                it.getInt("month") == m && !(young && it.getBoolean("matureOnly")) &&
-                    !(low && it.getString("priority") != "essential")
+                it.optInt("month") == m && !(young && it.optBoolean("matureOnly")) &&
+                    !(low && it.optString("priority") != "essential")
             }
             val faded = Modifier.alpha(if (m < month) 0.45f else 1f)
             Text(tr("شهر $m", "Month $m") + if (m > month) " \uD83D\uDD12" else "", faded, style = MaterialTheme.typography.titleSmall)
             if (items.isEmpty()) Text(tr("لا يوجد رش", "No spray needed"), faded)
             items.forEach {
-                val isDone = prefs().getBoolean("done_${today.get(Calendar.YEAR)}_${id}_${m}_${it.getString("en")}", false)
+                val isDone = prefs().getBoolean("done_${today.get(Calendar.YEAR)}_${id}_${m}_${it.optString("en")}", false)
                 val mark = if (isDone) "\u2705" else if (m < month) tr("(لم يُسجّل)", "(not recorded)") else if (m == month) "\u23f3" else ""
-                Text("${it.getString(lang())} $mark", faded)
+                Text("${it.optString(lang())} $mark", faded)
             }
         }
         Text(
@@ -2826,10 +2979,7 @@ class MainActivity : ComponentActivity() {
         val day = today.get(Calendar.DAY_OF_MONTH)
         val days = today.getActualMaximum(Calendar.DAY_OF_MONTH)
         val f = (day.toFloat() / days).coerceIn(0.01f, 0.99f)
-        Text(
-            tr("الشهر $month \u2014 يوم $day من $days", "Month $month, day $day of $days"),
-            style = MaterialTheme.typography.titleLarge
-        )
+        Text(tr("الشهر $month \u2014 يوم $day من $days", "Month $month, day $day of $days"), style = MaterialTheme.typography.titleLarge)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(f).height(10.dp).background(Color(0xFF3DA35D), RoundedCornerShape(5.dp)))
             Text(icon, style = MaterialTheme.typography.headlineSmall)
