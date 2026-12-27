@@ -39,6 +39,11 @@ object AiRouter {
     private const val PREF_USAGE_COUNT = "ai_usage_count"
     private const val PREF_WARNED_DAY = "ai_warned_day"
 
+    private const val PREF_GEMINI_MODEL = "ai_gemini_model"
+    private const val PREF_GITHUB_MODEL = "ai_github_model"
+    private const val PREF_OR_VISION_MODEL = "ai_or_vision_model"
+    private const val PREF_OR_TEXT_MODEL = "ai_or_text_model"
+
     private fun todayKey(): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(Date())
 
@@ -56,7 +61,16 @@ object AiRouter {
             "openrouter" -> PREF_OPENROUTER
             else -> return
         }
-        ctx.prefs().edit().putString(k, key.trim()).apply()
+        val ed = ctx.prefs().edit().putString(k, key.trim())
+        when (provider) {
+            "gemini" -> ed.remove(PREF_GEMINI_MODEL)
+            "github" -> ed.remove(PREF_GITHUB_MODEL)
+            "openrouter" -> {
+                ed.remove(PREF_OR_VISION_MODEL)
+                ed.remove(PREF_OR_TEXT_MODEL)
+            }
+        }
+        ed.apply()
     }
 
     fun getMode(ctx: Context): String = ctx.prefs().getString(PREF_MODE, "auto") ?: "auto"
@@ -120,8 +134,9 @@ object AiRouter {
         nm.notify(9081, notif)
     }
 
-    private fun bitmapToBase64(bitmap: Bitmap): String {
-        val maxDim = 960
+    private fun bitmapToBase64(bitmap: Bitmap, multi: Boolean): String {
+        val maxDim = if (multi) 768 else 960
+        val quality = if (multi) 70 else 78
         val scale = if (bitmap.width > maxDim || bitmap.height > maxDim) {
             maxDim.toFloat() / maxOf(bitmap.width, bitmap.height).toFloat()
         } else 1f
@@ -135,7 +150,7 @@ object AiRouter {
         } else bitmap
 
         val out = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, 78, out)
+        scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
         return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
 
@@ -150,40 +165,33 @@ object AiRouter {
     }
 
     suspend fun askText(ctx: Context, prompt: String): AiResult =
-        withContext(Dispatchers.IO) { execute(ctx, prompt, null) }
+        withContext(Dispatchers.IO) { execute(ctx, prompt, emptyList()) }
 
     suspend fun askVision(ctx: Context, prompt: String, bitmap: Bitmap): AiResult =
-        withContext(Dispatchers.IO) { execute(ctx, prompt, bitmapToBase64(bitmap)) }
+        askVisionMulti(ctx, prompt, listOf(bitmap))
 
-    private fun execute(ctx: Context, prompt: String, base64Jpeg: String?): AiResult {
+    suspend fun askVisionMulti(ctx: Context, prompt: String, bitmaps: List<Bitmap>): AiResult =
+        withContext(Dispatchers.IO) {
+            val trimmed = bitmaps.take(8)
+            val multi = trimmed.size > 1
+            val encoded = trimmed.map { bitmapToBase64(it, multi) }
+            execute(ctx, prompt, encoded)
+        }
+
+    private fun execute(ctx: Context, prompt: String, base64List: List<String>): AiResult {
         val order = providerOrder(ctx)
-        var lastError = ""
+        val errors = mutableListOf<String>()
         for (provider in order) {
             val key = getKey(ctx, provider)
             if (key.isBlank()) {
-                lastError = "مفتاح $provider غير موجود"
+                errors.add("$provider: المفتاح غير موجود")
                 continue
             }
             val res = try {
                 when (provider) {
-                    "gemini" -> callGemini(key, prompt, base64Jpeg)
-                    "github" -> callOpenAiCompatible(
-                        url = "https://models.inference.ai.azure.com/chat/completions",
-                        key = key,
-                        model = "gpt-4o-mini",
-                        prompt = prompt,
-                        base64Jpeg = base64Jpeg,
-                        providerName = "github"
-                    )
-                    "openrouter" -> callOpenAiCompatible(
-                        url = "https://openrouter.ai/api/v1/chat/completions",
-                        key = key,
-                        model = "google/gemini-2.0-flash-exp:free",
-                        prompt = prompt,
-                        base64Jpeg = base64Jpeg,
-                        providerName = "openrouter",
-                        extraHeaders = mapOf("X-Title" to "AgroPlan")
-                    )
+                    "gemini" -> callGemini(ctx, key, prompt, base64List)
+                    "github" -> callGithub(ctx, key, prompt, base64List)
+                    "openrouter" -> callOpenRouter(ctx, key, prompt, base64List)
                     else -> AiResult(false, "", provider, "Unknown provider")
                 }
             } catch (e: Exception) {
@@ -194,22 +202,84 @@ object AiRouter {
                 recordUsage(ctx)
                 return res
             } else {
-                lastError = "${res.providerUsed}: ${res.error}"
+                errors.add("${res.providerUsed}: ${res.error}")
             }
         }
-        return AiResult(false, "", "none", if (lastError.isBlank()) "أضف مفتاح API واحد على الأقل من إعدادات AI" else lastError)
+        return AiResult(
+            false,
+            "",
+            "none",
+            if (errors.isEmpty()) "أضف مفتاح API واحد على الأقل من إعدادات AI"
+            else errors.joinToString("\n• ")
+        )
     }
 
-    private fun callGemini(key: String, prompt: String, base64Jpeg: String?): AiResult {
-        val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$key"
+    private fun callGemini(
+        ctx: Context,
+        key: String,
+        prompt: String,
+        base64List: List<String>
+    ): AiResult {
+        val cached = ctx.prefs().getString(PREF_GEMINI_MODEL, "")?.takeIf { it.isNotBlank() }
+        val defaults = listOf(
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
+            "gemini-flash-latest",
+            "gemini-2.0-flash"
+        )
+        val initial = (listOfNotNull(cached) + defaults).distinct()
+        val tried = mutableSetOf<String>()
+        var lastErr = "HTTP 404"
+
+        for (model in initial) {
+            tried.add(model)
+            val (ok, text, code, errMsg) = sendGeminiRequest(key, model, prompt, base64List)
+            if (ok) {
+                ctx.prefs().edit().putString(PREF_GEMINI_MODEL, model).apply()
+                return AiResult(true, text, "gemini ($model)")
+            }
+            lastErr = errMsg
+            if (code == 401 || code == 403) {
+                return AiResult(false, "", "gemini", lastErr)
+            }
+            if (code != 404 && code != 429 && !errMsg.lowercase(Locale.ENGLISH).contains("not found")) {
+                return AiResult(false, "", "gemini", lastErr)
+            }
+        }
+
+        // Fallback: dynamically list active models from Google AI API
+        val discovered = discoverGeminiModels(key).filter { it !in tried }.take(4)
+        for (model in discovered) {
+            val (ok, text, code, errMsg) = sendGeminiRequest(key, model, prompt, base64List)
+            if (ok) {
+                ctx.prefs().edit().putString(PREF_GEMINI_MODEL, model).apply()
+                return AiResult(true, text, "gemini ($model)")
+            }
+            lastErr = errMsg
+            if (code == 401 || code == 403) break
+        }
+
+        ctx.prefs().edit().remove(PREF_GEMINI_MODEL).apply()
+        return AiResult(false, "", "gemini", lastErr)
+    }
+
+    private data class CallOutcome(val ok: Boolean, val text: String, val code: Int, val err: String)
+
+    private fun sendGeminiRequest(
+        key: String,
+        model: String,
+        prompt: String,
+        base64List: List<String>
+    ): CallOutcome {
+        val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key"
         val parts = JSONArray().put(JSONObject().put("text", prompt))
-        if (base64Jpeg != null) {
+        base64List.forEach { b64 ->
             parts.put(
                 JSONObject().put(
                     "inline_data",
                     JSONObject()
                         .put("mime_type", "image/jpeg")
-                        .put("data", base64Jpeg)
+                        .put("data", b64)
                 )
             )
         }
@@ -219,7 +289,7 @@ object AiRouter {
         )
         val (code, raw) = postJson(endpoint, body.toString(), emptyMap())
         if (code !in 200..299) {
-            return AiResult(false, "", "gemini", "HTTP $code")
+            return CallOutcome(false, "", code, extractErrorMessage(raw, code))
         }
         val json = JSONObject(raw)
         val text = json.optJSONArray("candidates")
@@ -229,27 +299,215 @@ object AiRouter {
             ?.optJSONObject(0)
             ?.optString("text", "")
             ?.trim() ?: ""
-        return if (text.isNotBlank()) AiResult(true, text, "gemini")
-        else AiResult(false, "", "gemini", "Empty response")
+        return if (text.isNotBlank()) CallOutcome(true, text, code, "")
+        else CallOutcome(false, "", code, "Empty response")
     }
 
-    private fun callOpenAiCompatible(
+    private fun discoverGeminiModels(key: String): List<String> {
+        return try {
+            val (code, raw) = getJson("https://generativelanguage.googleapis.com/v1beta/models?key=$key")
+            if (code !in 200..299) return emptyList()
+            val arr = JSONObject(raw).optJSONArray("models") ?: return emptyList()
+            val names = mutableListOf<String>()
+            for (i in 0 until arr.length()) {
+                val m = arr.optJSONObject(i) ?: continue
+                val methods = m.optJSONArray("supportedGenerationMethods") ?: continue
+                var supportsGen = false
+                for (j in 0 until methods.length()) {
+                    if (methods.optString(j) == "generateContent") {
+                        supportsGen = true
+                        break
+                    }
+                }
+                if (!supportsGen) continue
+                val id = m.optString("name", "").removePrefix("models/")
+                val lower = id.lowercase(Locale.ENGLISH)
+                if (id.isBlank() ||
+                    lower.contains("embedding") ||
+                    lower.contains("tts") ||
+                    lower.contains("imagen") ||
+                    lower.contains("veo") ||
+                    lower.contains("audio") ||
+                    lower.contains("live") ||
+                    lower.contains("aqa")
+                ) continue
+                names.add(id)
+            }
+            names.sortedWith(
+                compareByDescending<String> { it.contains("flash", ignoreCase = true) }
+                    .thenByDescending { it }
+            )
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun callGithub(
+        ctx: Context,
+        key: String,
+        prompt: String,
+        base64List: List<String>
+    ): AiResult {
+        val cached = ctx.prefs().getString(PREF_GITHUB_MODEL, "")?.takeIf { it.isNotBlank() }
+        val candidates = (listOfNotNull(cached) + listOf(
+            "openai/gpt-4o-mini",
+            "openai/gpt-4.1-mini",
+            "openai/gpt-4o"
+        )).distinct()
+        val headers = mapOf(
+            "Accept" to "application/vnd.github+json",
+            "X-GitHub-Api-Version" to "2022-11-28"
+        )
+        var lastErr = "HTTP 404"
+        for (model in candidates) {
+            val (ok, text, code, errMsg) = sendOpenAiCompatible(
+                url = "https://models.github.ai/inference/chat/completions",
+                key = key,
+                model = model,
+                prompt = prompt,
+                base64List = base64List,
+                extraHeaders = headers
+            )
+            if (ok) {
+                ctx.prefs().edit().putString(PREF_GITHUB_MODEL, model).apply()
+                return AiResult(true, text, "github ($model)")
+            }
+            lastErr = if (code == 401 || code == 403) {
+                "$errMsg (تأكد إن التوكن فيه صلاحية Models: Read)"
+            } else errMsg
+            if (code == 401 || code == 403) break
+            if (code != 404 && code != 429 && !errMsg.lowercase(Locale.ENGLISH).contains("unknown model")) break
+        }
+        return AiResult(false, "", "github", lastErr)
+    }
+
+    private fun callOpenRouter(
+        ctx: Context,
+        key: String,
+        prompt: String,
+        base64List: List<String>
+    ): AiResult {
+        val needsVision = base64List.isNotEmpty()
+        val cacheKey = if (needsVision) PREF_OR_VISION_MODEL else PREF_OR_TEXT_MODEL
+        val cached = ctx.prefs().getString(cacheKey, "")?.takeIf { it.isNotBlank() }
+        val headers = mapOf("X-Title" to "AgroPlan")
+
+        var lastErr = "لم يتم العثور على موديل مجاني متاح"
+        if (cached != null) {
+            val (ok, text, code, errMsg) = sendOpenAiCompatible(
+                url = "https://openrouter.ai/api/v1/chat/completions",
+                key = key,
+                model = cached,
+                prompt = prompt,
+                base64List = base64List,
+                extraHeaders = headers
+            )
+            if (ok) return AiResult(true, text, "openrouter ($cached)")
+            lastErr = errMsg
+            if (code == 401 || code == 402 || code == 403) {
+                return AiResult(false, "", "openrouter", lastErr)
+            }
+        }
+
+        val discovered = discoverOpenRouterFreeModels(needsVision)
+            .filter { it != cached }
+            .take(5)
+        val fallback = if (discovered.isNotEmpty()) discovered
+        else if (!needsVision) listOf("openrouter/free")
+        else emptyList()
+
+        for (model in fallback) {
+            val (ok, text, code, errMsg) = sendOpenAiCompatible(
+                url = "https://openrouter.ai/api/v1/chat/completions",
+                key = key,
+                model = model,
+                prompt = prompt,
+                base64List = base64List,
+                extraHeaders = headers
+            )
+            if (ok) {
+                ctx.prefs().edit().putString(cacheKey, model).apply()
+                return AiResult(true, text, "openrouter ($model)")
+            }
+            lastErr = "$model → $errMsg"
+            if (code == 401 || code == 402 || code == 403) break
+        }
+        ctx.prefs().edit().remove(cacheKey).apply()
+        return AiResult(false, "", "openrouter", lastErr)
+    }
+
+    private fun discoverOpenRouterFreeModels(needsVision: Boolean): List<String> {
+        return try {
+            val (code, raw) = getJson("https://openrouter.ai/api/v1/models")
+            if (code !in 200..299) return emptyList()
+            val data = JSONObject(raw).optJSONArray("data") ?: return emptyList()
+            val list = mutableListOf<String>()
+            for (i in 0 until data.length()) {
+                val m = data.optJSONObject(i) ?: continue
+                val id = m.optString("id", "")
+                val lower = id.lowercase(Locale.ENGLISH)
+                if (id.isBlank() || lower.contains("embed") || lower.contains("audio")) continue
+
+                val pricing = m.optJSONObject("pricing")
+                val pVal = pricing?.optString("prompt", "")?.toDoubleOrNull()
+                val cVal = pricing?.optString("completion", "")?.toDoubleOrNull()
+                val isFree = id.endsWith(":free") || (pVal == 0.0 && cVal == 0.0)
+                if (!isFree) continue
+
+                if (needsVision) {
+                    val arch = m.optJSONObject("architecture")
+                    val modalities = arch?.optJSONArray("input_modalities")
+                    var hasImage = false
+                    if (modalities != null) {
+                        for (j in 0 until modalities.length()) {
+                            if (modalities.optString(j).equals("image", ignoreCase = true)) {
+                                hasImage = true
+                                break
+                            }
+                        }
+                    }
+                    if (!hasImage) {
+                        val modStr = arch?.optString("modality", "")?.lowercase(Locale.ENGLISH) ?: ""
+                        hasImage = modStr.contains("image") && !modStr.startsWith("text->image")
+                    }
+                    if (!hasImage) continue
+                }
+                list.add(id)
+            }
+            list.sortedBy { id ->
+                val l = id.lowercase(Locale.ENGLISH)
+                when {
+                    l.contains("gemini") -> 0
+                    l.contains("gemma") -> 1
+                    l.contains("qwen") -> 2
+                    l.contains("llama") -> 3
+                    l.contains("mistral") -> 4
+                    else -> 5
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun sendOpenAiCompatible(
         url: String,
         key: String,
         model: String,
         prompt: String,
-        base64Jpeg: String?,
-        providerName: String,
+        base64List: List<String>,
         extraHeaders: Map<String, String> = emptyMap()
-    ): AiResult {
-        val content: Any = if (base64Jpeg != null) {
-            JSONArray()
-                .put(JSONObject().put("type", "text").put("text", prompt))
-                .put(
+    ): CallOutcome {
+        val content: Any = if (base64List.isNotEmpty()) {
+            val arr = JSONArray().put(JSONObject().put("type", "text").put("text", prompt))
+            base64List.forEach { b64 ->
+                arr.put(
                     JSONObject()
                         .put("type", "image_url")
-                        .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$base64Jpeg"))
+                        .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$b64"))
                 )
+            }
+            arr
         } else {
             prompt
         }
@@ -260,7 +518,7 @@ object AiRouter {
         headers.putAll(extraHeaders)
         val (code, raw) = postJson(url, body.toString(), headers)
         if (code !in 200..299) {
-            return AiResult(false, "", providerName, "HTTP $code")
+            return CallOutcome(false, "", code, extractErrorMessage(raw, code))
         }
         val json = JSONObject(raw)
         val text = json.optJSONArray("choices")
@@ -268,24 +526,56 @@ object AiRouter {
             ?.optJSONObject("message")
             ?.optString("content", "")
             ?.trim() ?: ""
-        return if (text.isNotBlank()) AiResult(true, text, providerName)
-        else AiResult(false, "", providerName, "Empty response")
+        return if (text.isNotBlank()) CallOutcome(true, text, code, "")
+        else CallOutcome(false, "", code, "Empty response")
+    }
+
+    private fun extractErrorMessage(raw: String, code: Int): String {
+        val msg = try {
+            val obj = JSONObject(raw)
+            obj.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() }
+                ?: obj.optString("message").takeIf { it.isNotBlank() }
+                ?: raw
+        } catch (_: Exception) {
+            raw
+        }.trim().replace(Regex("\\s+"), " ").take(160)
+        return if (msg.isBlank()) "HTTP $code" else "HTTP $code: $msg"
     }
 
     private fun postJson(urlStr: String, body: String, headers: Map<String, String>): Pair<Int, String> {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 20000
-            readTimeout = 30000
+            readTimeout = 45000
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
             headers.forEach { (k, v) -> setRequestProperty(k, v) }
         }
-        conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
-        conn.disconnect()
-        return code to text
+        return try {
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            code to text
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun getJson(urlStr: String, headers: Map<String, String> = emptyMap()): Pair<Int, String> {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15000
+            readTimeout = 20000
+            headers.forEach { (k, v) -> setRequestProperty(k, v) }
+        }
+        return try {
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            code to text
+        } finally {
+            conn.disconnect()
+        }
     }
 }
