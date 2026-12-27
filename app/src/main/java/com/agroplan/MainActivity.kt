@@ -4,11 +4,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -28,6 +31,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -427,7 +432,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    fun QuickDock(onShop: () -> Unit, onLedger: () -> Unit, onBackup: () -> Unit, onHistory: () -> Unit, onMix: () -> Unit) {
+    fun QuickDock(onShop: () -> Unit, onLedger: () -> Unit, onBackup: () -> Unit, onHistory: () -> Unit, onMix: () -> Unit, onScanner: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 DockButton("\uD83D\uDED2", tr("المشتريات", "Shopping"), Modifier.weight(1f), onShop)
@@ -437,6 +442,25 @@ class MainActivity : ComponentActivity() {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 DockButton("\uD83D\uDCCB", tr("سجل الرش وتقرير المهندس", "Spray History & Report"), Modifier.weight(1f), onHistory)
                 DockButton("\uD83E\uDDEA", tr("فحص خلط المبيدات", "Mix Check"), Modifier.weight(1f), onMix)
+            }
+            // Single box with toggle for both camera features
+            Surface(
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onScanner),
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("\uD83D\uDCF7", style = MaterialTheme.typography.headlineSmall)
+                    Column(Modifier.weight(1f)) {
+                        Text(tr("الكاميرا الذكية (فحص عبوة / شجرة)", "Smart Camera (Bottle / Tree)"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                        Text(tr("تبديل سريع بين كشف العبوة المغشوشة والمنتهية أو تشخيص مرض الشجرة", "Switch between bottle authenticity check and tree disease check"), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
         }
     }
@@ -471,6 +495,7 @@ class MainActivity : ComponentActivity() {
         var showBackup by remember { mutableStateOf(false) }
         var showHistory by remember { mutableStateOf(false) }
         var showMix by remember { mutableStateOf(false) }
+        var showScanner by remember { mutableStateOf(false) }
         var ledgerVersion by remember { mutableIntStateOf(0) }
 
         val crop = crops.firstOrNull { it.getString("id") == selected }
@@ -481,6 +506,7 @@ class MainActivity : ComponentActivity() {
         if (showBackup) BackupDialog { showBackup = false; recreate() }
         if (showHistory) SprayHistorySheet(crops) { showHistory = false }
         if (showMix) MixCheckDialog { showMix = false }
+        if (showScanner) SmartScannerDialog(crops) { showScanner = false }
 
         Scaffold(topBar = {
             TopAppBar(
@@ -508,7 +534,8 @@ class MainActivity : ComponentActivity() {
                         onLedger = { showLedger = true },
                         onBackup = { showBackup = true },
                         onHistory = { showHistory = true },
-                        onMix = { showMix = true }
+                        onMix = { showMix = true },
+                        onScanner = { showScanner = true }
                     )
                     Text(
                         tr("المحاصيل المسجّلة", "Your Crops"),
@@ -521,6 +548,189 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    @Composable
+    private fun SmartScannerDialog(crops: List<JSONObject>, onDismiss: () -> Unit) {
+        val ar = lang() == "ar"
+        // 0 = Bottle check, 1 = Tree disease check
+        var mode by remember { mutableIntStateOf(0) }
+        var activeSlot by remember { mutableIntStateOf(0) }
+
+        val bottlePhotos = remember { mutableStateListOf<Bitmap?>(null, null, null) }
+        var treePhoto by remember { mutableStateOf<Bitmap?>(null) }
+
+        val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
+            if (bmp != null) {
+                if (mode == 0) bottlePhotos[activeSlot] = bmp
+                else treePhoto = bmp
+            }
+        }
+
+        // Bottle manual inspection checklist
+        var sealOk by remember { mutableStateOf(true) }
+        var expiryOk by remember { mutableStateOf(true) }
+        var printOk by remember { mutableStateOf(true) }
+        var regNumOk by remember { mutableStateOf(true) }
+
+        // Tree quick checklist
+        var selectedTree by remember { mutableStateOf(crops.firstOrNull()?.getString("id") ?: "orange") }
+        var symSpots by remember { mutableStateOf(false) }
+        var symYellow by remember { mutableStateOf(false) }
+        var symPowder by remember { mutableStateOf(false) }
+        var symPests by remember { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(tr("\uD83D\uDCF7 الكاميرا الذكية", "\uD83D\uDCF7 Smart Camera")) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Toggle between the two camera modes in one box
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = mode == 0,
+                            onClick = { mode = 0 },
+                            label = { Text(tr("فحص عبوة الدواء", "Bottle Check")) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilterChip(
+                            selected = mode == 1,
+                            onClick = { mode = 1 },
+                            label = { Text(tr("فحص الشجرة والمرض", "Tree & Disease")) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    if (mode == 0) {
+                        val labels = listOf(
+                            tr("الوش الأمامي", "Front"),
+                            tr("الخلف والصلاحية", "Back / Expiry"),
+                            tr("الختم / الباركود", "Seal / Barcode")
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            labels.forEachIndexed { idx, lbl ->
+                                val bmp = bottlePhotos[idx]
+                                Column(
+                                    Modifier.weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            activeSlot = idx
+                                            cameraLauncher.launch(null)
+                                        }
+                                        .padding(6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (bmp != null) {
+                                        Image(bmp.asImageBitmap(), null, Modifier.height(60.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
+                                    } else {
+                                        Text("\uD83D\uDCF8", style = MaterialTheme.typography.titleLarge)
+                                    }
+                                    Text(lbl, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+
+                        Text(tr("تأكد من الآتي في الصور:", "Verify in the photos:"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(sealOk, { sealOk = it }); Text(tr("الختم الأصلي مقفول ومش مفتوح قبل كده", "Original seal intact"), style = MaterialTheme.typography.bodySmall)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(expiryOk, { expiryOk = it }); Text(tr("تاريخ الصلاحية ساري ومش ممسوح/معدل", "Expiry date valid & unaltered"), style = MaterialTheme.typography.bodySmall)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(printOk, { printOk = it }); Text(tr("الطباعة والألوان واضحة بدون بهتان", "Label print sharp & clear"), style = MaterialTheme.typography.bodySmall)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(regNumOk, { regNumOk = it }); Text(tr("رقم تسجيل وزارة الزراعة موجود", "Ministry reg. number visible"), style = MaterialTheme.typography.bodySmall)
+                        }
+
+                        val reasons = mutableListOf<String>()
+                        if (!sealOk) reasons.add(tr("الختم غير سليم أو مفتوح", "Damaged/opened seal"))
+                        if (!expiryOk) reasons.add(tr("الصلاحية منتهية أو التاريخ مشكوك فيه", "Expired or altered date"))
+                        if (!printOk) reasons.add(tr("طباعة الملصق باهتة/رديئة", "Poor/faded label print"))
+                        if (!regNumOk) reasons.add(tr("رقم التسجيل مفقود", "Missing registration number"))
+                        val suspicious = reasons.isNotEmpty()
+                        val resultColor = if (suspicious) Color(0xFFC93B3B) else Color(0xFF1B5E3F)
+                        val takenCount = bottlePhotos.count { it != null }
+
+                        Card(colors = CardDefaults.cardColors(containerColor = resultColor.copy(alpha = 0.14f))) {
+                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    if (suspicious) tr("\u26a0\ufe0f شاكك في العبوة — راجع قبل الاستخدام", "\u26a0\ufe0f Suspicious bottle — verify first")
+                                    else tr("\u2705 مبدئياً مطمئن (${digits(takenCount.toString(), ar)}/3 صور)", "\u2705 Looks okay initially ($takenCount/3 photos)"),
+                                    color = resultColor, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium
+                                )
+                                if (suspicious) {
+                                    Text(tr("السبب: ", "Reason: ") + reasons.joinToString(" • "), style = MaterialTheme.typography.bodySmall)
+                                }
+                                Text(
+                                    tr("ملحوظة: التحليل التلقائي بالذكاء الاصطناعي من الصورة يحتاج ربط API لاحقاً.", "Note: Automatic AI photo reading requires connecting a Vision API later."),
+                                    style = MaterialTheme.typography.labelSmall, color = Color.Gray
+                                )
+                            }
+                        }
+                    } else {
+                        Box(
+                            Modifier.fillMaxWidth().height(120.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                                .clickable { cameraLauncher.launch(null) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (treePhoto != null) {
+                                Image(treePhoto!!.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            } else {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("\uD83C\uDF33 \uD83D\uDCF8", style = MaterialTheme.typography.headlineMedium)
+                                    Text(tr("اضغط لتصوير الشجرة أو الورقة المصابة", "Tap to capture tree or leaf"), style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            crops.forEach { c ->
+                                val cid = c.getString("id")
+                                FilterChip(selectedTree == cid, { selectedTree = cid }, { Text(c.getString("icon") + " " + c.getString(lang())) })
+                            }
+                        }
+
+                        Text(tr("إيه اللي ظاهر في الصورة؟", "Visible symptoms:"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(symSpots, { symSpots = it }); Text(tr("بقع بنية / سوداء على الورق أو الثمر", "Brown/black spots"), style = MaterialTheme.typography.bodySmall)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(symYellow, { symYellow = it }); Text(tr("اصفرار أو ضعف عام في النمو", "Yellowing / weak growth"), style = MaterialTheme.typography.bodySmall)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(symPowder, { symPowder = it }); Text(tr("بودرة بيضاء أو عفن واضح", "White powder / mold"), style = MaterialTheme.typography.bodySmall)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(symPests, { symPests = it }); Text(tr("حشرات / نمل / عسلية لزجة", "Insects / sticky honeydew"), style = MaterialTheme.typography.bodySmall)
+                        }
+
+                        val hint = when {
+                            symPowder -> tr("احتمال بياض دقيقي أو إصابة فطرية — راجع رشات الكبريت/النحاس في خطة المحصول.", "Possible powdery mildew / fungal issue — check sulfur/copper in crop plan.")
+                            symSpots -> tr("احتمال تبقع أو أعفان فطرية — يفضل فحص الرطوبة والتأكد من عدم خلط النحاس غلط.", "Possible fungal leaf spot/rot — verify humidity and spray plan.")
+                            symPests -> tr("احتمال منّ / ذبابة بيضاء / حشرة قشرية — راجع مهندس لاختيار مبيد حشري مناسب وفترة الأمان.", "Possible aphids/whitefly/scale — consult agronomist for targeted control.")
+                            symYellow -> tr("احتمال نقص عناصر (حديد/نيتروجين) أو زيادة ري — افحص التربة والجذور.", "Possible nutrient deficiency or overwatering — check soil/roots.")
+                            else -> tr("صوّر الورقة وحدد الأعراض الظاهرة لنتيجة مبدئية.", "Capture leaf and tick visible symptoms for a quick hint.")
+                        }
+                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))) {
+                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(hint, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                                Text(
+                                    tr("ملحوظة: التعرف التلقائي على نوع الشجرة والمرض مباشرة من الصورة يحتاج ربط Gemini Vision API.", "Note: Auto AI tree/disease recognition requires connecting Gemini Vision API."),
+                                    style = MaterialTheme.typography.labelSmall, color = Color.Gray
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = onDismiss) { Text(tr("إغلاق", "Close")) } }
+        )
     }
 
     @OptIn(ExperimentalMaterial3Api::class)
@@ -674,21 +884,19 @@ class MainActivity : ComponentActivity() {
         val ar = lang() == "ar"
         val currentYear = today.get(Calendar.YEAR)
         var entries by remember { mutableStateOf(loadLedger().objects()) }
-        var selectedYear by remember { mutableIntStateOf(currentYear) } // 0 = All years
-        var selectedMonth by remember { mutableIntStateOf(0) } // 0 = All months, 1..12 = month
+        var selectedYear by remember { mutableIntStateOf(currentYear) }
+        var selectedMonth by remember { mutableIntStateOf(0) }
         var isExpense by remember { mutableStateOf(true) }
         var selectedCrop by remember { mutableStateOf(crops.firstOrNull()?.getString("id") ?: "orange") }
         var title by remember { mutableStateOf("") }
         var amount by remember { mutableStateOf("") }
 
-        // Edit dialog state
         var editingIndex by remember { mutableStateOf<Int?>(null) }
         var editTitle by remember { mutableStateOf("") }
         var editAmount by remember { mutableStateOf("") }
         var editIsExpense by remember { mutableStateOf(true) }
         var editCrop by remember { mutableStateOf("orange") }
 
-        // Merge mode state
         var mergeMode by remember { mutableStateOf(false) }
         val selectedForMerge = remember { mutableStateListOf<Int>() }
         var showMergeDialog by remember { mutableStateOf(false) }
@@ -867,7 +1075,6 @@ class MainActivity : ComponentActivity() {
                 Text(tr("\uD83D\uDCB0 دفتر المصروفات والإنتاج", "\uD83D\uDCB0 Farm Ledger & Profit"),
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
 
-                // Year filter chips
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(selectedYear == 0, { selectedYear = 0; selectedForMerge.clear() }, { Text(tr("كل السنوات", "All years")) })
                     years.forEach { y ->
@@ -875,7 +1082,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Month filter chips
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(selectedMonth == 0, { selectedMonth = 0; selectedForMerge.clear() }, { Text(tr("كل الشهور", "All months")) })
                     for (m in 1..12) {
