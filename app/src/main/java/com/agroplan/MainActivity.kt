@@ -1,26 +1,24 @@
 package com.agroplan
 import android.Manifest
 import android.content.Context
-import androidx.activity.compose.BackHandler
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -38,7 +36,7 @@ fun Context.localized(): Context {
 }
 fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 
-fun String.num() = map { if (it.isDigit()) Character.getNumericValue(it).toString() else if (it == '٫') "." else it.toString() }.joinToString("").toDoubleOrNull() ?: 0.0
+fun String.num() = map { if (it.isDigit()) Character.getNumericValue(it).toString() else if (it == '\u066b') "." else it.toString() }.joinToString("").toDoubleOrNull() ?: 0.0
 
 class MainActivity : ComponentActivity() {
     private var today by mutableStateOf(Calendar.getInstance())
@@ -63,30 +61,25 @@ class MainActivity : ComponentActivity() {
     @Composable
     fun App(crops: List<JSONObject>) {
         var selected by rememberSaveable { mutableStateOf<String?>(null) }
-        var farm by remember { mutableStateOf(Farm(
-            prefs().getString("area_f", "1")!!, prefs().getString("area_k", "")!!,
-            prefs().getString("tank_l", "200")!!, prefs().getString("water_l", "")!!)) }
         val crop = crops.firstOrNull { it.getString("id") == selected }
         BackHandler(crop != null) { selected = null }
         Scaffold(topBar = {
-            TopAppBar(title = { Text("🌿 " + (crop?.getString(lang()) ?: stringResource(R.string.app))) },
+            TopAppBar(
+                title = { Text("\uD83C\uDF3F " + (crop?.getString(lang()) ?: stringResource(R.string.app))) },
                 navigationIcon = { if (crop != null) TextButton({ selected = null }) { Text(tr("رجوع", "Back")) } },
                 actions = {
                     IconButton({ save("lang", if (lang() == "ar") "en" else "ar"); recreate() }) {
                         Icon(Icons.Default.Settings, stringResource(R.string.lang))
                     }
-                })
+                }
+            )
         }) { pad ->
-            Column(Modifier.padding(pad).fillMaxSize()) {
-                FarmCard(farm, lang() == "ar") {
-                    farm = it
-                    save("area_f", it.feddan); save("area_k", it.kirat); save("tank_l", it.tank); save("water_l", it.water)
-                }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (crop == null) crops.forEach { Block(it) { selected = it.getString("id") } }
-                    else key(selected) { Detail(crop, farm) }
-                }
+            Column(
+                Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (crop == null) crops.forEach { Block(it) { selected = it.getString("id") } }
+                else key(selected) { Detail(crop) }
             }
         }
     }
@@ -99,22 +92,46 @@ class MainActivity : ComponentActivity() {
             "mango" -> listOf(Color(0xFF1B5E3F), Color(0xFFB8860B))
             else -> listOf(Color(0xFF14532D), Color(0xFF3DA35D))
         }
-        Row(Modifier.fillMaxWidth().height(130.dp).background(Brush.linearGradient(colors), RoundedCornerShape(22.dp))
-            .clickable(onClick = open).padding(20.dp),
-            horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(
+            Modifier.fillMaxWidth().height(130.dp).background(Brush.linearGradient(colors), RoundedCornerShape(22.dp))
+                .clickable(onClick = open).padding(20.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
             Text(c.getString(lang()), color = Color.White, style = MaterialTheme.typography.headlineMedium)
             Text(c.getString("icon"), style = MaterialTheme.typography.displayMedium)
         }
     }
 
     @Composable
-    fun Detail(c: JSONObject, farm: Farm) {
+    fun Detail(c: JSONObject) {
         val id = c.getString("id")
         val month = today.get(Calendar.MONTH) + 1
         var full by rememberSaveable { mutableStateOf(false) }
         var low by remember { mutableStateOf(prefs().getBoolean("low_$id", false)) }
         var young by remember { mutableStateOf(prefs().getBoolean("young_$id", false)) }
         val owned = remember { mutableStateListOf<String>().apply { addAll(prefs().getStringSet("var_$id", emptySet())!!) } }
+
+        // Per-crop farm constants (independent for each crop)
+        var farm by remember(id) {
+            mutableStateOf(
+                Farm(
+                    feddan = prefs().getString("area_f_$id", "1")!!,
+                    kirat = prefs().getString("area_k_$id", "")!!,
+                    trees = prefs().getString("trees_$id", "")!!,
+                    tank = prefs().getString("tank_l_$id", "200")!!,
+                    water = prefs().getString("water_l_$id", "300")!!
+                )
+            )
+        }
+
+        FarmCard(farm, c.getString(lang()), lang() == "ar") {
+            farm = it
+            save("area_f_$id", it.feddan)
+            save("area_k_$id", it.kirat)
+            save("trees_$id", it.trees)
+            save("tank_l_$id", it.tank)
+            save("water_l_$id", it.water)
+        }
 
         val varieties = c.getJSONArray("varieties")
         for (i in 0 until varieties.length()) {
@@ -141,24 +158,28 @@ class MainActivity : ComponentActivity() {
         Track(c.getString("icon"), month)
         if (list.isEmpty()) Text(tr("لا يوجد رش مطلوب", "No spray needed"))
         list.forEach { key(id, it.getString("en")) { SprayCard(id, c.getString("icon"), it, farm, lang() == "ar", low) } }
-        OutlinedButton({ full = !full }) { Text(tr("الخطة كاملة", "Full Plan") + if (full) " ▲" else " ▼") }
+        OutlinedButton({ full = !full }) { Text(tr("الخطة كاملة", "Full Plan") + if (full) " \u25b2" else " \u25bc") }
         if (full) for (m in 1..12) {
             val items = all.filter {
                 it.getInt("month") == m && !(young && it.getBoolean("matureOnly")) &&
                     !(low && it.getString("priority") != "essential")
             }
             val faded = Modifier.alpha(if (m < month) 0.45f else 1f)
-            Text(tr("شهر $m", "Month $m") + if (m > month) " 🔒" else "", faded, style = MaterialTheme.typography.titleSmall)
+            Text(tr("شهر $m", "Month $m") + if (m > month) " \uD83D\uDD12" else "", faded, style = MaterialTheme.typography.titleSmall)
             if (items.isEmpty()) Text(tr("لا يوجد رش", "No spray needed"), faded)
             items.forEach {
                 val isDone = prefs().getBoolean("done_${today.get(Calendar.YEAR)}_${id}_${m}_${it.getString("en")}", false)
-                val mark = if (isDone) "✅" else if (m < month) tr("(لم يُسجّل)", "(not recorded)") else if (m == month) "⏳" else ""
+                val mark = if (isDone) "\u2705" else if (m < month) tr("(لم يُسجّل)", "(not recorded)") else if (m == month) "\u23f3" else ""
                 Text("${it.getString(lang())} $mark", faded)
             }
         }
-        Text(tr("إرشادات عامة غير معتمدة: اتبع ملصق العبوة وفترة الأمان، وراجع مهندسًا زراعيًا.",
-            "General unverified guidance: follow the product label and pre-harvest interval, and ask an agronomist."),
-            color = Color(0xFFC93B3B))
+        Text(
+            tr(
+                "إرشادات عامة غير معتمدة: اتبع ملصق العبوة وفترة الأمان، وراجع مهندسًا زراعيًا.",
+                "General unverified guidance: follow the product label and pre-harvest interval, and ask an agronomist."
+            ),
+            color = Color(0xFFC93B3B)
+        )
     }
 
     @Composable
@@ -166,8 +187,10 @@ class MainActivity : ComponentActivity() {
         val day = today.get(Calendar.DAY_OF_MONTH)
         val days = today.getActualMaximum(Calendar.DAY_OF_MONTH)
         val f = (day.toFloat() / days).coerceIn(0.01f, 0.99f)
-        Text(tr("الشهر $month — يوم $day من $days", "Month $month, day $day of $days"),
-            style = MaterialTheme.typography.titleLarge)
+        Text(
+            tr("الشهر $month \u2014 يوم $day من $days", "Month $month, day $day of $days"),
+            style = MaterialTheme.typography.titleLarge
+        )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(f).height(10.dp).background(Color(0xFF3DA35D), RoundedCornerShape(5.dp)))
             Text(icon, style = MaterialTheme.typography.headlineSmall)
