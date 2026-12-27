@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.util.Base64
 import androidx.core.app.NotificationCompat
@@ -21,6 +23,7 @@ import java.net.UnknownHostException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 data class AiResult(
     val ok: Boolean,
@@ -45,9 +48,24 @@ object AiRouter {
     private const val PREF_GITHUB_MODEL = "ai_github_model"
     private const val PREF_OR_VISION_MODEL = "ai_or_vision_model"
     private const val PREF_OR_TEXT_MODEL = "ai_or_text_model"
+    private const val PREF_OR_CACHE_TEXT = "ai_or_models_text_cache"
+    private const val PREF_OR_CACHE_VISION = "ai_or_models_vision_cache"
+    private const val PREF_OR_CACHE_TEXT_TS = "ai_or_models_text_ts"
+    private const val PREF_OR_CACHE_VISION_TS = "ai_or_models_vision_ts"
 
     private fun todayKey(): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(Date())
+
+    private fun hasInternet(ctx: Context): Boolean {
+        return try {
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+            val net = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(net) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (_: Exception) {
+            true
+        }
+    }
 
     fun getKey(ctx: Context, provider: String): String = when (provider) {
         "gemini" -> ctx.prefs().getString(PREF_GEMINI, "") ?: ""
@@ -181,6 +199,10 @@ object AiRouter {
         }
 
     private fun execute(ctx: Context, prompt: String, base64List: List<String>): AiResult {
+        if (!hasInternet(ctx)) {
+            return AiResult(false, "", "offline", "مفيش اتصال إنترنت حالياً — جرّب البحث الأوفلاين في عقل التطبيق")
+        }
+
         val order = providerOrder(ctx)
         val errors = mutableListOf<String>()
         for (provider in order) {
@@ -253,11 +275,12 @@ object AiRouter {
                 return AiResult(true, text, "gemini ($model)")
             }
             lastErr = "$model → $errMsg"
-            if (code == 401 || code == 403 || code == -2) {
+            // Stop immediately on auth/DNS/timeout so we switch providers fast
+            if (code == 401 || code == 403 || code == -1 || code == -2) {
                 return AiResult(false, "", "gemini", lastErr)
             }
             val lowerErr = errMsg.lowercase(Locale.ENGLISH)
-            val shouldRetry = code == 404 || code == 429 || code in 500..504 || code == -1 ||
+            val shouldRetry = code == 404 || code == 429 || code in 500..504 ||
                 lowerErr.contains("not found") ||
                 lowerErr.contains("high demand") ||
                 lowerErr.contains("overloaded")
@@ -274,7 +297,7 @@ object AiRouter {
                 return AiResult(true, text, "gemini ($model)")
             }
             lastErr = "$model → $errMsg"
-            if (code == 401 || code == 403 || code == -2) break
+            if (code == 401 || code == 403 || code == -1 || code == -2) break
         }
 
         ctx.prefs().edit().remove(PREF_GEMINI_MODEL).apply()
@@ -287,7 +310,7 @@ object AiRouter {
         prompt: String,
         base64List: List<String>
     ): CallOutcome {
-        val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$key"
+        val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
         val parts = JSONArray().put(JSONObject().put("text", prompt))
         base64List.forEach { b64 ->
             parts.put(
@@ -304,7 +327,7 @@ object AiRouter {
             JSONArray().put(JSONObject().put("parts", parts))
         )
         val resp = try {
-            postJson(endpoint, body.toString(), emptyMap())
+            postJson(endpoint, body.toString(), mapOf("x-goog-api-key" to key))
         } catch (_: UnknownHostException) {
             return CallOutcome(false, "", -2, "مشكلة DNS: الشبكة لم تتعرف على سيرفر Gemini")
         } catch (_: SocketTimeoutException) {
@@ -342,7 +365,10 @@ object AiRouter {
 
     private fun discoverGeminiModels(key: String): List<String> {
         return try {
-            val (code, raw) = getJson("https://generativelanguage.googleapis.com/v1beta/models?key=$key")
+            val (code, raw) = getJson(
+                "https://generativelanguage.googleapis.com/v1beta/models",
+                mapOf("x-goog-api-key" to key)
+            )
             if (code !in 200..299) return emptyList()
             val arr = JSONObject(raw).optJSONArray("models") ?: return emptyList()
             val names = mutableListOf<String>()
@@ -414,7 +440,7 @@ object AiRouter {
                 errMsg.contains("text/plain") -> "السيرفر رد بنص \"OK\" بدل JSON — غالباً وسيط على الشبكة أو التوكن محتاج تجديد بصلاحية Models: Read"
                 else -> "$model → $errMsg"
             }
-            if (code == 401 || code == 403 || errMsg.contains("text/plain")) break
+            if (code == 401 || code == 403 || code == -1 || code == -2 || errMsg.contains("text/plain")) break
             val shouldRetry = code == 404 || code == 429 || code in 500..504 ||
                 errMsg.lowercase(Locale.ENGLISH).contains("unknown model")
             if (!shouldRetry) break
@@ -445,12 +471,12 @@ object AiRouter {
             )
             if (ok) return AiResult(true, text, "openrouter ($cached)")
             lastErr = "$cached → $errMsg"
-            if (code == 401 || code == 402 || code == 403) {
+            if (code == 401 || code == 402 || code == 403 || code == -1 || code == -2) {
                 return AiResult(false, "", "openrouter", lastErr)
             }
         }
 
-        val discovered = discoverOpenRouterFreeModels(needsVision)
+        val discovered = discoverOpenRouterFreeModels(ctx, needsVision)
             .filter { it != cached }
             .take(4)
         val fallback = if (discovered.isNotEmpty()) discovered
@@ -471,13 +497,23 @@ object AiRouter {
                 return AiResult(true, text, "openrouter ($model)")
             }
             lastErr = "$model → $errMsg"
-            if (code == 401 || code == 402 || code == 403) break
+            if (code == 401 || code == 402 || code == 403 || code == -1 || code == -2) break
         }
         ctx.prefs().edit().remove(cacheKey).apply()
         return AiResult(false, "", "openrouter", lastErr)
     }
 
-    private fun discoverOpenRouterFreeModels(needsVision: Boolean): List<String> {
+    private fun discoverOpenRouterFreeModels(ctx: Context, needsVision: Boolean): List<String> {
+        val cacheKey = if (needsVision) PREF_OR_CACHE_VISION else PREF_OR_CACHE_TEXT
+        val tsKey = if (needsVision) PREF_OR_CACHE_VISION_TS else PREF_OR_CACHE_TEXT_TS
+        val p = ctx.prefs()
+        val cachedTs = p.getLong(tsKey, 0L)
+        val cachedStr = p.getString(cacheKey, "") ?: ""
+        if (cachedStr.isNotBlank() && System.currentTimeMillis() - cachedTs < TimeUnit.HOURS.toMillis(24)) {
+            val list = cachedStr.split("|").filter { it.isNotBlank() }
+            if (list.isNotEmpty()) return list
+        }
+
         return try {
             val (code, raw) = getJson("https://openrouter.ai/api/v1/models")
             if (code !in 200..299) return emptyList()
@@ -515,7 +551,7 @@ object AiRouter {
                 }
                 list.add(id)
             }
-            list.sortedBy { id ->
+            val sorted = list.sortedBy { id ->
                 val l = id.lowercase(Locale.ENGLISH)
                 when {
                     l.contains("gemini") -> 0
@@ -525,7 +561,14 @@ object AiRouter {
                     l.contains("mistral") -> 4
                     else -> 5
                 }
+            }.take(12)
+            if (sorted.isNotEmpty()) {
+                p.edit()
+                    .putString(cacheKey, sorted.joinToString("|"))
+                    .putLong(tsKey, System.currentTimeMillis())
+                    .apply()
             }
+            sorted
         } catch (_: Exception) {
             emptyList()
         }
@@ -557,7 +600,13 @@ object AiRouter {
             .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
         val headers = mutableMapOf("Authorization" to "Bearer $key")
         headers.putAll(extraHeaders)
-        val resp = postJson(url, body.toString(), headers)
+        val resp = try {
+            postJson(url, body.toString(), headers)
+        } catch (_: UnknownHostException) {
+            return CallOutcome(false, "", -2, "مشكلة DNS أو انقطاع شبكة")
+        } catch (_: SocketTimeoutException) {
+            return CallOutcome(false, "", -1, "انتهت مهلة الاتصال (timeout)")
+        }
         if (resp.code !in 200..299) {
             return CallOutcome(false, "", resp.code, extractErrorMessage(resp.body, resp.code))
         }
