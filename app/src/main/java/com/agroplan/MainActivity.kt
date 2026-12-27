@@ -130,6 +130,14 @@ private fun entryYear(e: JSONObject): Int {
     return cal.get(Calendar.YEAR)
 }
 
+private fun entryMonth(e: JSONObject): Int {
+    val ts = e.optLong("ts", 0L)
+    if (ts <= 0L) return Calendar.getInstance().get(Calendar.MONTH) + 1
+    val cal = Calendar.getInstance()
+    cal.timeInMillis = ts
+    return cal.get(Calendar.MONTH) + 1
+}
+
 private fun formatEntryDate(ts: Long): String {
     if (ts <= 0L) return ""
     return SimpleDateFormat("dd/MM/yyyy", Locale.ENGLISH).format(Date(ts))
@@ -667,22 +675,36 @@ class MainActivity : ComponentActivity() {
         val currentYear = today.get(Calendar.YEAR)
         var entries by remember { mutableStateOf(loadLedger().objects()) }
         var selectedYear by remember { mutableIntStateOf(currentYear) } // 0 = All years
+        var selectedMonth by remember { mutableIntStateOf(0) } // 0 = All months, 1..12 = month
         var isExpense by remember { mutableStateOf(true) }
         var selectedCrop by remember { mutableStateOf(crops.firstOrNull()?.getString("id") ?: "orange") }
         var title by remember { mutableStateOf("") }
         var amount by remember { mutableStateOf("") }
+
+        // Edit dialog state
         var editingIndex by remember { mutableStateOf<Int?>(null) }
         var editTitle by remember { mutableStateOf("") }
         var editAmount by remember { mutableStateOf("") }
         var editIsExpense by remember { mutableStateOf(true) }
         var editCrop by remember { mutableStateOf("orange") }
+
+        // Merge mode state
+        var mergeMode by remember { mutableStateOf(false) }
+        val selectedForMerge = remember { mutableStateListOf<Int>() }
+        var showMergeDialog by remember { mutableStateOf(false) }
+        var mergeName by remember { mutableStateOf("") }
+        var mergeType by remember { mutableStateOf("expense") }
+
         var showCloseYear by remember { mutableStateOf(false) }
 
         val years = remember(entries) {
             (entries.map { entryYear(it) } + currentYear).distinct().sortedDescending()
         }
         val filtered = entries.mapIndexed { idx, obj -> idx to obj }
-            .filter { selectedYear == 0 || entryYear(it.second) == selectedYear }
+            .filter { (_, obj) ->
+                (selectedYear == 0 || entryYear(obj) == selectedYear) &&
+                    (selectedMonth == 0 || entryMonth(obj) == selectedMonth)
+            }
 
         val totalExp = filtered.filter { it.second.optString("type") == "expense" }.sumOf { it.second.optDouble("amount", 0.0) }
         val totalRev = filtered.filter { it.second.optString("type") == "income" }.sumOf { it.second.optDouble("amount", 0.0) }
@@ -739,11 +761,79 @@ class MainActivity : ComponentActivity() {
             )
         }
 
+        if (showMergeDialog && selectedForMerge.size >= 2) {
+            val mergeObjs = selectedForMerge.mapNotNull { entries.getOrNull(it) }
+            val hasMixedTypes = mergeObjs.map { it.optString("type") }.distinct().size > 1
+            val mergedTotal = mergeObjs.sumOf { it.optDouble("amount", 0.0) }
+            val firstCrop = mergeObjs.firstOrNull()?.optString("crop") ?: (crops.firstOrNull()?.getString("id") ?: "orange")
+            val firstTs = mergeObjs.maxOfOrNull { it.optLong("ts", System.currentTimeMillis()) } ?: System.currentTimeMillis()
+
+            AlertDialog(
+                onDismissRequest = { showMergeDialog = false },
+                title = { Text(tr("دمج ${digits(mergeObjs.size.toString(), ar)} عمليات", "Merge ${mergeObjs.size} Entries")) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (hasMixedTypes) {
+                            Text(
+                                tr("\u26a0\ufe0f خلي بالك: إنت محدد مصروفات ومبيعات مع بعض. اختر النوع اللي يتسجل بيه المجموع، أو الغي التحديد.",
+                                    "\u26a0\ufe0f Mixed expenses and sales selected. Choose type for merged entry."),
+                                color = Color(0xFFC93B3B),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(mergeType == "expense", { mergeType = "expense" }, { Text(tr("مصروف", "Expense")) })
+                            FilterChip(mergeType == "income", { mergeType = "income" }, { Text(tr("بيع / إنتاج", "Sale")) })
+                        }
+                        OutlinedTextField(
+                            value = mergeName,
+                            onValueChange = { mergeName = it },
+                            label = { Text(tr("الاسم الموحد بعد الدمج", "Merged item name")) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            tr("الإجمالي المجمّع: ", "Combined Total: ") + fmt(mergedTotal, ar, 0) + tr(" ج.م", " EGP"),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = mergeName.isNotBlank() && mergedTotal > 0,
+                        onClick = {
+                            val toRemove = selectedForMerge.toSet()
+                            val arr = loadLedger()
+                            val newArr = JSONArray()
+                            for (i in 0 until arr.length()) {
+                                if (i !in toRemove) newArr.put(arr.getJSONObject(i))
+                            }
+                            newArr.put(JSONObject()
+                                .put("type", mergeType)
+                                .put("crop", firstCrop)
+                                .put("title", mergeName.trim())
+                                .put("amount", mergedTotal)
+                                .put("ts", firstTs))
+                            saveLedger(newArr)
+                            entries = newArr.objects()
+                            selectedForMerge.clear()
+                            mergeMode = false
+                            showMergeDialog = false
+                            onChanged()
+                        }
+                    ) { Text(tr("تأكيد الدمج", "Merge")) }
+                },
+                dismissButton = { TextButton({ showMergeDialog = false }) { Text(tr("إلغاء", "Cancel")) } }
+            )
+        }
+
         if (showCloseYear) {
             val yearLabel = if (selectedYear == 0) tr("كل السنوات", "All years") else selectedYear.toString()
+            val monthLabel = if (selectedMonth == 0) "" else tr(" — شهر $selectedMonth", " — Month $selectedMonth")
             AlertDialog(
                 onDismissRequest = { showCloseYear = false },
-                title = { Text(tr("تقفيل حساب $yearLabel", "Annual Closing ($yearLabel)")) },
+                title = { Text(tr("تقفيل حساب $yearLabel$monthLabel", "Summary ($yearLabel$monthLabel)")) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(tr("عدد العمليات المسجلة: ", "Entries count: ") + digits(filtered.size.toString(), ar))
@@ -759,8 +849,8 @@ class MainActivity : ComponentActivity() {
                 confirmButton = {
                     Button(onClick = {
                         val summary = tr(
-                            "تقفيل حسابات المزرعة ($yearLabel)\nالمصروفات: ${fmt(totalExp, ar, 0)} ج.م\nالمبيعات: ${fmt(totalRev, ar, 0)} ج.م\nصافي الربح: ${fmt(profit, ar, 0)} ج.م",
-                            "Farm Closing ($yearLabel)\nExpenses: ${fmt(totalExp, ar, 0)} EGP\nSales: ${fmt(totalRev, ar, 0)} EGP\nNet Profit: ${fmt(profit, ar, 0)} EGP"
+                            "تقفيل حسابات المزرعة ($yearLabel$monthLabel)\nالمصروفات: ${fmt(totalExp, ar, 0)} ج.م\nالمبيعات: ${fmt(totalRev, ar, 0)} ج.م\nصافي الربح: ${fmt(profit, ar, 0)} ج.م",
+                            "Farm Summary ($yearLabel$monthLabel)\nExpenses: ${fmt(totalExp, ar, 0)} EGP\nSales: ${fmt(totalRev, ar, 0)} EGP\nNet Profit: ${fmt(profit, ar, 0)} EGP"
                         )
                         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, summary), null))
                     }) { Text(tr("مشاركة واتساب", "Share")) }
@@ -779,9 +869,17 @@ class MainActivity : ComponentActivity() {
 
                 // Year filter chips
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selectedYear == 0, { selectedYear = 0 }, { Text(tr("الكل", "All")) })
+                    FilterChip(selectedYear == 0, { selectedYear = 0; selectedForMerge.clear() }, { Text(tr("كل السنوات", "All years")) })
                     years.forEach { y ->
-                        FilterChip(selectedYear == y, { selectedYear = y }, { Text(digits(y.toString(), ar)) })
+                        FilterChip(selectedYear == y, { selectedYear = y; selectedForMerge.clear() }, { Text(digits(y.toString(), ar)) })
+                    }
+                }
+
+                // Month filter chips
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selectedMonth == 0, { selectedMonth = 0; selectedForMerge.clear() }, { Text(tr("كل الشهور", "All months")) })
+                    for (m in 1..12) {
+                        FilterChip(selectedMonth == m, { selectedMonth = m; selectedForMerge.clear() }, { Text(tr("شهر ${digits(m.toString(), ar)}", "M$m")) })
                     }
                 }
 
@@ -797,83 +895,125 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                OutlinedButton(onClick = { showCloseYear = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(tr("\uD83D\uDCCA تقفيل حساب السنة / تقرير ختامي", "\uD83D\uDCCA Close Year / Summary Report"))
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(isExpense, { isExpense = true }, { Text(tr("مصروف", "Expense")) })
-                    FilterChip(!isExpense, { isExpense = false }, { Text(tr("بيع / إنتاج", "Sale / Income")) })
-                }
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    crops.forEach { c ->
-                        val cid = c.getString("id")
-                        FilterChip(selectedCrop == cid, { selectedCrop = cid }, { Text(c.getString("icon") + " " + c.getString(lang())) })
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { showCloseYear = true }, modifier = Modifier.weight(1f)) {
+                        Text(tr("\uD83D\uDCCA تقفيل / تقرير", "\uD83D\uDCCA Close / Report"), maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            mergeMode = !mergeMode
+                            if (!mergeMode) selectedForMerge.clear()
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(if (mergeMode) tr("إلغاء الدمج", "Cancel Merge") else tr("\uD83D\uDD17 تحديد للدمج", "\uD83D\uDD17 Select to Merge"), maxLines = 1)
                     }
                 }
-                OutlinedTextField(title, { title = it }, label = { Text(tr("البيان (مثال: رشة نحاس / راتب عمال / بيع)", "Note (e.g. Copper spray / Labor / Sale)")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(
-                    amount, { amount = it },
-                    label = { Text(tr("المبلغ (ج.م)", "Amount (EGP)")) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth(), singleLine = true
-                )
-                Button(
-                    enabled = amount.num() > 0,
-                    onClick = {
-                        val arr = loadLedger()
-                        arr.put(JSONObject()
-                            .put("type", if (isExpense) "expense" else "income")
-                            .put("crop", selectedCrop)
-                            .put("title", title.ifBlank { if (isExpense) tr("مصروف عام", "Expense") else tr("مبيعات", "Sale") })
-                            .put("amount", amount.num())
-                            .put("ts", System.currentTimeMillis()))
-                        saveLedger(arr)
-                        entries = arr.objects()
-                        title = ""; amount = ""
-                        onChanged()
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text(tr("إضافة للسجل", "Add Entry")) }
+
+                if (mergeMode && selectedForMerge.size >= 2) {
+                    Button(
+                        onClick = {
+                            val first = entries.getOrNull(selectedForMerge.first())
+                            mergeName = first?.optString("title") ?: ""
+                            mergeType = first?.optString("type") ?: "expense"
+                            showMergeDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(tr("دمج المحدد (${digits(selectedForMerge.size.toString(), ar)} عمليات)", "Merge Selected (${selectedForMerge.size})"))
+                    }
+                }
+
+                if (!mergeMode) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(isExpense, { isExpense = true }, { Text(tr("مصروف", "Expense")) })
+                        FilterChip(!isExpense, { isExpense = false }, { Text(tr("بيع / إنتاج", "Sale / Income")) })
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        crops.forEach { c ->
+                            val cid = c.getString("id")
+                            FilterChip(selectedCrop == cid, { selectedCrop = cid }, { Text(c.getString("icon") + " " + c.getString(lang())) })
+                        }
+                    }
+                    OutlinedTextField(title, { title = it }, label = { Text(tr("البيان (مثال: رشة نحاس / راتب عمال / بيع)", "Note (e.g. Copper spray / Labor / Sale)")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(
+                        amount, { amount = it },
+                        label = { Text(tr("المبلغ (ج.م)", "Amount (EGP)")) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth(), singleLine = true
+                    )
+                    Button(
+                        enabled = amount.num() > 0,
+                        onClick = {
+                            val arr = loadLedger()
+                            arr.put(JSONObject()
+                                .put("type", if (isExpense) "expense" else "income")
+                                .put("crop", selectedCrop)
+                                .put("title", title.ifBlank { if (isExpense) tr("مصروف عام", "Expense") else tr("مبيعات", "Sale") })
+                                .put("amount", amount.num())
+                                .put("ts", System.currentTimeMillis()))
+                            saveLedger(arr)
+                            entries = arr.objects()
+                            title = ""; amount = ""
+                            onChanged()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(tr("إضافة للسجل", "Add Entry")) }
+                }
 
                 HorizontalDivider()
-                Text(tr("كل العمليات (${digits(filtered.size.toString(), ar)})", "All Entries (${filtered.size})"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(tr("عرض العمليات (${digits(filtered.size.toString(), ar)})", "Entries (${filtered.size})"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 if (filtered.isEmpty()) {
-                    Text(tr("مفيش عمليات مسجلة للسنة دي.", "No entries recorded for this year."), style = MaterialTheme.typography.bodySmall)
+                    Text(tr("مفيش عمليات مسجلة في الفترة دي.", "No entries recorded in this period."), style = MaterialTheme.typography.bodySmall)
                 }
                 filtered.reversed().forEach { (origIdx, e) ->
                     val sign = if (e.optString("type") == "expense") "-" else "+"
                     val color = if (e.optString("type") == "expense") Color(0xFFC93B3B) else Color(0xFF1B5E3F)
                     val cropIcon = crops.firstOrNull { it.getString("id") == e.optString("crop") }?.optString("icon") ?: ""
                     val dateStr = formatEntryDate(e.optLong("ts", 0L))
+                    val checked = origIdx in selectedForMerge
                     Row(
-                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        Modifier.fillMaxWidth()
+                            .clickable(enabled = mergeMode) {
+                                if (checked) selectedForMerge.remove(origIdx) else selectedForMerge.add(origIdx)
+                            }
+                            .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        if (mergeMode) {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = { on ->
+                                    if (on) { if (!checked) selectedForMerge.add(origIdx) } else selectedForMerge.remove(origIdx)
+                                }
+                            )
+                        }
                         Column(Modifier.weight(1f)) {
                             Text("$cropIcon ${e.optString("title")}", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                             if (dateStr.isNotEmpty()) Text(dateStr, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
                         }
                         Text("$sign${fmt(e.optDouble("amount"), ar, 0)}" + tr(" ج", " EGP"), color = color, fontWeight = FontWeight.Bold)
-                        IconButton(onClick = {
-                            editingIndex = origIdx
-                            editTitle = e.optString("title")
-                            editAmount = e.optDouble("amount", 0.0).let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }
-                            editIsExpense = e.optString("type") == "expense"
-                            editCrop = e.optString("crop", crops.firstOrNull()?.getString("id") ?: "orange")
-                        }, modifier = Modifier.size(34.dp)) {
-                            Icon(Icons.Default.Edit, contentDescription = tr("تعديل", "Edit"), modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(onClick = {
-                            val arr = loadLedger()
-                            val newArr = JSONArray()
-                            for (i in 0 until arr.length()) if (i != origIdx) newArr.put(arr.getJSONObject(i))
-                            saveLedger(newArr)
-                            entries = newArr.objects()
-                            onChanged()
-                        }, modifier = Modifier.size(34.dp)) {
-                            Icon(Icons.Default.Delete, contentDescription = tr("حذف", "Delete"), tint = Color(0xFFC93B3B), modifier = Modifier.size(18.dp))
+                        if (!mergeMode) {
+                            IconButton(onClick = {
+                                editingIndex = origIdx
+                                editTitle = e.optString("title")
+                                editAmount = e.optDouble("amount", 0.0).let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }
+                                editIsExpense = e.optString("type") == "expense"
+                                editCrop = e.optString("crop", crops.firstOrNull()?.getString("id") ?: "orange")
+                            }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Default.Edit, contentDescription = tr("تعديل", "Edit"), modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(onClick = {
+                                val arr = loadLedger()
+                                val newArr = JSONArray()
+                                for (i in 0 until arr.length()) if (i != origIdx) newArr.put(arr.getJSONObject(i))
+                                saveLedger(newArr)
+                                entries = newArr.objects()
+                                onChanged()
+                            }, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Default.Delete, contentDescription = tr("حذف", "Delete"), tint = Color(0xFFC93B3B), modifier = Modifier.size(18.dp))
+                            }
                         }
                     }
                 }
