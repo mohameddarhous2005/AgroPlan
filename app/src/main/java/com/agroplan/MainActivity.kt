@@ -16,6 +16,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -36,7 +38,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URL
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 
 fun Context.prefs() = getSharedPreferences("agro", Context.MODE_PRIVATE)
@@ -50,7 +54,7 @@ fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 
 fun String.num() = map { if (it.isDigit()) Character.getNumericValue(it).toString() else if (it == '\u066b') "." else it.toString() }.joinToString("").toDoubleOrNull() ?: 0.0
 
- data class Region(val id: String, val ar: String, val en: String, val lat: String, val lon: String)
+data class Region(val id: String, val ar: String, val en: String, val lat: String, val lon: String)
 
 private val regions = listOf(
     Region("sharqia", "العاشر / الشرقية", "10th / Sharqia", "30.30", "31.74"),
@@ -59,6 +63,77 @@ private val regions = listOf(
     Region("alex", "الإسكندرية / الساحل", "Alexandria", "31.20", "29.92"),
     Region("upper", "الصعيد / أسيوط", "Upper Egypt", "27.18", "31.18")
 )
+
+private val mixMaterials = listOf(
+    "sulfur" to ("كبريت ميكروني" to "Sulfur"),
+    "oil" to ("زيت معدني" to "Mineral oil"),
+    "copper" to ("نحاس (أوكسي كلورو / هيدروكسيد)" to "Copper fungicide"),
+    "amino" to ("أحماض أمينية / سماد ورقي" to "Amino acids / Foliar"),
+    "alkaline" to ("مبيد قلوي / صابون بوتاسي" to "Alkaline / Soap"),
+    "acidic" to ("مبيد حامضي / حشري عضوي" to "Acidic / Organophosphate"),
+    "calcium" to ("كالسيوم / نترات كالسيوم" to "Calcium nitrate"),
+    "phosphorus" to ("فسفور / بوتاسيوم عالي" to "Phosphorus / High K")
+)
+
+private fun checkMix(a: String, b: String, ar: Boolean): Triple<String, String, Color> {
+    if (a == b) return Triple(
+        if (ar) "نفس المادة" else "Same material",
+        if (ar) "اختر مادتين مختلفتين عشان نفحص توافق الخلط." else "Select two different materials to check compatibility.",
+        Color(0xFF6B7280)
+    )
+    val pair = setOf(a, b)
+    return when {
+        pair == setOf("sulfur", "oil") -> Triple(
+            if (ar) "\uD83D\uDEAB ممنوع الخلط نهائياً" else "\uD83D\uDEAB Do NOT mix",
+            if (ar) "خلط الكبريت مع الزيوت المعدنية بيسبب حرق شديد للورق والثمر. سيب فرق على الأقل 14–21 يوم بين الرشتين."
+            else "Mixing sulfur with mineral oils causes severe leaf burn. Keep a 14–21 day gap.",
+            Color(0xFFC93B3B)
+        )
+        pair == setOf("copper", "amino") -> Triple(
+            if (ar) "\uD83D\uDEAB ممنوع الخلط" else "\uD83D\uDEAB Do NOT mix",
+            if (ar) "النحاس مع الأحماض الأمينية ممكن يحرر نحاس حر ويحرق الأوراق الحديثة أو يبطل مفعول الخلطة."
+            else "Copper with amino acids can release free copper and cause phytotoxicity.",
+            Color(0xFFC93B3B)
+        )
+        pair == setOf("alkaline", "acidic") -> Triple(
+            if (ar) "\uD83D\uDEAB ممنوع الخلط" else "\uD83D\uDEAB Do NOT mix",
+            if (ar) "مادة قلوية مع مادة حامضية بيعادلوا بعض وتكسر المادة الفعالة وتروح عليك الرشة."
+            else "Alkaline and acidic products neutralize each other and break down the active ingredient.",
+            Color(0xFFC93B3B)
+        )
+        pair == setOf("calcium", "phosphorus") || pair == setOf("calcium", "sulfur") -> Triple(
+            if (ar) "\uD83D\uDEAB ممنوع الخلط (بيرسّب)" else "\uD83D\uDEAB Do NOT mix (precipitates)",
+            if (ar) "الكالسيوم مع الفسفور أو الكبريت بيعمل ترسيب جامد في الخزان ويسد الفونيات."
+            else "Calcium precipitates with phosphorus or sulfur and clogs sprayer nozzles.",
+            Color(0xFFC93B3B)
+        )
+        pair == setOf("copper", "oil") -> Triple(
+            if (ar) "\u26a0\ufe0f بحذر شديد" else "\u26a0\ufe0f Use with caution",
+            if (ar) "استخدمه في الجو البارد فقط وبتركيزات خفيفة وبعد تجربة في جردل بره."
+            else "Use only in cool weather, low rate, and run a jar test first.",
+            Color(0xFFD97706)
+        )
+        else -> Triple(
+            if (ar) "\u2705 غالباً متوافق (اعمل اختبار جردل)" else "\u2705 Likely compatible (jar test first)",
+            if (ar) "مفيش تعارض شهير بين المادتين، بس دايماً راجع ملصق العبوة وجرّب كمية صغيرة في جردل قبل الخزان الكبير."
+            else "No common conflict found. Always check the label and do a small jar test first.",
+            Color(0xFF1B5E3F)
+        )
+    }
+}
+
+private fun entryYear(e: JSONObject): Int {
+    val ts = e.optLong("ts", 0L)
+    if (ts <= 0L) return Calendar.getInstance().get(Calendar.YEAR)
+    val cal = Calendar.getInstance()
+    cal.timeInMillis = ts
+    return cal.get(Calendar.YEAR)
+}
+
+private fun formatEntryDate(ts: Long): String {
+    if (ts <= 0L) return ""
+    return SimpleDateFormat("dd/MM/yyyy", Locale.ENGLISH).format(Date(ts))
+}
 
 class MainActivity : ComponentActivity() {
     private var today by mutableStateOf(Calendar.getInstance())
@@ -209,7 +284,9 @@ class MainActivity : ComponentActivity() {
 
         val totalExpense = remember(ledgerVersion) {
             var sum = 0.0
-            loadLedger().objects().forEach { if (it.optString("type") == "expense") sum += it.optDouble("amount", 0.0) }
+            loadLedger().objects().forEach {
+                if (it.optString("type") == "expense" && entryYear(it) == year) sum += it.optDouble("amount", 0.0)
+            }
             sum
         }
 
@@ -240,11 +317,7 @@ class MainActivity : ComponentActivity() {
         Box(
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(26.dp))
-                .background(
-                    Brush.linearGradient(
-                        listOf(Color(0xFF0A241A), Color(0xFF133B2A), Color(0xFF1B5E3F))
-                    )
-                )
+                .background(Brush.linearGradient(listOf(Color(0xFF0A241A), Color(0xFF133B2A), Color(0xFF1B5E3F))))
                 .border(1.dp, Color(0xFF4ADE80).copy(alpha = 0.35f), RoundedCornerShape(26.dp))
                 .padding(18.dp)
         ) {
@@ -324,7 +397,7 @@ class MainActivity : ComponentActivity() {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     KpiTile(tr("مهام الشهر", "Due"), digits(totalTasks.toString(), ar), Modifier.weight(1f))
                     KpiTile(tr("تم تنفيذها", "Done"), digits(doneTasks.toString(), ar), Modifier.weight(1f))
-                    KpiTile(tr("المصروفات", "Expenses"), fmt(totalExpense, ar, 0) + tr(" ج", " EGP"), Modifier.weight(1.2f))
+                    KpiTile(tr("مصروفات السنة", "Year Exp."), fmt(totalExpense, ar, 0) + tr(" ج", " EGP"), Modifier.weight(1.3f))
                 }
             }
         }
@@ -346,11 +419,17 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    fun QuickDock(onShop: () -> Unit, onLedger: () -> Unit, onBackup: () -> Unit) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            DockButton("\uD83D\uDED2", tr("المشتريات", "Shopping"), Modifier.weight(1f), onShop)
-            DockButton("\uD83D\uDCB0", tr("الحسابات", "Ledger"), Modifier.weight(1f), onLedger)
-            DockButton("\uD83D\uDCBE", tr("نسخ احتياطي", "Backup"), Modifier.weight(1f), onBackup)
+    fun QuickDock(onShop: () -> Unit, onLedger: () -> Unit, onBackup: () -> Unit, onHistory: () -> Unit, onMix: () -> Unit) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                DockButton("\uD83D\uDED2", tr("المشتريات", "Shopping"), Modifier.weight(1f), onShop)
+                DockButton("\uD83D\uDCB0", tr("الحسابات", "Ledger"), Modifier.weight(1f), onLedger)
+                DockButton("\uD83D\uDCBE", tr("نسخ احتياطي", "Backup"), Modifier.weight(1f), onBackup)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                DockButton("\uD83D\uDCCB", tr("سجل الرش وتقرير المهندس", "Spray History & Report"), Modifier.weight(1f), onHistory)
+                DockButton("\uD83E\uDDEA", tr("فحص خلط المبيدات", "Mix Check"), Modifier.weight(1f), onMix)
+            }
         }
     }
 
@@ -364,12 +443,12 @@ class MainActivity : ComponentActivity() {
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
         ) {
             Column(
-                Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
+                Modifier.padding(vertical = 11.dp, horizontal = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(icon, style = MaterialTheme.typography.titleLarge)
-                Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -382,6 +461,8 @@ class MainActivity : ComponentActivity() {
         var showShop by remember { mutableStateOf(false) }
         var showLedger by remember { mutableStateOf(false) }
         var showBackup by remember { mutableStateOf(false) }
+        var showHistory by remember { mutableStateOf(false) }
+        var showMix by remember { mutableStateOf(false) }
         var ledgerVersion by remember { mutableIntStateOf(0) }
 
         val crop = crops.firstOrNull { it.getString("id") == selected }
@@ -390,6 +471,8 @@ class MainActivity : ComponentActivity() {
         if (showShop) ShoppingSheet(crops) { showShop = false }
         if (showLedger) LedgerSheet(crops, { ledgerVersion++ }) { showLedger = false }
         if (showBackup) BackupDialog { showBackup = false; recreate() }
+        if (showHistory) SprayHistorySheet(crops) { showHistory = false }
+        if (showMix) MixCheckDialog { showMix = false }
 
         Scaffold(topBar = {
             TopAppBar(
@@ -415,7 +498,9 @@ class MainActivity : ComponentActivity() {
                     QuickDock(
                         onShop = { showShop = true },
                         onLedger = { showLedger = true },
-                        onBackup = { showBackup = true }
+                        onBackup = { showBackup = true },
+                        onHistory = { showHistory = true },
+                        onMix = { showMix = true }
                     )
                     Text(
                         tr("المحاصيل المسجّلة", "Your Crops"),
@@ -474,17 +559,215 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
+    private fun SprayHistorySheet(crops: List<JSONObject>, onDismiss: () -> Unit) {
+        val ar = lang() == "ar"
+        val year = today.get(Calendar.YEAR)
+        val records = remember {
+            val out = mutableListOf<String>()
+            crops.forEach { c ->
+                val id = c.getString("id")
+                val cName = c.getString(lang())
+                val owned = prefs().getStringSet("var_$id", emptySet()) ?: emptySet()
+                val all = c.getJSONArray("plan").objects() + c.getJSONArray("extras").objects().filter { it.getString("variety") in owned }
+                for (m in 1..12) {
+                    all.filter { it.getInt("month") == m }.forEach { t ->
+                        val isDone = prefs().getBoolean("done_${year}_${id}_${m}_${t.getString("en")}", false)
+                        if (isDone) {
+                            val ai = t.optString("activeIngredient", "")
+                            val aiPart = if (ai.isNotEmpty()) " ($ai)" else ""
+                            out.add(tr("شهر $m \u2022 $cName: ${t.getString(lang())}$aiPart", "Month $m \u2022 $cName: ${t.getString(lang())}$aiPart"))
+                        }
+                    }
+                }
+            }
+            out
+        }
+        val yearExp = remember {
+            loadLedger().objects().filter { it.optString("type") == "expense" && entryYear(it) == year }.sumOf { it.optDouble("amount", 0.0) }
+        }
+        val yearRev = remember {
+            loadLedger().objects().filter { it.optString("type") == "income" && entryYear(it) == year }.sumOf { it.optDouble("amount", 0.0) }
+        }
+
+        ModalBottomSheet(onDismissRequest = onDismiss) {
+            Column(
+                Modifier.padding(20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(tr("\uD83D\uDCCB سجل الرش وتقرير المهندس ($year)", "\uD83D\uDCCB Spray History & Report ($year)"),
+                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                if (records.isEmpty()) {
+                    Text(tr("لسه مفيش رشات متسجلة كمكتملة في سنة $year.", "No completed sprays recorded in $year yet."))
+                } else {
+                    records.forEach { Text("\u2705 $it", style = MaterialTheme.typography.bodyMedium) }
+                }
+                HorizontalDivider()
+                Text(
+                    tr("ملخص مالي للسنة: مصروفات ${fmt(yearExp, ar, 0)} ج | مبيعات ${fmt(yearRev, ar, 0)} ج | صافي ${fmt(yearRev - yearExp, ar, 0)} ج",
+                        "Year totals: Exp ${fmt(yearExp, ar, 0)} | Sales ${fmt(yearRev, ar, 0)} | Net ${fmt(yearRev - yearExp, ar, 0)} EGP"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Button(
+                    onClick = {
+                        val header = tr("تقرير AgroPlan للمهندس الزراعي (سنة $year):\n", "AgroPlan Agronomist Report ($year):\n")
+                        val body = if (records.isEmpty()) tr("لا توجد رشات مسجلة بعد.", "No sprays recorded yet.")
+                        else records.joinToString("\n") { "\u2022 $it" }
+                        val finance = tr("\n\nالمصروفات: ${fmt(yearExp, ar, 0)} ج.م\nالمبيعات: ${fmt(yearRev, ar, 0)} ج.م\nصافي الربح: ${fmt(yearRev - yearExp, ar, 0)} ج.م",
+                            "\n\nExpenses: ${fmt(yearExp, ar, 0)} EGP\nSales: ${fmt(yearRev, ar, 0)} EGP\nNet Profit: ${fmt(yearRev - yearExp, ar, 0)} EGP")
+                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, header + body + finance), null))
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(tr("مشاركة التقرير على واتساب", "Share Report on WhatsApp")) }
+                TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text(tr("إغلاق", "Close")) }
+            }
+        }
+    }
+
+    @Composable
+    private fun MixCheckDialog(onDismiss: () -> Unit) {
+        val ar = lang() == "ar"
+        var matA by remember { mutableStateOf("sulfur") }
+        var matB by remember { mutableStateOf("oil") }
+        val (statusTitle, reason, statusColor) = checkMix(matA, matB, ar)
+
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(tr("\uD83E\uDDEA مقياس خلط المبيدات", "\uD83E\uDDEA Compatibility Check")) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(tr("المادة الأولى:", "First material:"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        mixMaterials.forEach { (id, labels) ->
+                            FilterChip(matA == id, { matA = id }, { Text(if (ar) labels.first else labels.second) })
+                        }
+                    }
+                    Text(tr("المادة التانية:", "Second material:"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        mixMaterials.forEach { (id, labels) ->
+                            FilterChip(matB == id, { matB = id }, { Text(if (ar) labels.first else labels.second) })
+                        }
+                    }
+                    Card(colors = CardDefaults.cardColors(containerColor = statusColor.copy(alpha = 0.14f))) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(statusTitle, color = statusColor, fontWeight = FontWeight.Bold)
+                            Text(reason, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = onDismiss) { Text(tr("إغلاق", "Close")) } }
+        )
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
     private fun LedgerSheet(crops: List<JSONObject>, onChanged: () -> Unit, onDismiss: () -> Unit) {
         val ar = lang() == "ar"
+        val currentYear = today.get(Calendar.YEAR)
         var entries by remember { mutableStateOf(loadLedger().objects()) }
+        var selectedYear by remember { mutableIntStateOf(currentYear) } // 0 = All years
         var isExpense by remember { mutableStateOf(true) }
         var selectedCrop by remember { mutableStateOf(crops.firstOrNull()?.getString("id") ?: "orange") }
         var title by remember { mutableStateOf("") }
         var amount by remember { mutableStateOf("") }
+        var editingIndex by remember { mutableStateOf<Int?>(null) }
+        var editTitle by remember { mutableStateOf("") }
+        var editAmount by remember { mutableStateOf("") }
+        var editIsExpense by remember { mutableStateOf(true) }
+        var editCrop by remember { mutableStateOf("orange") }
+        var showCloseYear by remember { mutableStateOf(false) }
 
-        val totalExp = entries.filter { it.optString("type") == "expense" }.sumOf { it.optDouble("amount", 0.0) }
-        val totalRev = entries.filter { it.optString("type") == "income" }.sumOf { it.optDouble("amount", 0.0) }
+        val years = remember(entries) {
+            (entries.map { entryYear(it) } + currentYear).distinct().sortedDescending()
+        }
+        val filtered = entries.mapIndexed { idx, obj -> idx to obj }
+            .filter { selectedYear == 0 || entryYear(it.second) == selectedYear }
+
+        val totalExp = filtered.filter { it.second.optString("type") == "expense" }.sumOf { it.second.optDouble("amount", 0.0) }
+        val totalRev = filtered.filter { it.second.optString("type") == "income" }.sumOf { it.second.optDouble("amount", 0.0) }
         val profit = totalRev - totalExp
+
+        if (editingIndex != null) {
+            AlertDialog(
+                onDismissRequest = { editingIndex = null },
+                title = { Text(tr("تعديل العملية", "Edit Entry")) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(editIsExpense, { editIsExpense = true }, { Text(tr("مصروف", "Expense")) })
+                            FilterChip(!editIsExpense, { editIsExpense = false }, { Text(tr("بيع / إنتاج", "Sale")) })
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            crops.forEach { c ->
+                                val cid = c.getString("id")
+                                FilterChip(editCrop == cid, { editCrop = cid }, { Text(c.getString("icon") + " " + c.getString(lang())) })
+                            }
+                        }
+                        OutlinedTextField(editTitle, { editTitle = it }, label = { Text(tr("البيان / الاسم", "Title")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(
+                            editAmount, { editAmount = it },
+                            label = { Text(tr("المبلغ (ج.م)", "Amount (EGP)")) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = editAmount.num() > 0,
+                        onClick = {
+                            val idx = editingIndex ?: return@Button
+                            val arr = loadLedger()
+                            if (idx in 0 until arr.length()) {
+                                val old = arr.getJSONObject(idx)
+                                old.put("type", if (editIsExpense) "expense" else "income")
+                                old.put("crop", editCrop)
+                                old.put("title", editTitle.ifBlank { if (editIsExpense) tr("مصروف عام", "Expense") else tr("مبيعات", "Sale") })
+                                old.put("amount", editAmount.num())
+                                arr.put(idx, old)
+                                saveLedger(arr)
+                                entries = arr.objects()
+                                onChanged()
+                            }
+                            editingIndex = null
+                        }
+                    ) { Text(tr("حفظ التعديل", "Save")) }
+                },
+                dismissButton = { TextButton({ editingIndex = null }) { Text(tr("إلغاء", "Cancel")) } }
+            )
+        }
+
+        if (showCloseYear) {
+            val yearLabel = if (selectedYear == 0) tr("كل السنوات", "All years") else selectedYear.toString()
+            AlertDialog(
+                onDismissRequest = { showCloseYear = false },
+                title = { Text(tr("تقفيل حساب $yearLabel", "Annual Closing ($yearLabel)")) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(tr("عدد العمليات المسجلة: ", "Entries count: ") + digits(filtered.size.toString(), ar))
+                        Text(tr("إجمالي المصروفات: ", "Total Expenses: ") + fmt(totalExp, ar, 0) + tr(" ج.م", " EGP"))
+                        Text(tr("إجمالي المبيعات: ", "Total Sales: ") + fmt(totalRev, ar, 0) + tr(" ج.م", " EGP"))
+                        Text(
+                            tr("صافي الربح: ", "Net Profit: ") + fmt(profit, ar, 0) + tr(" ج.م", " EGP"),
+                            fontWeight = FontWeight.Bold,
+                            color = if (profit >= 0) Color(0xFF1B5E3F) else Color(0xFFC93B3B)
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        val summary = tr(
+                            "تقفيل حسابات المزرعة ($yearLabel)\nالمصروفات: ${fmt(totalExp, ar, 0)} ج.م\nالمبيعات: ${fmt(totalRev, ar, 0)} ج.م\nصافي الربح: ${fmt(profit, ar, 0)} ج.م",
+                            "Farm Closing ($yearLabel)\nExpenses: ${fmt(totalExp, ar, 0)} EGP\nSales: ${fmt(totalRev, ar, 0)} EGP\nNet Profit: ${fmt(profit, ar, 0)} EGP"
+                        )
+                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, summary), null))
+                    }) { Text(tr("مشاركة واتساب", "Share")) }
+                },
+                dismissButton = { TextButton({ showCloseYear = false }) { Text(tr("إغلاق", "Close")) } }
+            )
+        }
 
         ModalBottomSheet(onDismissRequest = onDismiss) {
             Column(
@@ -493,6 +776,15 @@ class MainActivity : ComponentActivity() {
             ) {
                 Text(tr("\uD83D\uDCB0 دفتر المصروفات والإنتاج", "\uD83D\uDCB0 Farm Ledger & Profit"),
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+
+                // Year filter chips
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selectedYear == 0, { selectedYear = 0 }, { Text(tr("الكل", "All")) })
+                    years.forEach { y ->
+                        FilterChip(selectedYear == y, { selectedYear = y }, { Text(digits(y.toString(), ar)) })
+                    }
+                }
+
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f))) {
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(tr("إجمالي المصروفات: ", "Total Expenses: ") + fmt(totalExp, ar, 0) + tr(" ج.م", " EGP"))
@@ -504,6 +796,11 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
+
+                OutlinedButton(onClick = { showCloseYear = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(tr("\uD83D\uDCCA تقفيل حساب السنة / تقرير ختامي", "\uD83D\uDCCA Close Year / Summary Report"))
+                }
+
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(isExpense, { isExpense = true }, { Text(tr("مصروف", "Expense")) })
                     FilterChip(!isExpense, { isExpense = false }, { Text(tr("بيع / إنتاج", "Sale / Income")) })
@@ -514,7 +811,7 @@ class MainActivity : ComponentActivity() {
                         FilterChip(selectedCrop == cid, { selectedCrop = cid }, { Text(c.getString("icon") + " " + c.getString(lang())) })
                     }
                 }
-                OutlinedTextField(title, { title = it }, label = { Text(tr("البيان (مثال: تسميد / عمالة / بيع)", "Note (e.g. Fertilizer / Labor / Sale)")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(title, { title = it }, label = { Text(tr("البيان (مثال: رشة نحاس / راتب عمال / بيع)", "Note (e.g. Copper spray / Labor / Sale)")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 OutlinedTextField(
                     amount, { amount = it },
                     label = { Text(tr("المبلغ (ج.م)", "Amount (EGP)")) },
@@ -539,12 +836,45 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxWidth()
                 ) { Text(tr("إضافة للسجل", "Add Entry")) }
 
-                entries.takeLast(8).reversed().forEach { e ->
+                HorizontalDivider()
+                Text(tr("كل العمليات (${digits(filtered.size.toString(), ar)})", "All Entries (${filtered.size})"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                if (filtered.isEmpty()) {
+                    Text(tr("مفيش عمليات مسجلة للسنة دي.", "No entries recorded for this year."), style = MaterialTheme.typography.bodySmall)
+                }
+                filtered.reversed().forEach { (origIdx, e) ->
                     val sign = if (e.optString("type") == "expense") "-" else "+"
                     val color = if (e.optString("type") == "expense") Color(0xFFC93B3B) else Color(0xFF1B5E3F)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(e.optString("title"), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val cropIcon = crops.firstOrNull { it.getString("id") == e.optString("crop") }?.optString("icon") ?: ""
+                    val dateStr = formatEntryDate(e.optLong("ts", 0L))
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("$cropIcon ${e.optString("title")}", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                            if (dateStr.isNotEmpty()) Text(dateStr, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                        }
                         Text("$sign${fmt(e.optDouble("amount"), ar, 0)}" + tr(" ج", " EGP"), color = color, fontWeight = FontWeight.Bold)
+                        IconButton(onClick = {
+                            editingIndex = origIdx
+                            editTitle = e.optString("title")
+                            editAmount = e.optDouble("amount", 0.0).let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }
+                            editIsExpense = e.optString("type") == "expense"
+                            editCrop = e.optString("crop", crops.firstOrNull()?.getString("id") ?: "orange")
+                        }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Default.Edit, contentDescription = tr("تعديل", "Edit"), modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = {
+                            val arr = loadLedger()
+                            val newArr = JSONArray()
+                            for (i in 0 until arr.length()) if (i != origIdx) newArr.put(arr.getJSONObject(i))
+                            saveLedger(newArr)
+                            entries = newArr.objects()
+                            onChanged()
+                        }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Default.Delete, contentDescription = tr("حذف", "Delete"), tint = Color(0xFFC93B3B), modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
                 TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text(tr("إغلاق", "Close")) }
