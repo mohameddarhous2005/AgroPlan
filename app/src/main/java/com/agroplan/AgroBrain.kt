@@ -70,7 +70,7 @@ object AgroBrain {
         .put("cropAdvice", JSONObject())
         .put("marketForecast", JSONObject())
 
-    private fun loadRoot(ctx: Context): JSONObject = synchronized(lock) {
+    private fun loadRootUnlocked(ctx: Context): JSONObject {
         val f = brainFile(ctx)
         if (!f.exists()) return emptyRoot()
         return try {
@@ -85,15 +85,23 @@ object AgroBrain {
         }
     }
 
-    private fun saveRoot(ctx: Context, root: JSONObject) = synchronized(lock) {
+    private fun saveRootUnlocked(ctx: Context, root: JSONObject) {
         root.put("updatedAt", System.currentTimeMillis())
         val f = brainFile(ctx)
         val tmp = File(ctx.filesDir, "$FILE_NAME.tmp")
         tmp.writeText(root.toString())
-        if (tmp.exists()) {
+        if (tmp.exists() && !tmp.renameTo(f)) {
             tmp.copyTo(f, overwrite = true)
             tmp.delete()
         }
+    }
+
+    private fun loadRoot(ctx: Context): JSONObject = synchronized(lock) { loadRootUnlocked(ctx) }
+
+    private inline fun updateRoot(ctx: Context, block: (JSONObject) -> Unit) = synchronized(lock) {
+        val root = loadRootUnlocked(ctx)
+        block(root)
+        saveRootUnlocked(ctx, root)
     }
 
     fun exportJson(ctx: Context): String = loadRoot(ctx).toString(2)
@@ -201,47 +209,47 @@ object AgroBrain {
     }
 
     fun addEntry(ctx: Context, entry: BrainEntry) {
-        val root = loadRoot(ctx)
-        val merged = mergeEntryLists(
-            (0 until (root.optJSONArray("entries")?.length() ?: 0))
-                .mapNotNull { root.optJSONArray("entries")?.optJSONObject(it)?.let(::entryFromJson) },
-            listOf(entry)
-        )
-        root.put("entries", JSONArray().apply { merged.forEach { put(entryToJson(it)) } })
-        saveRoot(ctx, root)
+        updateRoot(ctx) { root ->
+            val arr = root.optJSONArray("entries")
+            val existing = (0 until (arr?.length() ?: 0))
+                .mapNotNull { arr?.optJSONObject(it)?.let(::entryFromJson) }
+            val merged = mergeEntryLists(existing, listOf(entry))
+            root.put("entries", JSONArray().apply { merged.forEach { put(entryToJson(it)) } })
+        }
     }
 
     fun deleteEntry(ctx: Context, id: String) {
-        val root = loadRoot(ctx)
-        val arr = root.optJSONArray("entries") ?: return
-        val out = JSONArray()
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            if (o.optString("id") != id) out.put(o)
+        updateRoot(ctx) { root ->
+            val arr = root.optJSONArray("entries") ?: return@updateRoot
+            val out = JSONArray()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                if (o.optString("id") != id) out.put(o)
+            }
+            root.put("entries", out)
         }
-        root.put("entries", out)
-        saveRoot(ctx, root)
     }
 
     fun addAlert(ctx: Context, alert: OutbreakAlert) {
-        val root = loadRoot(ctx)
-        val existing = (0 until (root.optJSONArray("alerts")?.length() ?: 0))
-            .mapNotNull { root.optJSONArray("alerts")?.optJSONObject(it)?.let(::alertFromJson) }
-        val merged = mergeAlertLists(existing, listOf(alert))
-        root.put("alerts", JSONArray().apply { merged.forEach { put(alertToJson(it)) } })
-        saveRoot(ctx, root)
+        updateRoot(ctx) { root ->
+            val arr = root.optJSONArray("alerts")
+            val existing = (0 until (arr?.length() ?: 0))
+                .mapNotNull { arr?.optJSONObject(it)?.let(::alertFromJson) }
+            val merged = mergeAlertLists(existing, listOf(alert))
+            root.put("alerts", JSONArray().apply { merged.forEach { put(alertToJson(it)) } })
+        }
     }
 
     fun deleteAlert(ctx: Context, id: String) {
-        val root = loadRoot(ctx)
-        val arr = root.optJSONArray("alerts") ?: return
-        val out = JSONArray()
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            if (o.optString("id") != id) out.put(o)
+        updateRoot(ctx) { root ->
+            val arr = root.optJSONArray("alerts") ?: return@updateRoot
+            val out = JSONArray()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                if (o.optString("id") != id) out.put(o)
+            }
+            root.put("alerts", out)
         }
-        root.put("alerts", out)
-        saveRoot(ctx, root)
     }
 
     fun alertsForCrop(ctx: Context, cropId: String, cropAr: String, cropEn: String): List<OutbreakAlert> {
@@ -255,11 +263,11 @@ object AgroBrain {
     }
 
     fun saveCropAdvice(ctx: Context, cropId: String, text: String) {
-        val root = loadRoot(ctx)
-        val map = root.optJSONObject("cropAdvice") ?: JSONObject()
-        map.put(cropId, JSONObject().put("text", text.trim()).put("ts", System.currentTimeMillis()))
-        root.put("cropAdvice", map)
-        saveRoot(ctx, root)
+        updateRoot(ctx) { root ->
+            val map = root.optJSONObject("cropAdvice") ?: JSONObject()
+            map.put(cropId, JSONObject().put("text", text.trim()).put("ts", System.currentTimeMillis()))
+            root.put("cropAdvice", map)
+        }
     }
 
     fun getCropAdvice(ctx: Context, cropId: String): Pair<String, Long>? {
@@ -269,15 +277,15 @@ object AgroBrain {
     }
 
     fun saveMarketForecast(ctx: Context, targetMonth: Int, text: String) {
-        val root = loadRoot(ctx)
-        root.put(
-            "marketForecast",
-            JSONObject()
-                .put("targetMonth", targetMonth)
-                .put("text", text.trim())
-                .put("ts", System.currentTimeMillis())
-        )
-        saveRoot(ctx, root)
+        updateRoot(ctx) { root ->
+            root.put(
+                "marketForecast",
+                JSONObject()
+                    .put("targetMonth", targetMonth)
+                    .put("text", text.trim())
+                    .put("ts", System.currentTimeMillis())
+            )
+        }
     }
 
     fun getMarketForecast(ctx: Context): Triple<Int, String, Long>? {
@@ -434,45 +442,47 @@ object AgroBrain {
     fun mergeFromJson(ctx: Context, rawJson: String): Result<Pair<Int, Int>> {
         return try {
             val inc = JSONObject(rawJson)
-            val root = loadRoot(ctx)
+            var entryCount = 0
+            var alertCount = 0
+            updateRoot(ctx) { root ->
+                val oldEntries = (0 until (root.optJSONArray("entries")?.length() ?: 0))
+                    .mapNotNull { root.optJSONArray("entries")?.optJSONObject(it)?.let(::entryFromJson) }
+                val newEntries = (0 until (inc.optJSONArray("entries")?.length() ?: 0))
+                    .mapNotNull { inc.optJSONArray("entries")?.optJSONObject(it)?.let(::entryFromJson) }
+                val mergedEntries = mergeEntryLists(oldEntries, newEntries)
+                root.put("entries", JSONArray().apply { mergedEntries.forEach { put(entryToJson(it)) } })
+                entryCount = mergedEntries.size
 
-            val oldEntries = (0 until (root.optJSONArray("entries")?.length() ?: 0))
-                .mapNotNull { root.optJSONArray("entries")?.optJSONObject(it)?.let(::entryFromJson) }
-            val newEntries = (0 until (inc.optJSONArray("entries")?.length() ?: 0))
-                .mapNotNull { inc.optJSONArray("entries")?.optJSONObject(it)?.let(::entryFromJson) }
-            val mergedEntries = mergeEntryLists(oldEntries, newEntries)
-            root.put("entries", JSONArray().apply { mergedEntries.forEach { put(entryToJson(it)) } })
+                val oldAlerts = (0 until (root.optJSONArray("alerts")?.length() ?: 0))
+                    .mapNotNull { root.optJSONArray("alerts")?.optJSONObject(it)?.let(::alertFromJson) }
+                val newAlerts = (0 until (inc.optJSONArray("alerts")?.length() ?: 0))
+                    .mapNotNull { inc.optJSONArray("alerts")?.optJSONObject(it)?.let(::alertFromJson) }
+                val mergedAlerts = mergeAlertLists(oldAlerts, newAlerts)
+                root.put("alerts", JSONArray().apply { mergedAlerts.forEach { put(alertToJson(it)) } })
+                alertCount = mergedAlerts.size
 
-            val oldAlerts = (0 until (root.optJSONArray("alerts")?.length() ?: 0))
-                .mapNotNull { root.optJSONArray("alerts")?.optJSONObject(it)?.let(::alertFromJson) }
-            val newAlerts = (0 until (inc.optJSONArray("alerts")?.length() ?: 0))
-                .mapNotNull { inc.optJSONArray("alerts")?.optJSONObject(it)?.let(::alertFromJson) }
-            val mergedAlerts = mergeAlertLists(oldAlerts, newAlerts)
-            root.put("alerts", JSONArray().apply { mergedAlerts.forEach { put(alertToJson(it)) } })
-
-            val oldAdv = root.optJSONObject("cropAdvice") ?: JSONObject()
-            val incAdv = inc.optJSONObject("cropAdvice")
-            if (incAdv != null) {
-                val keys = incAdv.keys()
-                while (keys.hasNext()) {
-                    val k = keys.next()
-                    val incItem = incAdv.optJSONObject(k) ?: continue
-                    val oldItem = oldAdv.optJSONObject(k)
-                    if (oldItem == null || incItem.optLong("ts", 0L) > oldItem.optLong("ts", 0L)) {
-                        oldAdv.put(k, incItem)
+                val oldAdv = root.optJSONObject("cropAdvice") ?: JSONObject()
+                val incAdv = inc.optJSONObject("cropAdvice")
+                if (incAdv != null) {
+                    val keys = incAdv.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val incItem = incAdv.optJSONObject(k) ?: continue
+                        val oldItem = oldAdv.optJSONObject(k)
+                        if (oldItem == null || incItem.optLong("ts", 0L) > oldItem.optLong("ts", 0L)) {
+                            oldAdv.put(k, incItem)
+                        }
                     }
                 }
-            }
-            root.put("cropAdvice", oldAdv)
+                root.put("cropAdvice", oldAdv)
 
-            val oldMkt = root.optJSONObject("marketForecast") ?: JSONObject()
-            val incMkt = inc.optJSONObject("marketForecast")
-            if (incMkt != null && incMkt.optLong("ts", 0L) > oldMkt.optLong("ts", 0L)) {
-                root.put("marketForecast", incMkt)
+                val oldMkt = root.optJSONObject("marketForecast") ?: JSONObject()
+                val incMkt = inc.optJSONObject("marketForecast")
+                if (incMkt != null && incMkt.optLong("ts", 0L) > oldMkt.optLong("ts", 0L)) {
+                    root.put("marketForecast", incMkt)
+                }
             }
-
-            saveRoot(ctx, root)
-            Result.success(mergedEntries.size to mergedAlerts.size)
+            Result.success(entryCount to alertCount)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -531,14 +541,13 @@ object AgroBrain {
 
     suspend fun syncWithServer(ctx: Context): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         val urlStr = getSyncUrl(ctx)
-        if (urlStr.isBlank() || (!urlStr.startsWith("https://") && !urlStr.startsWith("http://"))) {
-            return@withContext false to "أضف رابط سيرفر صحيح يبدأ بـ https://"
+        if (urlStr.isBlank() || !urlStr.startsWith("https://")) {
+            return@withContext false to "أضف رابط سيرفر آمن يبدأ بـ https://"
         }
         val token = getSyncToken(ctx)
         val headers = mutableMapOf("Accept" to "application/json")
         if (token.isNotBlank()) headers["Authorization"] = "Bearer $token"
 
-        // 1) Pull & merge remote brain
         var pulled = false
         try {
             val getConn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
@@ -561,7 +570,6 @@ object AgroBrain {
             }
         } catch (_: Exception) { }
 
-        // 2) Push merged brain back to server
         val payload = exportJson(ctx).toByteArray(Charsets.UTF_8)
         val postConn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
