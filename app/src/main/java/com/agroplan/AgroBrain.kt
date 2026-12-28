@@ -340,6 +340,135 @@ object AgroBrain {
         return cleanBody
     }
 
+    fun recordAiConsultation(ctx: Context, crop: String, description: String, aiText: String, provider: String) {
+        val fields = aiText.lines().mapNotNull { line ->
+            val separator = line.indexOf(':')
+            if (separator <= 0) null
+            else line.substring(0, separator).trim().uppercase(Locale.ENGLISH) to line.substring(separator + 1).trim()
+        }.toMap()
+        addEntry(
+            ctx,
+            BrainEntry(
+                id = UUID.randomUUID().toString(),
+                crop = crop.trim().ifBlank { fields["CROP"].orEmpty() }.ifBlank { "محصول غير محدد" },
+                disease = fields["DISEASE"].orEmpty().ifBlank { "استشارة زراعية" },
+                symptoms = description.trim().ifBlank { fields["SYMPTOMS"].orEmpty() },
+                treatment = fields["TREATMENT"].orEmpty().ifBlank { aiText.trim() },
+                activeIngredient = fields["ACTIVE"].orEmpty(),
+                source = "ai",
+                provider = provider,
+                ts = System.currentTimeMillis()
+            )
+        )
+    }
+
+    fun findOfflineAdvice(ctx: Context, crop: String, query: String, ar: Boolean): String? {
+        findLearnedMatch(ctx, crop, query)?.let { entry ->
+            val title = if (ar) "أقرب خبرة محفوظة" else "Closest learned case"
+            return buildString {
+                append("$title (${formatTime(entry.ts)}): ${entry.crop} — ${entry.disease}")
+                if (entry.symptoms.isNotBlank()) append("\n${if (ar) "الأعراض" else "Symptoms"}: ${entry.symptoms}")
+                if (entry.treatment.isNotBlank()) append("\n${if (ar) "العلاج/التوصية" else "Treatment/advice"}: ${entry.treatment}")
+                if (entry.activeIngredient.isNotBlank()) append("\n${if (ar) "المادة الفعالة" else "Active ingredient"}: ${entry.activeIngredient}")
+            }
+        }
+        return findDiseaseMatch(ctx, crop, query, ar)
+    }
+
+    private fun findLearnedMatch(ctx: Context, crop: String, query: String): BrainEntry? {
+        val cropNames = cropNames(crop)
+        val queryTokens = normalizeAr(query).split(" ").filter { it.length >= 2 }.toSet()
+        return getEntries(ctx).mapNotNull { entry ->
+            val entryCrop = normalizeAr(entry.crop)
+            val cropScore = cropNames.count { name ->
+                val normalized = normalizeAr(name)
+                normalized.isNotBlank() &&
+                    (entryCrop == normalized || entryCrop.contains(normalized) || normalized.contains(entryCrop))
+            }
+            if (cropNames.isNotEmpty() && cropScore == 0) return@mapNotNull null
+
+            val searchable = normalizeAr("${entry.crop} ${entry.disease} ${entry.symptoms} ${entry.treatment} ${entry.activeIngredient}")
+            val symptomScore = queryTokens.count { searchable.contains(it) }
+            (cropScore * 8 + symptomScore * 3).takeIf { it > 0 }?.let { it to entry }
+        }.maxWithOrNull(
+            compareBy<Pair<Int, BrainEntry>> { it.first }.thenBy { it.second.ts }
+        )?.second
+    }
+
+    private fun findDiseaseMatch(ctx: Context, crop: String, query: String, ar: Boolean): String? {
+        val records = ctx.assets.open("diseases_db.json").bufferedReader().use { JSONArray(it.readText()) }
+        val cropNames = cropNames(crop)
+        val queryTokens = normalizeAr(query).split(" ").filter { it.length >= 2 }.toSet()
+        val best = (0 until records.length()).mapNotNull { index ->
+            val record = records.optJSONObject(index) ?: return@mapNotNull null
+            val aliases = mutableListOf(record.optString("crop"), record.optString("cropEn"))
+            record.optJSONArray("aliases")?.let { values ->
+                for (i in 0 until values.length()) aliases.add(values.optString(i))
+            }
+            val normalizedAliases = aliases.map(::normalizeAr).filter { it.isNotBlank() }
+            val cropScore = cropNames.count { target ->
+                val normalized = normalizeAr(target)
+                normalized.isNotBlank() && normalizedAliases.any { alias ->
+                    alias == normalized || alias.contains(normalized) || normalized.contains(alias)
+                }
+            }
+            if (cropNames.isNotEmpty() && cropScore == 0) return@mapNotNull null
+
+            val keywords = record.optJSONArray("keywords").toTextList().joinToString(" ")
+            val symptoms = "${record.optString("symptoms")} ${record.optString("symptomsEn")}"
+            val disease = "${record.optString("disease")} ${record.optString("diseaseEn")}"
+            val corpus = normalizeAr("${aliases.joinToString(" ")} $keywords $symptoms $disease")
+            val symptomScore = queryTokens.count { corpus.contains(it) }
+            val score = cropScore * 8 + symptomScore * 3
+            if (score == 0) null else score to record
+        }.maxByOrNull { it.first }?.second ?: return null
+
+        val cropLabel = best.optString(if (ar) "crop" else "cropEn")
+        val disease = best.optString(if (ar) "disease" else "diseaseEn")
+        val symptoms = best.optString(if (ar) "symptoms" else "symptomsEn")
+        val treatment = best.optString(if (ar) "treatment" else "treatmentEn")
+        val notes = best.optString(if (ar) "sprayingNotes" else "sprayingNotesEn")
+        return buildString {
+            append("${if (ar) "أقرب نتيجة من المكتبة الأوفلاين" else "Closest offline library match"}: $cropLabel — $disease")
+            if (symptoms.isNotBlank()) append("\n${if (ar) "الأعراض" else "Symptoms"}: $symptoms")
+            if (treatment.isNotBlank()) append("\n${if (ar) "التعامل المقترح" else "Suggested management"}: $treatment")
+            if (notes.isNotBlank()) append("\n${if (ar) "ملاحظات الرش" else "Spraying notes"}: $notes")
+            append("\n${if (ar) "معلومة استرشادية؛ أكّد التشخيص واتبع ملصق المنتج مع مهندس زراعي." else "Starter guidance only; confirm diagnosis and product labels with a local agronomist."}")
+        }
+    }
+
+    private fun JSONArray?.toTextList(): List<String> {
+        if (this == null) return emptyList()
+        return (0 until length()).map { optString(it) }
+    }
+
+    private fun cropNames(raw: String): List<String> {
+        val normalized = normalizeAr(raw)
+        if (normalized.isBlank()) return emptyList()
+        val aliases = mapOf(
+            "orange" to listOf("برتقال", "موالح", "citrus"),
+            "mandarin" to listOf("يوسفي", "موالح", "citrus"),
+            "mango" to listOf("مانجو"),
+            "banana" to listOf("موز"),
+            "tomato" to listOf("طماطم", "بندورة"),
+            "potato" to listOf("بطاطس"),
+            "cucumber" to listOf("خيار"),
+            "wheat" to listOf("قمح"),
+            "grape" to listOf("عنب"),
+            "date palm" to listOf("نخيل", "بلح"),
+            "olive" to listOf("زيتون"),
+            "guava" to listOf("جوافة"),
+            "pomegranate" to listOf("رمان"),
+            "onion" to listOf("بصل"),
+            "cotton" to listOf("قطن"),
+            "rice" to listOf("ارز")
+        )
+        val matching = aliases.entries.firstOrNull { (key, values) ->
+            normalized == normalizeAr(key) || values.any { normalized == normalizeAr(it) }
+        }?.value.orEmpty()
+        return (listOf(raw) + matching).distinct()
+    }
+
     fun parseAndSaveOutbreaksFromAi(ctx: Context, aiText: String, month: Int): Int {
         var added = 0
         val now = System.currentTimeMillis()

@@ -1078,6 +1078,7 @@ class MainActivity : ComponentActivity() {
                             val res = AiRouter.askText(ctx, prompt)
                             val planArr = JSONArray()
                             if (res.ok) {
+                                AgroBrain.recordAiConsultation(ctx, cleanName, "خطة زراعة سنوية", res.text, res.providerUsed)
                                 res.text.lines().forEach { line ->
                                     val parts = line.trim().split("||")
                                     if (parts.size >= 4 && parts[0].contains("TASK")) {
@@ -1611,9 +1612,18 @@ class MainActivity : ComponentActivity() {
                                         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.Top) {
                                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                 Text("${e.crop} — ${e.disease}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                                                if (e.symptoms.isNotBlank()) Text(
+                                                    tr("الأعراض: ${e.symptoms}", "Symptoms: ${e.symptoms}"),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                                 Text(e.treatment, style = MaterialTheme.typography.labelSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
                                                 Text(
-                                                    tr("المصدر: ${e.source}${if (e.provider.isNotBlank()) " (${e.provider})" else ""}", "Source: ${e.source}"),
+                                                    tr(
+                                                        "التاريخ: ${AgroBrain.formatTime(e.ts)} • المصدر: ${e.source}${if (e.provider.isNotBlank()) " (${e.provider})" else ""}",
+                                                        "Date: ${AgroBrain.formatTime(e.ts)} • Source: ${e.source}${if (e.provider.isNotBlank()) " (${e.provider})" else ""}"
+                                                    ),
                                                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
@@ -1759,7 +1769,7 @@ class MainActivity : ComponentActivity() {
         var dailyLimitText by remember { mutableStateOf(AiRouter.getDailyLimit(ctx).toString()) }
 
         var checkingKeys by remember { mutableStateOf(false) }
-       var keyHealthMap by remember { mutableStateOf(emptyMap<String, AiRouter.KeyHealth>()) }
+        var keyHealthMap by remember { mutableStateOf(emptyMap<String, AiRouter.KeyHealth>()) }
 
         val used = AiRouter.getTodayUsage(ctx)
         val limit = dailyLimitText.toIntOrNull()?.coerceAtLeast(5) ?: AiRouter.getDailyLimit(ctx)
@@ -1830,10 +1840,21 @@ class MainActivity : ComponentActivity() {
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Text(
+                        tr(
+                            "تنبيه: خدمة GitHub Models أُوقفت في 30 يوليو 2026؛ استخدم OpenRouter أو Gemini للطلبات المباشرة.",
+                            "GitHub Models was retired on July 30, 2026; use OpenRouter or Gemini for live requests."
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
 
                     Button(
                         enabled = !checkingKeys,
                         onClick = {
+                            geminiKey = geminiKey.trim()
+                            githubKey = githubKey.trim()
+                            openRouterKey = openRouterKey.trim()
                             AiRouter.saveKey(ctx, "gemini", geminiKey)
                             AiRouter.saveKey(ctx, "github", githubKey)
                             AiRouter.saveKey(ctx, "openrouter", openRouterKey)
@@ -1873,7 +1894,7 @@ class MainActivity : ComponentActivity() {
                                         Text(
                                             "${h.label} • ${h.detail}",
                                             style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1,
+                                            maxLines = 3,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
@@ -1893,9 +1914,9 @@ class MainActivity : ComponentActivity() {
             },
             confirmButton = {
                 Button(onClick = {
-                    AiRouter.saveKey(ctx, "gemini", geminiKey)
-                    AiRouter.saveKey(ctx, "github", githubKey)
-                    AiRouter.saveKey(ctx, "openrouter", openRouterKey)
+                    AiRouter.saveKey(ctx, "gemini", geminiKey.trim())
+                    AiRouter.saveKey(ctx, "github", githubKey.trim())
+                    AiRouter.saveKey(ctx, "openrouter", openRouterKey.trim())
                     AiRouter.setMode(ctx, mode)
                     AiRouter.setSelected(ctx, selected)
                     AiRouter.setDailyLimit(ctx, dailyLimitText.toIntOrNull() ?: 40)
@@ -2073,11 +2094,14 @@ class MainActivity : ComponentActivity() {
                                                 adviceBusyId = null
                                                 if (res.ok) {
                                                     AgroBrain.saveCropAdvice(ctx, "crop_${fc.id}", res.text)
+                                                    AgroBrain.recordAiConsultation(ctx, fc.ar, stageStr, res.text, res.providerUsed)
                                                     adviceMapText = adviceMapText + (fc.id to res.text)
                                                     AgroBrain.tryAutoSyncDrive(ctx)
                                                     onBrainUpdated()
                                                 } else {
-                                                    val fallback = AgroBrain.getCropAdvice(ctx, "crop_${fc.id}")?.first ?: res.error
+                                                    val fallback = AgroBrain.findOfflineAdvice(ctx, fc.ar, stageStr, ar)
+                                                        ?: AgroBrain.getCropAdvice(ctx, "crop_${fc.id}")?.first
+                                                        ?: res.error
                                                     adviceMapText = adviceMapText + (fc.id to fallback)
                                                 }
                                             }
@@ -2255,27 +2279,38 @@ class MainActivity : ComponentActivity() {
                             enabled = photosToSend.isNotEmpty() && !aiBusy,
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
+                                val requestMode = mode
+                                val requestTreeCheckMode = treeCheckMode
+                                val requestNote = userNote
+                                val requestAr = lang() == "ar"
+                                val requestPhotos = photosToSend.toList()
                                 aiBusy = true; aiAnswer = ""; aiError = ""; offlineMatches = emptyList()
-                                val noteSuffix = if (userNote.isNotBlank()) " ملاحظة المستخدم: $userNote." else ""
+                                val noteSuffix = if (requestNote.isNotBlank()) " ملاحظة المستخدم: $requestNote." else ""
                                 val footer = "\n\nوفي آخر الرد اكتب 4 سطور بالضبط للتخزين التلقائي:\nCROP: اسم النبات أو العبوة\nDISEASE: المرض أو الحالة\nACTIVE: المادة الفعالة إن وجدت\nTREATMENT: العلاج المختصر"
                                 val prompt = when {
-                                    mode == 0 -> "أنت خبير زراعي مصري. مرفق ${photosToSend.size} صورة لنفس عبوة المبيد/الدواء الزراعي.$noteSuffix اجمع التفاصيل وجاوب بإيجاز: 1) اسم المنتج والمادة الفعالة وتاريخ الصلاحية. 2) هل العبوة مطمئنة ولا فيها علامات شك. 3) نصيحة سريعة قبل الاستخدام.$footer"
-                                    treeCheckMode == 1 -> "أنت خبير أمراض نبات في مصر. مرفق ${photosToSend.size} صورة بعد علاج/رشة.$noteSuffix جاوب بإيجاز: 1) نوع النبات. 2) هل في تعافي أم لا. 3) التقييم النهائي لنجاح الدواء.$footer"
-                                    else -> "أنت خبير أمراض نبات في مصر. مرفق ${photosToSend.size} صورة لنباتات/أشجار.$noteSuffix جاوب بإيجاز: 1) نوع النبات المتوقع. 2) المرض أو الآفة. 3) العلاج أو الوقاية السريعة.$footer"
+                                    requestMode == 0 -> "أنت خبير زراعي مصري. مرفق ${requestPhotos.size} صورة لنفس عبوة المبيد/الدواء الزراعي.$noteSuffix اجمع التفاصيل وجاوب بإيجاز: 1) اسم المنتج والمادة الفعالة وتاريخ الصلاحية. 2) هل العبوة مطمئنة ولا فيها علامات شك. 3) نصيحة سريعة قبل الاستخدام.$footer"
+                                    requestTreeCheckMode == 1 -> "أنت خبير أمراض نبات في مصر. مرفق ${requestPhotos.size} صورة بعد علاج/رشة.$noteSuffix جاوب بإيجاز: 1) نوع النبات. 2) هل في تعافي أم لا. 3) التقييم النهائي لنجاح الدواء.$footer"
+                                    else -> "أنت خبير أمراض نبات في مصر. مرفق ${requestPhotos.size} صورة لنباتات/أشجار.$noteSuffix جاوب بإيجاز: 1) نوع النبات المتوقع. 2) المرض أو الآفة. 3) العلاج أو الوقاية السريعة.$footer"
                                 }
                                 scope.launch {
-                                    val res = AiRouter.askVisionMulti(ctx, prompt, photosToSend)
+                                    val res = AiRouter.askVisionMulti(ctx, prompt, requestPhotos)
                                     aiBusy = false
                                     if (res.ok) {
-                                        val modeLbl = if (mode == 0) "فحص عبوة" else if (treeCheckMode == 1) "تأكيد علاج" else "تشخيص نبات"
-                                        aiAnswer = AgroBrain.recordAiDiagnosis(ctx, modeLbl, userNote, res.text, res.providerUsed)
+                                        val modeLbl = if (requestMode == 0) "فحص عبوة" else if (requestTreeCheckMode == 1) "تأكيد علاج" else "تشخيص نبات"
+                                        aiAnswer = AgroBrain.recordAiDiagnosis(ctx, modeLbl, requestNote, res.text, res.providerUsed)
                                         aiProvider = res.providerUsed
-                                        addScanLog(modeLbl, userNote, aiAnswer, res.providerUsed, photosToSend.firstOrNull())
+                                        addScanLog(modeLbl, requestNote, aiAnswer, res.providerUsed, requestPhotos.firstOrNull())
                                         AgroBrain.tryAutoSyncDrive(ctx)
                                         onBrainUpdated()
                                     } else {
-                                        aiError = res.error
-                                        if (userNote.isNotBlank()) offlineMatches = AgroBrain.searchLocal(ctx, userNote, 3)
+                                        val offline = if (requestMode == 1) AgroBrain.findOfflineAdvice(ctx, "", requestNote, requestAr) else null
+                                        if (offline != null) {
+                                            aiAnswer = offline
+                                            aiProvider = if (requestAr) "المكتبة الأوفلاين" else "Offline library"
+                                        } else {
+                                            aiError = res.error
+                                            if (requestNote.isNotBlank()) offlineMatches = AgroBrain.searchLocal(ctx, requestNote, 3)
+                                        }
                                     }
                                 }
                             }
@@ -3124,8 +3159,10 @@ class MainActivity : ComponentActivity() {
                                 if (res.ok) {
                                     plantPlanText = res.text
                                     save("plant_plan_$id", res.text)
+                                    AgroBrain.recordAiConsultation(ctx, cAr, "خطة تأسيس وزراعة ${fmt(farm.area, false, 2)} فدان", res.text, res.providerUsed)
                                 } else {
-                                    plantErr = res.error
+                                    val offline = AgroBrain.findOfflineAdvice(ctx, cAr, "تأسيس زراعة ${fmt(farm.area, false, 2)} فدان", ar)
+                                    if (offline != null) plantPlanText = offline else plantErr = res.error
                                 }
                             }
                         }
@@ -3192,14 +3229,14 @@ class MainActivity : ComponentActivity() {
                             adviceBusy = false
                             if (res.ok) {
                                 AgroBrain.saveCropAdvice(ctx, id, res.text)
-                                if (newSymptom.isNotBlank()) {
-                                    AgroBrain.addEntry(ctx, BrainEntry(UUID.randomUUID().toString(), cAr, newSymptom.trim(), newSymptom.trim(), res.text.take(300), "", "ai", res.providerUsed, System.currentTimeMillis()))
-                                }
+                                AgroBrain.recordAiConsultation(ctx, cAr, newSymptom, res.text, res.providerUsed)
                                 savedAdvice = AgroBrain.getCropAdvice(ctx, id)
                                 AgroBrain.tryAutoSyncDrive(ctx)
                                 onBrainUpdated()
                             } else {
-                                adviceErr = res.error
+                                val offline = AgroBrain.findOfflineAdvice(ctx, cAr, newSymptom, ar)
+                                if (offline != null) savedAdvice = offline to System.currentTimeMillis()
+                                else adviceErr = res.error
                             }
                         }
                     }

@@ -164,7 +164,7 @@ object AiRouter {
     }
 
     private fun bitmapToBase64(bitmap: Bitmap, multi: Boolean): String {
-        val maxDim = if (multi) 768 else 960
+        val maxDim = if (multi) 768 else 1024
         val quality = if (multi) 70 else 78
         val scale = if (bitmap.width > maxDim || bitmap.height > maxDim) {
             maxDim.toFloat() / maxOf(bitmap.width, bitmap.height).toFloat()
@@ -268,9 +268,7 @@ object AiRouter {
         val cached = ctx.prefs().getString(PREF_GEMINI_MODEL, "")?.takeIf { it.isNotBlank() }
         val defaults = listOf(
             "gemini-2.5-flash-lite",
-            "gemini-2.5-flash",
-            "gemini-flash-latest",
-            "gemini-2.0-flash"
+            "gemini-2.5-flash"
         )
         val initial = (listOfNotNull(cached) + defaults).distinct()
         val tried = mutableSetOf<String>()
@@ -335,7 +333,13 @@ object AiRouter {
             JSONArray().put(JSONObject().put("parts", parts))
         )
         val resp = try {
-            postJson(endpoint, body.toString(), mapOf("x-goog-api-key" to key))
+            postJson(
+                endpoint,
+                body.toString(),
+                mapOf("x-goog-api-key" to key.trim()),
+                connectTimeout = 60000,
+                readTimeout = 60000
+            )
         } catch (_: UnknownHostException) {
             return CallOutcome(false, "", -2, "مشكلة DNS: الشبكة لم تتعرف على سيرفر Gemini")
         } catch (_: SocketTimeoutException) {
@@ -437,7 +441,8 @@ object AiRouter {
                 model = model,
                 prompt = prompt,
                 base64List = base64List,
-                extraHeaders = headers
+                extraHeaders = headers,
+                showRawErrors = true
             )
             if (ok) {
                 ctx.prefs().edit().putString(PREF_GITHUB_MODEL, model).apply()
@@ -445,10 +450,9 @@ object AiRouter {
             }
             lastErr = when {
                 code == 401 || code == 403 -> "$model → $errMsg (تأكد إن التوكن فيه صلاحية Models: Read)"
-                errMsg.contains("text/plain") -> "السيرفر رد بنص \"OK\" بدل JSON — غالباً وسيط على الشبكة أو التوكن محتاج تجديد بصلاحية Models: Read"
                 else -> "$model → $errMsg"
             }
-            if (code == 401 || code == 403 || code == -1 || code == -2 || errMsg.contains("text/plain")) break
+            if (code == 401 || code == 403 || code == -1 || code == -2) break
             val shouldRetry = code == 404 || code == 429 || code in 500..504 ||
                 errMsg.lowercase(Locale.ENGLISH).contains("unknown model")
             if (!shouldRetry) break
@@ -464,7 +468,8 @@ object AiRouter {
     ): AiResult {
         val needsVision = base64List.isNotEmpty()
         val cacheKey = if (needsVision) PREF_OR_VISION_MODEL else PREF_OR_TEXT_MODEL
-        val cached = ctx.prefs().getString(cacheKey, "")?.takeIf { it.isNotBlank() }
+        val cached = ctx.prefs().getString(cacheKey, "")
+            ?.takeIf { it.isNotBlank() && it.endsWith(":free", ignoreCase = true) }
         val headers = mapOf("X-Title" to "AgroPlan")
 
         var lastErr = "لم يتم العثور على موديل مجاني متاح"
@@ -488,7 +493,6 @@ object AiRouter {
             .filter { it != cached }
             .take(4)
         val fallback = if (discovered.isNotEmpty()) discovered
-        else if (!needsVision) listOf("openrouter/free")
         else emptyList()
 
         for (model in fallback) {
@@ -518,7 +522,7 @@ object AiRouter {
         val cachedTs = p.getLong(tsKey, 0L)
         val cachedStr = p.getString(cacheKey, "") ?: ""
         if (cachedStr.isNotBlank() && System.currentTimeMillis() - cachedTs < TimeUnit.HOURS.toMillis(24)) {
-            val list = cachedStr.split("|").filter { it.isNotBlank() }
+            val list = cachedStr.split("|").filter { it.endsWith(":free", ignoreCase = true) }
             if (list.isNotEmpty()) return list
         }
 
@@ -533,10 +537,7 @@ object AiRouter {
                 val lower = id.lowercase(Locale.ENGLISH)
                 if (id.isBlank() || lower.contains("embed") || lower.contains("audio")) continue
 
-                val pricing = m.optJSONObject("pricing")
-                val pVal = pricing?.optString("prompt", "")?.toDoubleOrNull()
-                val cVal = pricing?.optString("completion", "")?.toDoubleOrNull()
-                val isFree = id.endsWith(":free") || (pVal == 0.0 && cVal == 0.0)
+                val isFree = id.endsWith(":free", ignoreCase = true)
                 if (!isFree) continue
 
                 if (needsVision) {
@@ -588,7 +589,8 @@ object AiRouter {
         model: String,
         prompt: String,
         base64List: List<String>,
-        extraHeaders: Map<String, String> = emptyMap()
+        extraHeaders: Map<String, String> = emptyMap(),
+        showRawErrors: Boolean = false
     ): CallOutcome {
         val content: Any = if (base64List.isNotEmpty()) {
             val arr = JSONArray().put(JSONObject().put("type", "text").put("text", prompt))
@@ -606,7 +608,7 @@ object AiRouter {
         val body = JSONObject()
             .put("model", model)
             .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
-        val headers = mutableMapOf("Authorization" to "Bearer $key")
+        val headers = mutableMapOf("Authorization" to "Bearer ${key.trim()}")
         headers.putAll(extraHeaders)
         val resp = try {
             postJson(url, body.toString(), headers)
@@ -616,17 +618,23 @@ object AiRouter {
             return CallOutcome(false, "", -1, "انتهت مهلة الاتصال (timeout)")
         }
         if (resp.code !in 200..299) {
+            if (showRawErrors) {
+                val preview = resp.body.ifBlank { "(empty body)" }.take(150)
+                return CallOutcome(false, "", resp.code, "HTTP ${resp.code}: $preview")
+            }
             return CallOutcome(false, "", resp.code, extractErrorMessage(resp.body, resp.code))
         }
         val json = try {
             JSONObject(resp.body)
         } catch (_: Exception) {
-            val preview = resp.body.trim().replace(Regex("\\s+"), " ").take(120)
+            val preview = if (showRawErrors) resp.body.ifBlank { "(empty body)" }.take(150)
+                else resp.body.trim().replace(Regex("\\s+"), " ").take(150)
             return CallOutcome(
                 false,
                 "",
                 resp.code,
-                "رد غير JSON (HTTP ${resp.code} | ${resp.contentType}): \"$preview\""
+                if (showRawErrors) "HTTP ${resp.code}: $preview"
+                else "رد غير JSON (HTTP ${resp.code} | ${resp.contentType}): \"$preview\""
             )
         }
         val text = json.optJSONArray("choices")
@@ -635,7 +643,10 @@ object AiRouter {
             ?.optString("content", "")
             ?.trim() ?: ""
         return if (text.isNotBlank()) CallOutcome(true, text, resp.code, "")
-        else CallOutcome(false, "", resp.code, "Empty response")
+        else if (showRawErrors) {
+            val preview = resp.body.ifBlank { "(empty body)" }.take(150)
+            CallOutcome(false, "", resp.code, "HTTP ${resp.code}: $preview")
+        } else CallOutcome(false, "", resp.code, "Empty response")
     }
 
     private fun extractErrorMessage(raw: String, code: Int): String {
@@ -650,14 +661,20 @@ object AiRouter {
         return if (msg.isBlank()) "HTTP $code" else "HTTP $code: $msg"
     }
 
-    private fun postJson(urlStr: String, body: String, headers: Map<String, String>): HttpResp {
+    private fun postJson(
+        urlStr: String,
+        body: String,
+        headers: Map<String, String>,
+        connectTimeout: Int = 10000,
+        readTimeout: Int = 20000
+    ): HttpResp {
         val origHost = URL(urlStr).host
         var currentUrl = urlStr
         for (hop in 0..1) {
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 10000
-                readTimeout = 20000
+                connectTimeout = connectTimeout
+                readTimeout = readTimeout
                 doOutput = true
                 instanceFollowRedirects = false
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
@@ -720,7 +737,7 @@ object AiRouter {
                 "openrouter" -> {
                     val (code, body) = getJson(
                         "https://openrouter.ai/api/v1/auth/key",
-                        mapOf("Authorization" to "Bearer $key")
+                        mapOf("Authorization" to "Bearer ${key.trim()}")
                     )
                     classifyKeyCode(provider, code, body)
                 }
@@ -741,10 +758,23 @@ object AiRouter {
                         extraHeaders = mapOf(
                             "Accept" to "application/json",
                             "X-GitHub-Api-Version" to "2022-11-28"
-                        )
+                        ),
+                        showRawErrors = true
                     )
                     if (outcome.ok) KeyHealth(provider, KeyState.OK, "🟢 شغال", "جاهز للاستخدام")
-                    else classifyKeyCode(provider, outcome.code, outcome.err)
+                    else {
+                        val state = when {
+                            outcome.code == 429 || outcome.code in 500..504 -> KeyState.BUSY
+                            outcome.code == 401 || outcome.code == 402 || outcome.code == 403 -> KeyState.EXPIRED
+                            else -> KeyState.BUSY
+                        }
+                        val label = when (state) {
+                            KeyState.BUSY -> "🟡 رد غير متوقع"
+                            KeyState.EXPIRED -> "🔴 منتهي/مرفوض"
+                            else -> "⚪ غير معروف"
+                        }
+                        KeyHealth(provider, state, label, outcome.err)
+                    }
                 }
                 else -> KeyHealth(provider, KeyState.EXPIRED, "🔴 خطأ", "مزود غير معروف")
             }

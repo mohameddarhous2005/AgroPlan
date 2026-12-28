@@ -7,6 +7,9 @@ Single module `app`, package `com.agroplan`.
 - `.../Calc.kt`: pure dose math and Arabic digits
 - `.../FollowUp.kt`: WorkManager follow-up notification
 - `app/src/main/assets/plans.json`: crop plans
+- `app/src/main/assets/diseases_db.json`: offline disease starter library
+- `AiRouter.kt`: AI provider requests and fallback routing
+- `AgroBrain.kt`: persistent learned cases and offline lookup
 - `res/values` (Arabic, default), `res/values-en`; most newer labels use `tr(ar,en)` in Kotlin
 
 ## Build
@@ -27,6 +30,7 @@ Unused since Phase 2 (not migrated): `plots_*, f_*, k_*, dose_*, pack_{uid}`.
 
 ## Features
 - [x] Arabic RTL / English, 4 crop blocks, varieties, mature/young, low budget, dark/light
+- [x] Online AI diagnosis/consultation learning; offline learned-case then disease-library fallback
 - [x] Follow-up notification after 7 days; mango warning on mandarin
 - [x] Phase 1: current-month timeline, full plan, card order Reason > Expected > Active
 - [x] Phase 2: persistent top card (feddan, qirat, tank L, water L/feddan; one area shared by all crops), tier mini-cards with expandable calculation, Ready-made/DIY toggle, before/after animations, "Calculated for" line
@@ -34,7 +38,9 @@ Unused since Phase 2 (not migrated): `plots_*, f_*, k_*, dose_*, pack_{uid}`.
 - [ ] Later: 4 bottom tabs, settings, tree count, combined WhatsApp list, budget cap, ledger, rescue plan, remote JSON update
 
 ## Rules
-Offline-first; network only for Update and Weather. Never invent mixes, doses, prices or PHI. Output only changed files; update this file after each phase.
+AI requests try online providers first; when unavailable, search learned cases and then the bundled disease library. Never invent mixes, doses, prices or PHI. Output only changed files; update this file after each phase.
+
+GitHub Models was retired on July 30, 2026. Its former inference endpoint remains configured for useful HTTP diagnostics/fallback, but GitHub no longer serves model requests; use another configured provider for live AI.
 
 ## Resume here
 1. Confirm the Actions build of Phase 2 passes (not compiled locally: only Calc.kt was compiled and tested, UI files syntax-checked).
