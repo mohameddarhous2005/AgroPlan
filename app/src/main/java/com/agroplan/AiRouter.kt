@@ -337,8 +337,8 @@ object AiRouter {
                 endpoint,
                 body.toString(),
                 mapOf("x-goog-api-key" to key.trim()),
-                connectTimeout = 60000,
-                readTimeout = 60000
+                connectTimeoutMs = 60000,
+                readTimeoutMs = 60000
             )
         } catch (_: UnknownHostException) {
             return CallOutcome(false, "", -2, "مشكلة DNS: الشبكة لم تتعرف على سيرفر Gemini")
@@ -665,16 +665,16 @@ object AiRouter {
         urlStr: String,
         body: String,
         headers: Map<String, String>,
-        connectTimeout: Int = 10000,
-        readTimeout: Int = 20000
+        connectTimeoutMs: Int = 10000,
+        readTimeoutMs: Int = 20000
     ): HttpResp {
         val origHost = URL(urlStr).host
         var currentUrl = urlStr
         for (hop in 0..1) {
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = connectTimeout
-                readTimeout = readTimeout
+                setConnectTimeout(connectTimeoutMs)
+                setReadTimeout(readTimeoutMs)
                 doOutput = true
                 instanceFollowRedirects = false
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
