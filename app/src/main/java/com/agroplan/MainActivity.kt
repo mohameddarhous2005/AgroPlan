@@ -3602,7 +3602,7 @@ class MainActivity : ComponentActivity() {
                 val id = c.getString("id")
                 val cName = c.getString(lang())
                 val owned = prefs().getStringSet("var_$id", emptySet()) ?: emptySet()
-                val all = annualPlan + c.optJSONArray("extras")?.objects().orEmpty().filter { it.optString("variety") in owned }
+                val all = cropPlan(c) + c.optJSONArray("extras")?.objects().orEmpty().filter { it.optString("variety") in owned }
                 all.filter { it.optInt("month") == month && it.optString("activeIngredient").isNotEmpty() }.forEach { t ->
                     val isDone = prefs().getBoolean("done_${year}_${id}_${month}_${t.optString("en")}", false)
                     if (!isDone) out.add("\u2022 $cName: ${t.optString(lang())} (${t.optString("activeIngredient")})")
