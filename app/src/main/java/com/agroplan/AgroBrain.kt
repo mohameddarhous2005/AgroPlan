@@ -654,19 +654,29 @@ object AgroBrain {
     suspend fun tryAutoSyncDrive(ctx: Context) {
         val uriStr = getDriveUri(ctx)
         if (uriStr.isBlank()) return
-        try {
-            writeToUri(ctx, Uri.parse(uriStr))
-        } catch (_: Exception) { }
+        val (ok, message) = writeToUri(ctx, Uri.parse(uriStr))
+        val editor = ctx.prefs().edit()
+        if (ok) editor.remove("brain_drive_last_error")
+        else editor.putString("brain_drive_last_error", message)
+        editor.apply()
     }
 
-    suspend fun persistDrivePermission(ctx: Context, uri: Uri) = withContext(Dispatchers.Main) {
+    suspend fun persistDrivePermission(ctx: Context, uri: Uri): Pair<Boolean, String> = withContext(Dispatchers.Main) {
         try {
             ctx.contentResolver.takePersistableUriPermission(
                 uri,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             )
-        } catch (_: Exception) { }
+        } catch (e: Exception) {
+            val message = if (ctx.lang() == "ar") {
+                "تعذر حفظ إذن Drive للفتح التلقائي: ${e.localizedMessage ?: e.javaClass.simpleName}"
+            } else {
+                "Could not persist Drive access: ${e.localizedMessage ?: e.javaClass.simpleName}"
+            }
+            return@withContext false to message
+        }
         saveDriveUri(ctx, uri.toString())
+        true to if (ctx.lang() == "ar") "تم حفظ إذن الوصول لملف Drive." else "Drive file access was saved."
     }
 
     suspend fun syncWithServer(ctx: Context): Pair<Boolean, String> = withContext(Dispatchers.IO) {

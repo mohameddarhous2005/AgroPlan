@@ -22,6 +22,16 @@ const val ACTION_FOLLOW_SKIP = "com.agroplan.ACTION_FOLLOW_SKIP"
 private const val PLAN_REVIEW_DELAY_DAYS = 14L
 private const val PLAN_REVIEW_KEY = "agro_plan_review"
 private const val WEATHER_CHECK_INTERVAL_HOURS = 6L
+private const val PHOTO_CLEANUP_WORK_NAME = "agro_photo_history_cleanup"
+
+fun schedulePhotoHistoryCleanup(context: Context) {
+    val request = PeriodicWorkRequestBuilder<PhotoHistoryCleanupWorker>(1, TimeUnit.DAYS).build()
+    WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+        PHOTO_CLEANUP_WORK_NAME,
+        ExistingPeriodicWorkPolicy.KEEP,
+        request
+    )
+}
 
 fun scheduleFollowUp(ctx: Context, t: JSONObject) {
     val id = t.optString("id", "spray_followup")
@@ -65,6 +75,26 @@ fun scheduleWeatherAlerts(ctx: Context) {
         .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
         .build()
     WorkManager.getInstance(ctx).enqueueUniqueWork("agro_weather_alert-$cycle", ExistingWorkPolicy.KEEP, request)
+}
+
+class PhotoHistoryCleanupWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
+    override fun doWork(): Result = try {
+        val result = PhotoHistory.expireOldPhotos(applicationContext)
+        if (result.failures == 0) {
+            applicationContext.prefs().edit().remove("photo_history_cleanup_error").apply()
+            Result.success()
+        } else {
+            applicationContext.prefs().edit()
+                .putString("photo_history_cleanup_error", "${result.failures} photo(s) could not be deleted")
+                .apply()
+            Result.retry()
+        }
+    } catch (e: Exception) {
+        applicationContext.prefs().edit()
+            .putString("photo_history_cleanup_error", e.localizedMessage ?: e.javaClass.simpleName)
+            .apply()
+        Result.retry()
+    }
 }
 
 fun sendSevereWeatherNotification(ctx: Context, id: String, title: String, body: String) {
@@ -112,17 +142,42 @@ class PlanReviewWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                         for (index in 0 until plans.length()) add(plans.getJSONObject(index).optString("ar"))
                     }
                 }.filter { it.isNotBlank() }.distinct()
+                val existingTreatments = buildList {
+                    listOf(JSONArray(bundledPlans), JSONArray(customPlans)).forEach { plans ->
+                        for (index in 0 until plans.length()) {
+                            val crop = plans.getJSONObject(index)
+                            val entries = ctx.prefs()
+                                .getString("crop_plan_override_${crop.optString("id")}", null)
+                                ?.let { JSONArray(it) } ?: crop.optJSONArray("plan") ?: continue
+                            for (entryIndex in 0 until entries.length()) {
+                                val entry = entries.optJSONObject(entryIndex) ?: continue
+                                val treatment = entry.optString("activeIngredient").trim()
+                                if (treatment.isNotBlank()) {
+                                    add(
+                                        "${crop.optString("id")}||${entry.optInt("month")}||" +
+                                            "${entry.optString("en")}||$treatment"
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }.take(60)
                 val month = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH) + 1
                 val prompt = "أنت مستشار وقاية نبات مصري. راجع مخاطر الشهر $month للمحاصيل والأشجار التالية: ${cropNames.joinToString("، ")}. " +
                     "أضف فقط مخاطر مرض أو آفة شهرية جديدة ومحددة، مع إجراء وقائي آمن دون جرعات أو خلطات مبيدات. " +
-                    "لا تعدّل أي خطة أو علاج قائم. اكتب كل نتيجة كسطر مستقل بالتنسيق الحرفي:\n" +
-                    "ALERT||المحصول||الخطر الجديد||الإجراء الوقائي||سبب مختصر"
+                    "راجع كذلك العلاجات الحالية التالية: ${existingTreatments.joinToString(" /// ")}. " +
+                    "لا تستبدل أي علاج ولا تقترح بديلاً إلا عند وجود سبب واضح ومعلومة موثوقة؛ لا تخترع أسماء مبيدات أو جرعات أو فترات أمان. " +
+                    "اكتب كل نتيجة كسطر مستقل: \n" +
+                    "ALERT||المحصول||الخطر الجديد||الإجراء الوقائي||سبب مختصر\n" +
+                    "TREAT||cropId||month||exact English task title||current treatment||proposed treatment||reason"
                 val result = AiRouter.askText(ctx, prompt)
                 if (result.ok) {
                     backupCurrentPlans(ctx, bundledPlans, customPlans, now)
                     AgroBrain.parseAndSaveOutbreaksFromAi(ctx, result.text, month)
+                    val proposalsAdded = TreatmentProposalStore.parseAndSaveFromAi(ctx, result.text)
                     ctx.prefs().edit()
                         .putLong("plan_review_last_ts", now)
+                        .putInt("plan_review_proposals_added", proposalsAdded)
                         .remove("plan_review_last_error")
                         .apply()
                 } else {
@@ -141,10 +196,19 @@ class PlanReviewWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
         val directory = File(ctx.filesDir, "plan_backups")
         if (!directory.exists() && !directory.mkdirs()) throw IOException("Could not create plan backup directory")
         val target = File(directory, "review_$timestamp.json")
+        val localPlanOverrides = JSONObject().apply {
+            ctx.prefs().all.forEach { (key, value) ->
+                if (key.startsWith("crop_plan_override_") || key.startsWith("crop_planting_steps_")) {
+                    put(key, value)
+                }
+            }
+        }
         val snapshot = JSONObject()
             .put("timestamp", timestamp)
             .put("bundledPlans", JSONArray(bundledPlans))
             .put("customPlans", JSONArray(customPlans))
+            .put("localPlanOverrides", localPlanOverrides)
+            .put("treatmentProposals", JSONArray(TreatmentProposalStore.exportJson(ctx)))
             .put("learnedMemory", JSONObject(AgroBrain.exportJson(ctx)))
         val temporary = File(directory, "${target.name}.tmp")
         temporary.writeText(snapshot.toString())
