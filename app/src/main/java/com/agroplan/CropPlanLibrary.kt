@@ -12,15 +12,20 @@ data class CropLibraryItem(
     val icon: String,
     val template: String,
     val planting: String,
-    val aliases: List<String>
+    val aliases: List<String>,
+    val spacing: CropSpacing?
 )
+
+data class SpacingRange(val min: Double, val max: Double)
 
 data class CropSpacing(
     val ar: String,
     val en: String,
     val caveatAr: String,
     val sourceTitle: String,
-    val sourceUrl: String
+    val sourceUrl: String,
+    val betweenPitsM: SpacingRange? = null,
+    val betweenRowsM: SpacingRange? = null
 )
 
 object CropPlanLibrary {
@@ -51,7 +56,8 @@ object CropPlanLibrary {
                 icon = item.optString("icon", "🌱"),
                 template = item.getString("template"),
                 planting = item.optString("planting", "orchard"),
-                aliases = aliases
+                aliases = aliases,
+                spacing = spacingFromTree(item.optJSONObject("spacing"))
             )
         }
     }
@@ -114,6 +120,10 @@ object CropPlanLibrary {
             .put("varieties", JSONArray())
             .put("plan", plan)
             .put("plantingSteps", steps)
+            .put("plantingSpacingAr", item.spacing?.let(::formatSpacingAr).orEmpty())
+            .put("plantingSpacingEn", item.spacing?.let(::formatSpacingEn).orEmpty())
+            .put("plantingSpacingCaveatAr", item.spacing?.caveatAr.orEmpty())
+            .put("plantingSpacingSource", item.spacing?.sourceTitle.orEmpty())
             .put("extras", JSONArray())
     }
 
@@ -157,7 +167,20 @@ object CropPlanLibrary {
             .put("extras", JSONArray())
     }
 
+    fun attachSpacing(context: Context, crop: JSONObject): JSONObject {
+        val spacing = spacing(context, crop.optString("id")) ?: return crop
+        crop.put("plantingSpacingAr", formatSpacingAr(spacing))
+            .put("plantingSpacingEn", formatSpacingEn(spacing))
+            .put("plantingSpacingCaveatAr", spacing.caveatAr)
+            .put("plantingSpacingSource", spacing.sourceTitle)
+        return crop
+    }
+
     fun spacing(context: Context, cropId: String): CropSpacing? {
+        val tree = database(context).getJSONArray("trees").let { trees ->
+            (0 until trees.length()).map(trees::getJSONObject).firstOrNull { it.optString("id") == cropId }
+        }
+        tree?.optJSONObject("spacing")?.let { return spacingFromTree(it) }
         val entry = database(context).getJSONObject("seasonalSpacing").optJSONObject(cropId) ?: return null
         return CropSpacing(
             ar = entry.optString("ar"),
@@ -166,5 +189,39 @@ object CropPlanLibrary {
             sourceTitle = entry.optString("sourceTitle"),
             sourceUrl = entry.optString("sourceUrl")
         )
+    }
+
+    private fun spacingFromTree(entry: JSONObject?): CropSpacing? {
+        entry ?: return null
+        val pits = entry.optJSONObject("betweenPitsM")?.let(::rangeFromJson) ?: return null
+        val rows = entry.optJSONObject("betweenRowsM")?.let(::rangeFromJson) ?: return null
+        return CropSpacing(
+            ar = "",
+            en = "",
+            caveatAr = entry.optString("caveatAr"),
+            sourceTitle = entry.optString("sourceTitle"),
+            sourceUrl = entry.optString("sourceUrl"),
+            betweenPitsM = pits,
+            betweenRowsM = rows
+        )
+    }
+
+    private fun rangeFromJson(value: JSONObject): SpacingRange? {
+        val min = value.optDouble("min", Double.NaN)
+        val max = value.optDouble("max", Double.NaN)
+        if (!min.isFinite() || !max.isFinite() || min <= 0.0 || max < min) return null
+        return SpacingRange(min, max)
+    }
+
+    private fun formatSpacingAr(spacing: CropSpacing): String =
+        "بين الجور: ${formatRange(spacing.betweenPitsM)} م × بين الخطوط: ${formatRange(spacing.betweenRowsM)} م"
+
+    private fun formatSpacingEn(spacing: CropSpacing): String =
+        "Between plants: ${formatRange(spacing.betweenPitsM)} m × rows: ${formatRange(spacing.betweenRowsM)} m"
+
+    private fun formatRange(range: SpacingRange?): String {
+        range ?: return "—"
+        fun format(value: Double): String = if (value % 1.0 == 0.0) value.toInt().toString() else value.toString()
+        return if (range.min == range.max) format(range.min) else "${format(range.min)}–${format(range.max)}"
     }
 }

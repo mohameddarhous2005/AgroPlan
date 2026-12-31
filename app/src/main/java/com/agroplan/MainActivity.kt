@@ -19,6 +19,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.IntentSenderRequest
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import androidx.compose.animation.core.*
@@ -49,6 +50,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.google.android.gms.auth.api.identity.Identity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -710,6 +712,14 @@ class MainActivity : ComponentActivity() {
         cleanupOldScanLogs()
     }
 
+    @Deprecated("Deprecated in Android 13; retained for the existing notification permission flow")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 1 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            testFollowUpNow(this)
+        }
+    }
+
     override fun attachBaseContext(base: Context) = super.attachBaseContext(base.localized())
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -721,7 +731,10 @@ class MainActivity : ComponentActivity() {
         schedulePlanReview(this)
         scheduleWeatherAlerts(this)
         schedulePhotoHistoryCleanup(this)
-        val baseCrops = JSONArray(assets.open("plans.json").bufferedReader().use { it.readText() }).objects()
+        scheduleDirectDrivePeriodicSync(this)
+        val baseCrops = JSONArray(assets.open("plans.json").bufferedReader().use { it.readText() })
+            .objects()
+            .map { CropPlanLibrary.attachSpacing(this, it) }
         setContent {
             val scheme = if (isSystemInDarkTheme()) AgroDarkColors else AgroLightColors
             MaterialTheme(colorScheme = scheme) { App(baseCrops) }
@@ -1822,7 +1835,7 @@ class MainActivity : ComponentActivity() {
                     DockButton("\uD83D\uDCBE", tr("نسخ احتياطي", "Backup"), Modifier.weight(1f)) { onDismiss(); onBackup() }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    DockButton("\uD83D\uDD14", tr("تجربة إشعار", "Test Alert"), Modifier.weight(1f)) { onDismiss(); onTestNotif() }
+                    DockButton("\uD83D\uDD14", tr("اختبار الإشعار الآن", "Test notification now"), Modifier.weight(1f)) { onDismiss(); onTestNotif() }
                     DockButton("\uD83C\uDF10", tr("اللغة: عربي/EN", "Language"), Modifier.weight(1f)) { onDismiss(); onToggleLang() }
                 }
 
@@ -2191,7 +2204,10 @@ class MainActivity : ComponentActivity() {
         var syncToken by remember { mutableStateOf(AgroBrain.getSyncToken(ctx)) }
 
         val stats = remember(refresh) { AgroBrain.getStats(ctx) }
-        val driveAutoSyncError = remember(refresh) { ctx.prefs().getString("brain_drive_last_error", "") ?: "" }
+        val driveAutoSyncError = remember(refresh) {
+            (ctx.prefs().getString("brain_drive_last_error", "") ?: "").takeIf { it.isNotBlank() }
+                ?: (ctx.prefs().getString("brain_drive_rest_last_error", "") ?: "")
+        }
         val entries = remember(refresh, searchQuery) {
             if (searchQuery.isBlank()) AgroBrain.getEntries(ctx).take(25)
             else AgroBrain.searchLocal(ctx, searchQuery, 25)
@@ -2230,6 +2246,85 @@ class MainActivity : ComponentActivity() {
                     busy = false; statusError = !ok; statusMsg = msg; refresh++; onChanged()
                 }
             }
+        }
+
+        fun syncDriveWithToken(token: String) {
+            scope.launch {
+                val (ok, message) = syncDirectDriveNow(ctx, token)
+                busy = false
+                statusError = !ok
+                statusMsg = message
+                refresh++
+                onChanged()
+            }
+        }
+
+        val driveAuthorizationLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.StartIntentSenderForResult()
+        ) { result ->
+            if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+                try {
+                    val authorization = Identity.getAuthorizationClient(ctx)
+                        .getAuthorizationResultFromIntent(result.data!!)
+                    val token = authorization.accessToken
+                    if (token.isNullOrBlank()) {
+                        busy = false
+                        statusError = true
+                        statusMsg = tr("لم يُصدر Google رمز وصول للمزامنة.", "Google did not issue an access token.")
+                    } else {
+                        syncDriveWithToken(token)
+                    }
+                } catch (e: Exception) {
+                    busy = false
+                    statusError = true
+                    statusMsg = tr(
+                        "تعذّر إكمال تفويض Drive: ${e.localizedMessage ?: e.javaClass.simpleName}",
+                        "Could not complete Drive authorization: ${e.localizedMessage ?: e.javaClass.simpleName}"
+                    )
+                }
+            } else {
+                busy = false
+                statusError = true
+                statusMsg = tr("تم إلغاء إذن Google Drive.", "Google Drive authorization was cancelled.")
+            }
+        }
+
+        fun authorizeAndSyncDrive() {
+            busy = true
+            statusMsg = ""
+            Identity.getAuthorizationClient(ctx)
+                .authorize(driveAuthorizationRequest())
+                .addOnSuccessListener { authorization ->
+                    if (authorization.hasResolution()) {
+                        val pendingIntent = authorization.pendingIntent
+                        if (pendingIntent == null) {
+                            busy = false
+                            statusError = true
+                            statusMsg = tr("لم يُرجع Google خطوة التفويض المطلوبة.", "Google did not return the required authorization step.")
+                        } else {
+                            driveAuthorizationLauncher.launch(
+                                IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+                            )
+                        }
+                    } else {
+                        val token = authorization.accessToken
+                        if (token.isNullOrBlank()) {
+                            busy = false
+                            statusError = true
+                            statusMsg = tr("لم يُصدر Google رمز وصول للمزامنة.", "Google did not issue an access token.")
+                        } else {
+                            syncDriveWithToken(token)
+                        }
+                    }
+                }
+                .addOnFailureListener { error ->
+                    busy = false
+                    statusError = true
+                    statusMsg = tr(
+                        "تعذّر الاتصال بحساب Google: ${error.localizedMessage ?: error.javaClass.simpleName}",
+                        "Could not authorize Google Drive: ${error.localizedMessage ?: error.javaClass.simpleName}"
+                    )
+                }
         }
 
         AlertDialog(
@@ -2298,6 +2393,12 @@ class MainActivity : ComponentActivity() {
                                                     maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
+                                                if (e.visualSymptoms.isNotBlank()) Text(
+                                                    tr("الأعراض المرئية: ${e.visualSymptoms}", "Visual symptoms: ${e.visualSymptoms}"),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                                 Text(e.treatment, style = MaterialTheme.typography.labelSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
                                                 Text(
                                                     tr(
@@ -2339,6 +2440,29 @@ class MainActivity : ComponentActivity() {
                                     "Checks seasonal/emerging Egypt crop risks and attaches preventive banners to crops."),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            val nearbyReports = alerts.filter { it.source == "manual" && it.area.isNotBlank() }
+                            if (nearbyReports.isNotEmpty()) {
+                                OutlinedCard(Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(tr("رادار بلاغات المناطق المجاورة", "Nearby-area report radar"), fontWeight = FontWeight.Bold)
+                                        nearbyReports.groupBy { it.area }
+                                            .toList()
+                                            .sortedByDescending { it.second.size }
+                                            .forEach { (area, reports) ->
+                                                Text(
+                                                    tr("$area • ${reports.size} بلاغ", "$area • ${reports.size} report(s)"),
+                                                    style = MaterialTheme.typography.bodySmall
+                                                )
+                                            }
+                                        Text(
+                                            tr("بلاغات المزارعين يدوية وليست رصداً رسمياً أو تحققاً من الإصابة.",
+                                                "Farmer-submitted reports are not official or independently verified."),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
                             Button(
                                 enabled = !busy,
                                 modifier = Modifier.fillMaxWidth(),
@@ -2347,7 +2471,7 @@ class MainActivity : ComponentActivity() {
                                     val temp = prefs().getString("w_temp", "") ?: ""
                                     val prompt = "أنت مستشار وقاية نبات في مصر. الشهر الحالي: $month، الحرارة الحالية: ${temp}°C. " +
                                         "اذكر أهم 4 مخاطر أو أمراض متوقعة/حديثة أو قد تظهر في غير ميعادها بسبب تغير الجو في مصر هذا الشهر. " +
-                                        "ارجع كل بند في سطر مستقل بهذا التنسيق الحرفي فقط بدون مقدمات:\nALERT||اسم المحصول بالعربية||عنوان المرض||إجراء الوقاية السريع||وصف مختصر"
+                                        "ارجع كل بند في سطر مستقل بهذا التنسيق الحرفي فقط بدون مقدمات. اذكر المنطقة فقط إن كانت محددة، وإلا اترك الحقل الأخير فارغاً:\nALERT||اسم المحصول بالعربية||عنوان المرض||إجراء الوقاية السريع||وصف مختصر||المنطقة"
                                     scope.launch {
                                         val res = AiRouter.askText(ctx, prompt)
                                         busy = false
@@ -2375,6 +2499,11 @@ class MainActivity : ComponentActivity() {
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = Color(0xFFD97706)
                                             )
+                                            if (a.area.isNotBlank()) Text(
+                                                tr("المنطقة: ${a.area}", "Area: ${a.area}"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                             if (a.description.isNotBlank()) Text(a.description, style = MaterialTheme.typography.labelSmall)
                                             Text(tr("الوقاية: ${a.prevention}", "Prevention: ${a.prevention}"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                                         }
@@ -2388,11 +2517,13 @@ class MainActivity : ComponentActivity() {
                             Text(tr("إضافة بلاغ من الحقل أو المنطقة المجاورة:", "Add a farm or nearby-area report:"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
                             OutlinedTextField(alertCrop, { alertCrop = it }, label = { Text(tr("المحصول (أو «عام»)", "Crop (or 'عام')")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                             OutlinedTextField(alertTitle, { alertTitle = it }, label = { Text(tr("الظاهرة (مثال: تساقط يوسفي مفاجئ)", "Issue")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            var alertArea by remember { mutableStateOf(tr("العاشر من رمضان / الشرقية", "10th of Ramadan / Sharqia")) }
+                            OutlinedTextField(alertArea, { alertArea = it }, label = { Text(tr("القرية أو المنطقة (لبلاغات الجيران)", "Village or area (for nearby reports)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                             OutlinedTextField(alertPrev, { alertPrev = it }, label = { Text(tr("الإجراء الوقائي المقترح", "Preventive action")) }, modifier = Modifier.fillMaxWidth())
                             Button(
                                 enabled = alertTitle.isNotBlank() && alertPrev.isNotBlank(),
                                 onClick = {
-                                    AgroBrain.addAlert(ctx, OutbreakAlert(UUID.randomUUID().toString(), alertCrop.trim().ifBlank { "عام" }, alertTitle.trim(), month, tr("بلاغ ميداني مسجل يدوياً — للوقاية.", "Manual field alert."), alertPrev.trim(), "manual", System.currentTimeMillis()))
+                                    AgroBrain.addAlert(ctx, OutbreakAlert(UUID.randomUUID().toString(), alertCrop.trim().ifBlank { "عام" }, alertTitle.trim(), month, tr("بلاغ ميداني مسجل يدوياً — للوقاية.", "Manual field alert."), alertPrev.trim(), "manual", System.currentTimeMillis(), alertArea.trim()))
                                     alertTitle = ""; alertPrev = ""
                                     scope.launch { AgroBrain.tryAutoSyncDrive(ctx) }
                                     statusError = false; statusMsg = tr("تم حفظ التنبيه الوقائي ✅", "Alert saved ✅")
@@ -2403,7 +2534,17 @@ class MainActivity : ComponentActivity() {
                         }
 
                         2 -> {
-                            Text(tr("1) Google Drive (بدون OAuth):", "1) Google Drive Backup/Sync:"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                            Text(tr("1) مزامنة Google Drive المباشرة (اختيارية):", "1) Direct Google Drive sync (optional):"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                tr("تستخدم صلاحية drive.file المحدودة لإنشاء ملف AgroPlan_Brain_Memory.json ودمجه ومزامنته تلقائياً يومياً. يلزم إعداد OAuth في Google Cloud مرة واحدة.",
+                                    "Uses the limited drive.file scope to create, merge, and sync AgroPlan_Brain_Memory.json daily. One-time Google Cloud OAuth setup is required."),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { authorizeAndSyncDrive() }) {
+                                Text(if (busy) tr("جارٍ التفويض والمزامنة...", "Authorizing and syncing...") else tr("حفظ ومزامنة آخر تحديث الآن", "Save and sync latest update now"))
+                            }
+                            HorizontalDivider()
+                            Text(tr("2) النسخ الاحتياطي عبر مدير الملفات (SAF):", "2) File-picker backup (SAF):"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
                             Text(
                                 tr("اختار Google Drive من مدير الملفات واعمل فولدر باسم AgroPlan_Brain واحفظ فيه ملف agro_brain_v1.json.",
                                     "Pick Google Drive in the file picker, create folder AgroPlan_Brain, and save agro_brain_v1.json."),
@@ -2425,7 +2566,7 @@ class MainActivity : ComponentActivity() {
                                 }) { Text(tr("\u2601\ufe0f تحديث ملف Drive الآن", "\u2601\ufe0f Sync Drive Now")) }
                             }
                             HorizontalDivider()
-                            Text(tr("2) سيرفر مشترك لكل الموبايلات (اختياري):", "2) Multi-phone Shared Server (Optional):"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                            Text(tr("3) سيرفر مشترك لكل الموبايلات (اختياري):", "3) Multi-phone Shared Server (Optional):"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
                             OutlinedTextField(syncUrl, { syncUrl = it }, label = { Text("HTTPS Sync URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                             OutlinedTextField(syncToken, { syncToken = it }, label = { Text(tr("رمز الحماية (اختياري)", "Bearer Token (optional)")) }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
                             Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
@@ -3114,7 +3255,14 @@ class MainActivity : ComponentActivity() {
                                             appendLine("TREATMENT: ${primaryFinding?.treatment?.ifBlank { diagnosis.summary } ?: diagnosis.summary}")
                                             append(diagnosis.summary)
                                         }
-                                        aiAnswer = AgroBrain.recordAiDiagnosis(ctx, modeLbl, requestNote, memoryRecord, res.providerUsed)
+                                        aiAnswer = AgroBrain.recordAiDiagnosis(
+                                            ctx,
+                                            modeLbl,
+                                            requestNote,
+                                            memoryRecord,
+                                            res.providerUsed,
+                                            diagnosis.symptoms
+                                        )
                                         aiProvider = res.providerUsed
                                         addScanLog(modeLbl, requestNote, aiAnswer, res.providerUsed, requestPhotos.firstOrNull())
                                         AgroBrain.tryAutoSyncDrive(ctx)
@@ -3489,6 +3637,7 @@ class MainActivity : ComponentActivity() {
         var status by remember { mutableStateOf("") }
         var statusError by remember { mutableStateOf(false) }
         var refresh by remember { mutableIntStateOf(0) }
+        var comparisonIds by remember { mutableStateOf<Pair<String, String>?>(null) }
         val entries = remember(refresh) { PhotoDiaryStore.entries(ctx) }
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             if (uri != null) {
@@ -3552,7 +3701,7 @@ class MainActivity : ComponentActivity() {
                 if (entries.isEmpty()) {
                     Text(tr("لا توجد صور متابعة بعد. أضف صورة لمقارنة نمو المحصول بمرور الوقت.", "No diary entries yet. Add photos to track crop growth over time."), style = MaterialTheme.typography.bodySmall)
                 }
-                entries.forEach { entry ->
+                entries.forEachIndexed { index, entry ->
                     OutlinedCard(Modifier.fillMaxWidth()) {
                         Row(
                             Modifier.fillMaxWidth().padding(8.dp),
@@ -3567,6 +3716,12 @@ class MainActivity : ComponentActivity() {
                                 Text(entry.crop, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
                                 if (entry.note.isNotBlank()) Text(entry.note, style = MaterialTheme.typography.labelSmall)
                                 Text(AgroBrain.formatTime(entry.createdAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (index < entries.lastIndex) {
+                                    TextButton(
+                                        onClick = { comparisonIds = entry.id to entries[index + 1].id },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                    ) { Text(tr("قارن بالصورة الأقدم", "Compare with older photo"), style = MaterialTheme.typography.labelSmall) }
+                                }
                             }
                             IconButton(
                                 onClick = {
@@ -3585,6 +3740,36 @@ class MainActivity : ComponentActivity() {
                                 }
                             ) { Icon(Icons.Default.Delete, tr("حذف صورة الدفتر", "Delete diary photo"), tint = MaterialTheme.colorScheme.error) }
                         }
+                    }
+                }
+                comparisonIds?.let { (newerId, olderId) ->
+                    val newer = entries.firstOrNull { it.id == newerId }
+                    val older = entries.firstOrNull { it.id == olderId }
+                    if (newer != null && older != null) {
+                        AlertDialog(
+                            onDismissRequest = { comparisonIds = null },
+                            title = { Text(tr("مقارنة قبل / بعد", "Before / after comparison")) },
+                            text = {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(older to tr("قبل", "Before"), newer to tr("بعد", "After")).forEach { (entry, label) ->
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(label, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                                            val image = remember(entry.photoPath, refresh) {
+                                                if (File(entry.photoPath).isFile) BitmapFactory.decodeFile(entry.photoPath) else null
+                                            }
+                                            if (image != null) {
+                                                Image(image.asImageBitmap(), null, Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
+                                            } else {
+                                                Text(tr("الصورة غير متاحة", "Photo unavailable"), style = MaterialTheme.typography.labelSmall)
+                                            }
+                                            Text(AgroBrain.formatTime(entry.createdAt), style = MaterialTheme.typography.labelSmall)
+                                            if (entry.note.isNotBlank()) Text(entry.note, style = MaterialTheme.typography.labelSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            },
+                            confirmButton = { TextButton(onClick = { comparisonIds = null }) { Text(tr("إغلاق", "Close")) } }
+                        )
                     }
                 }
             }
@@ -4483,6 +4668,20 @@ class MainActivity : ComponentActivity() {
                         fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.labelLarge
                     )
+                    val plantingSpacing = c.optString(if (ar) "plantingSpacingAr" else "plantingSpacingEn")
+                    if (plantingSpacing.isNotBlank()) {
+                        OutlinedCard(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(plantingSpacing, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                                if (ar && c.optString("plantingSpacingCaveatAr").isNotBlank()) {
+                                    Text(c.optString("plantingSpacingCaveatAr"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (c.optString("plantingSpacingSource").isNotBlank()) {
+                                    Text(c.optString("plantingSpacingSource"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
                     plantingSteps.forEachIndexed { index, step ->
                         Text(
                             "${digits((index + 1).toString(), ar)} ${if (index < plantingSteps.lastIndex) "→" else "✓"} ${step.optString(if (ar) "ar" else "en")}",

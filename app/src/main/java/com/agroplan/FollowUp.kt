@@ -36,11 +36,12 @@ fun schedulePhotoHistoryCleanup(context: Context) {
 fun scheduleFollowUp(ctx: Context, t: JSONObject) {
     val id = t.optString("id", "spray_followup")
     val delayDays = t.optLong("followUpDays", 7L).coerceAtLeast(1L)
-    val work = OneTimeWorkRequestBuilder<FollowUpWorker>()
+    ctx.prefs().edit().putString("follow_status_$id", "pending").apply()
+    val work = PeriodicWorkRequestBuilder<FollowUpWorker>(1, TimeUnit.DAYS)
         .setInitialDelay(delayDays, TimeUnit.DAYS)
-        .setInputData(workDataOf("id" to id, "ar" to t.optString("ar"), "en" to t.optString("en")))
+        .setInputData(workDataOf("id" to id, "ar" to t.optString("ar"), "en" to t.optString("en"), "repeat" to true))
         .build()
-    WorkManager.getInstance(ctx).enqueueUniqueWork(id, ExistingWorkPolicy.REPLACE, work)
+    WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(id, ExistingPeriodicWorkPolicy.UPDATE, work)
 }
 
 fun schedulePlanReview(ctx: Context) {
@@ -122,6 +123,53 @@ fun sendSevereWeatherNotification(ctx: Context, id: String, title: String, body:
     ctx.prefs().edit().putString(alertKey, today).apply()
 }
 
+fun sendDiseaseAlertNotification(ctx: Context, alert: OutbreakAlert) {
+    if (!ctx.prefs().getBoolean("notifications_enabled", true)) return
+    if (Build.VERSION.SDK_INT >= 33 &&
+        ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    ) return
+
+    val localized = ctx.localized()
+    val cropKey = AgroBrain.normalizeAr(alert.crop).ifBlank { "general" }
+    val channelId = "disease_${Integer.toHexString(cropKey.hashCode())}"
+    val alertKey = "disease_alert_${alert.crop.hashCode()}_${alert.title.hashCode()}"
+    val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ENGLISH).format(java.util.Date())
+    if (ctx.prefs().getString(alertKey, "") == today) return
+
+    val manager = ctx.getSystemService(NotificationManager::class.java) ?: return
+    if (Build.VERSION.SDK_INT >= 26) {
+        manager.createNotificationChannel(
+            NotificationChannel(
+                channelId,
+                if (ctx.lang() == "ar") "مخاطر زراعية: ${alert.crop}" else "Crop risks: ${alert.crop}",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = if (ctx.lang() == "ar") {
+                    "تنبيهات الأمراض والآفات الخاصة بمحصول ${alert.crop}"
+                } else {
+                    "Disease and pest alerts for ${alert.crop}"
+                }
+            }
+        )
+    }
+    val body = buildString {
+        append(alert.description.ifBlank { alert.prevention })
+        if (alert.area.isNotBlank()) append(" • ${if (ctx.lang() == "ar") "المنطقة" else "Area"}: ${alert.area}")
+        if (alert.prevention.isNotBlank() && alert.prevention != alert.description) {
+            append("\n${if (ctx.lang() == "ar") "الوقاية" else "Prevention"}: ${alert.prevention}")
+        }
+    }
+    val notification = NotificationCompat.Builder(localized, channelId)
+        .setSmallIcon(android.R.drawable.ic_dialog_alert)
+        .setContentTitle("${alert.crop} — ${alert.title}")
+        .setContentText(body)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        .setAutoCancel(true)
+        .build()
+    manager.notify(alertKey.hashCode(), notification)
+    ctx.prefs().edit().putString(alertKey, today).apply()
+}
+
 class PlanReviewWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val ctx = applicationContext
@@ -166,7 +214,7 @@ class PlanReviewWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                 val prompt = "أنت مستشار وقاية نبات مصري. راجع مخاطر الشهر $month للمحاصيل والأشجار التالية: ${cropNames.joinToString("، ")}. " +
                     "أضف فقط مخاطر مرض أو آفة شهرية جديدة ومحددة، مع إجراء وقائي آمن دون جرعات أو خلطات مبيدات. " +
                     "راجع كذلك العلاجات الحالية التالية: ${existingTreatments.joinToString(" /// ")}. " +
-                    "لا تستبدل أي علاج ولا تقترح بديلاً إلا عند وجود سبب واضح ومعلومة موثوقة؛ لا تخترع أسماء مبيدات أو جرعات أو فترات أمان. " +
+                    "لا تستبدل أي علاج ولا تقترح بديلاً أحدث إلا عند وجود سبب واضح ومعلومة موثوقة. لا تقترح اسماً تجارياً إلا إذا أمكن التحقق من أنه منتج أحدث ومسجل حالياً وملصقه متاح في مصر؛ اكتب المادة الفعالة ومصدر التحقق وتاريخه، وإلا فاكتب أنه لا يوجد بديل موثوق ولا تُنشئ TREAT. لا تخترع أسماء أو جرعات أو خلطات أو فترات أمان. " +
                     "اكتب كل نتيجة كسطر مستقل: \n" +
                     "ALERT||المحصول||الخطر الجديد||الإجراء الوقائي||سبب مختصر\n" +
                     "TREAT||cropId||month||exact English task title||current treatment||proposed treatment||reason"
@@ -293,6 +341,7 @@ class FollowUpActionReceiver : BroadcastReceiver() {
             ACTION_FOLLOW_DONE -> prefs.edit().putString("follow_status_$id", "done").apply()
             ACTION_FOLLOW_SKIP -> prefs.edit().putString("follow_status_$id", "skipped").apply()
         }
+        WorkManager.getInstance(context).cancelUniqueWork(id)
         val nm = context.getSystemService(NotificationManager::class.java)
         nm?.cancel(notifId)
     }
@@ -302,6 +351,8 @@ class FollowUpWorker(ctx: Context, p: WorkerParameters) : Worker(ctx, p) {
     override fun doWork(): Result {
         val c = applicationContext.localized()
         val id = inputData.getString("id") ?: return Result.failure()
+        val status = applicationContext.prefs().getString("follow_status_$id", "pending")
+        if (status == "done" || status == "skipped") return Result.success()
         if (!applicationContext.prefs().getBoolean("notifications_enabled", true)) return Result.success()
         if (Build.VERSION.SDK_INT >= 33 &&
             applicationContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -345,7 +396,7 @@ class FollowUpWorker(ctx: Context, p: WorkerParameters) : Worker(ctx, p) {
         val ar = c.lang() == "ar"
         val doneAction = Notification.Action.Builder(
             Icon.createWithResource(applicationContext, android.R.drawable.checkbox_on_background),
-            if (ar) "تم" else "Done",
+            if (ar) "تم الرش" else "Sprayed",
             donePi
         ).build()
         val skipAction = Notification.Action.Builder(

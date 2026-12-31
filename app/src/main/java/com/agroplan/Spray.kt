@@ -91,7 +91,7 @@ fun FarmCard(farm: Farm, cropName: String, ar: Boolean, onChange: (Farm) -> Unit
                 NumField(farm.water, tr("ماء الفدان (لتر)", "Water L/feddan"), Modifier.weight(1f)) { onChange(farm.copy(water = it)) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("200", "300", "600").forEach {
+                listOf("100", "200", "300", "600").forEach {
                     FilterChip(
                         selected = farm.tank.num() == it.toDouble(),
                         onClick = { onChange(farm.copy(tank = it)) },

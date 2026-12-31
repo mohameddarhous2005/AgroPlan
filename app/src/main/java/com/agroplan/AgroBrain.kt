@@ -24,7 +24,8 @@ data class BrainEntry(
     val activeIngredient: String,
     val source: String, // "ai", "manual", "sync"
     val provider: String,
-    val ts: Long
+    val ts: Long,
+    val visualSymptoms: String = ""
 )
 
 data class OutbreakAlert(
@@ -35,7 +36,8 @@ data class OutbreakAlert(
     val description: String,
     val prevention: String,
     val source: String, // "ai", "manual", "sync"
-    val ts: Long
+    val ts: Long,
+    val area: String = ""
 )
 
 data class BrainStats(
@@ -127,7 +129,7 @@ object AgroBrain {
             cachedAdviceCount = root.optJSONObject("cropAdvice")?.length() ?: 0,
             lastDriveSync = p.getLong(PREF_LAST_DRIVE_SYNC, 0L),
             lastServerSync = p.getLong(PREF_LAST_SERVER_SYNC, 0L),
-            driveLinked = getDriveUri(ctx).isNotBlank(),
+            driveLinked = getDriveUri(ctx).isNotBlank() || isDirectDriveEnabled(ctx),
             serverLinked = getSyncUrl(ctx).isNotBlank()
         )
     }
@@ -159,7 +161,8 @@ object AgroBrain {
         activeIngredient = o.optString("activeIngredient", ""),
         source = o.optString("source", "manual"),
         provider = o.optString("provider", ""),
-        ts = o.optLong("ts", 0L)
+        ts = o.optLong("ts", 0L),
+        visualSymptoms = o.optString("visualSymptoms", "")
     )
 
     private fun entryToJson(e: BrainEntry): JSONObject = JSONObject()
@@ -172,6 +175,7 @@ object AgroBrain {
         .put("source", e.source)
         .put("provider", e.provider)
         .put("ts", e.ts)
+        .put("visualSymptoms", e.visualSymptoms)
 
     private fun alertFromJson(o: JSONObject): OutbreakAlert = OutbreakAlert(
         id = o.optString("id", UUID.randomUUID().toString()),
@@ -181,7 +185,8 @@ object AgroBrain {
         description = o.optString("description", ""),
         prevention = o.optString("prevention", ""),
         source = o.optString("source", "manual"),
-        ts = o.optLong("ts", 0L)
+        ts = o.optLong("ts", 0L),
+        area = o.optString("area", "")
     )
 
     private fun alertToJson(a: OutbreakAlert): JSONObject = JSONObject()
@@ -193,6 +198,7 @@ object AgroBrain {
         .put("prevention", a.prevention)
         .put("source", a.source)
         .put("ts", a.ts)
+        .put("area", a.area)
 
     fun getEntries(ctx: Context): List<BrainEntry> {
         val arr = loadRoot(ctx).optJSONArray("entries") ?: return emptyList()
@@ -299,7 +305,8 @@ object AgroBrain {
         modeLabel: String,
         userNote: String,
         aiRawText: String,
-        provider: String
+        provider: String,
+        visualSymptoms: String = ""
     ): String {
         val lines = aiRawText.lines()
         var crop = ""
@@ -334,7 +341,8 @@ object AgroBrain {
                 activeIngredient = active,
                 source = "ai",
                 provider = provider,
-                ts = System.currentTimeMillis()
+                ts = System.currentTimeMillis(),
+                visualSymptoms = visualSymptoms.trim()
             )
         )
         return cleanBody
@@ -357,7 +365,8 @@ object AgroBrain {
                 activeIngredient = fields["ACTIVE"].orEmpty(),
                 source = "ai",
                 provider = provider,
-                ts = System.currentTimeMillis()
+                ts = System.currentTimeMillis(),
+                visualSymptoms = fields["VISUAL_SYMPTOMS"].orEmpty()
             )
         )
     }
@@ -368,6 +377,7 @@ object AgroBrain {
             return buildString {
                 append("$title (${formatTime(entry.ts)}): ${entry.crop} — ${entry.disease}")
                 if (entry.symptoms.isNotBlank()) append("\n${if (ar) "الأعراض" else "Symptoms"}: ${entry.symptoms}")
+                if (entry.visualSymptoms.isNotBlank()) append("\n${if (ar) "الأعراض المرئية" else "Visible symptoms"}: ${entry.visualSymptoms}")
                 if (entry.treatment.isNotBlank()) append("\n${if (ar) "العلاج/التوصية" else "Treatment/advice"}: ${entry.treatment}")
                 if (entry.activeIngredient.isNotBlank()) append("\n${if (ar) "المادة الفعالة" else "Active ingredient"}: ${entry.activeIngredient}")
             }
@@ -387,7 +397,9 @@ object AgroBrain {
             }
             if (cropNames.isNotEmpty() && cropScore == 0) return@mapNotNull null
 
-            val searchable = normalizeAr("${entry.crop} ${entry.disease} ${entry.symptoms} ${entry.treatment} ${entry.activeIngredient}")
+            val searchable = normalizeAr(
+                "${entry.crop} ${entry.disease} ${entry.symptoms} ${entry.visualSymptoms} ${entry.treatment} ${entry.activeIngredient}"
+            )
             val symptomScore = queryTokens.count { searchable.contains(it) }
             (cropScore * 8 + symptomScore * 3).takeIf { it > 0 }?.let { it to entry }
         }.maxWithOrNull(
@@ -482,37 +494,40 @@ object AgroBrain {
                     val title = if (rawTitle.contains("جديد")) rawTitle else "جديد: $rawTitle"
                     val prevention = parts[3]
                     val desc = parts.getOrNull(4)?.ifBlank { title } ?: title
+                    val alert = OutbreakAlert(
+                        id = UUID.randomUUID().toString(),
+                        crop = crop,
+                        title = title,
+                        month = month,
+                        description = desc,
+                        prevention = prevention,
+                        source = "ai",
+                        ts = now,
+                        area = parts.getOrNull(5).orEmpty()
+                    )
                     addAlert(
                         ctx,
-                        OutbreakAlert(
-                            id = UUID.randomUUID().toString(),
-                            crop = crop,
-                            title = title,
-                            month = month,
-                            description = desc,
-                            prevention = prevention,
-                            source = "ai",
-                            ts = now
-                        )
+                        alert
                     )
+                    sendDiseaseAlertNotification(ctx, alert)
                     added++
                 }
             }
         }
         if (added == 0 && aiText.isNotBlank()) {
-            addAlert(
-                ctx,
-                OutbreakAlert(
-                    id = UUID.randomUUID().toString(),
-                    crop = "عام",
-                    title = "جديد: تنبيهات وقائية شهر $month",
-                    month = month,
-                    description = aiText.trim().take(420),
-                    prevention = "راجع الملاحظات أعلاه وتأكد من مهندس زراعي قبل الرش.",
-                    source = "ai",
-                    ts = now
-                )
+            val alert = OutbreakAlert(
+                id = UUID.randomUUID().toString(),
+                crop = "عام",
+                title = "جديد: تنبيهات وقائية شهر $month",
+                month = month,
+                description = aiText.trim().take(420),
+                prevention = "راجع الملاحظات أعلاه وتأكد من مهندس زراعي قبل الرش.",
+                source = "ai",
+                ts = now,
+                area = ""
             )
+            addAlert(ctx, alert)
+            sendDiseaseAlertNotification(ctx, alert)
             added = 1
         }
         return added
@@ -529,6 +544,7 @@ object AgroBrain {
             val cropN = normalizeAr(e.crop)
             val disN = normalizeAr(e.disease)
             val symN = normalizeAr(e.symptoms)
+            val visualN = normalizeAr(e.visualSymptoms)
             val trtN = normalizeAr(e.treatment)
             val actN = normalizeAr(e.activeIngredient)
 
@@ -538,6 +554,7 @@ object AgroBrain {
                 if (cropN.contains(tok)) score += 4
                 if (disN.contains(tok)) score += 4
                 if (symN.contains(tok)) score += 2
+                if (visualN.contains(tok)) score += 2
                 if (trtN.contains(tok)) score += 1
                 if (actN.contains(tok)) score += 2
             }
@@ -652,6 +669,7 @@ object AgroBrain {
     }
 
     suspend fun tryAutoSyncDrive(ctx: Context) {
+        scheduleDirectDriveSync(ctx)
         val uriStr = getDriveUri(ctx)
         if (uriStr.isBlank()) return
         val (ok, message) = writeToUri(ctx, Uri.parse(uriStr))
