@@ -478,7 +478,8 @@ object AgroBrain {
                 val parts = t.split("||").map { it.trim() }
                 if (parts.size >= 4) {
                     val crop = parts[1].ifBlank { "عام" }
-                    val title = parts[2].ifBlank { "تنبيه وقائي" }
+                    val rawTitle = parts[2].ifBlank { "تنبيه وقائي" }
+                    val title = if (rawTitle.contains("جديد")) rawTitle else "جديد: $rawTitle"
                     val prevention = parts[3]
                     val desc = parts.getOrNull(4)?.ifBlank { title } ?: title
                     addAlert(
@@ -504,7 +505,7 @@ object AgroBrain {
                 OutbreakAlert(
                     id = UUID.randomUUID().toString(),
                     crop = "عام",
-                    title = "تنبيهات وقائية شهر $month",
+                    title = "جديد: تنبيهات وقائية شهر $month",
                     month = month,
                     description = aiText.trim().take(420),
                     prevention = "راجع الملاحظات أعلاه وتأكد من مهندس زراعي قبل الرش.",

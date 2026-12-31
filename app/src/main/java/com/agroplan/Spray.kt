@@ -1,6 +1,9 @@
 package com.agroplan
+import android.Manifest
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -43,7 +46,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import org.json.JSONObject
+import java.io.File
+import java.io.IOException
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
@@ -139,12 +145,63 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
     var altPrice by remember(altPriceKey) { mutableStateOf(prefs.getString(altPriceKey, "") ?: "") }
 
     var followPhoto by remember(key) { mutableStateOf<Bitmap?>(null) }
+    var followCameraError by remember(key) { mutableStateOf("") }
+    var followCaptureUri by remember(key) { mutableStateOf<Uri?>(null) }
+    var followCaptureFile by remember(key) { mutableStateOf<File?>(null) }
     var extraDisease by remember(extraDiseaseKey) { mutableStateOf(prefs.getString(extraDiseaseKey, "") ?: "") }
     var extraTreat by remember(extraTreatKey) { mutableStateOf(prefs.getString(extraTreatKey, "") ?: "") }
     var showFollowBox by remember { mutableStateOf(false) }
 
-    val followCamera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
-        if (bmp != null) followPhoto = bmp
+    val followCamera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        val uri = followCaptureUri
+        followCaptureUri = null
+        if (saved && uri != null) {
+            val decoded = decodeSampledBitmap(ctx, uri)
+            if (decoded.bitmap != null) {
+                followPhoto = decoded.bitmap
+                followCameraError = ""
+            } else {
+                followCameraError = decoded.error
+            }
+        } else {
+            followCameraError = tr("لم تُحفظ الصورة من الكاميرا؛ أعد المحاولة أو اختر صورة أخرى.", "The camera did not save the photo; retry or choose another image.")
+        }
+        followCaptureFile?.delete()
+        followCaptureFile = null
+    }
+    fun captureFollowPhoto() {
+        try {
+            val dir = File(ctx.cacheDir, "camera")
+            if (!dir.exists() && !dir.mkdirs()) throw IOException("تعذر إنشاء مجلد مؤقت للصورة")
+            val file = File(dir, "follow_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+            followCaptureFile = file
+            followCaptureUri = uri
+            followCamera.launch(uri)
+        } catch (e: Exception) {
+            followCaptureFile?.delete()
+            followCaptureFile = null
+            followCaptureUri = null
+            followCameraError = tr(
+                "تعذر فتح الكاميرا: ${e.localizedMessage ?: e.javaClass.simpleName}.",
+                "Could not open the camera: ${e.localizedMessage ?: e.javaClass.simpleName}."
+            )
+        }
+    }
+    val followCameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) captureFollowPhoto()
+        else followCameraError = tr(
+            "إذن الكاميرا مرفوض. اسمح به من إعدادات الهاتف أو استخدم صورة أخرى.",
+            "Camera permission was denied. Allow it in phone settings or use another photo."
+        )
+    }
+    fun requestFollowPhoto() {
+        followCameraError = ""
+        if (ctx.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            captureFollowPhoto()
+        } else {
+            followCameraPermission.launch(Manifest.permission.CAMERA)
+        }
     }
 
     val followStatus = prefs.getString("follow_status_$uid", null)
@@ -359,7 +416,7 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                                 Modifier.fillMaxWidth().height(110.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-                                    .clickable { followCamera.launch(null) },
+                                    .clickable { requestFollowPhoto() },
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (followPhoto != null) {
@@ -368,6 +425,9 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                                     Text(tr("\uD83D\uDCF8 اضغط لتصوير المحصول بعد الرش", "\uD83D\uDCF8 Tap to capture post-spray photo"),
                                         style = MaterialTheme.typography.labelMedium)
                                 }
+                            }
+                            if (followCameraError.isNotBlank()) {
+                                Text(followCameraError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                             }
                             OutlinedTextField(
                                 value = extraDisease,

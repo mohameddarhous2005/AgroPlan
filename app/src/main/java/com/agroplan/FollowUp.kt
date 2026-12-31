@@ -8,11 +8,20 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.os.Build
 import androidx.work.*
+import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 const val ACTION_FOLLOW_DONE = "com.agroplan.ACTION_FOLLOW_DONE"
 const val ACTION_FOLLOW_SKIP = "com.agroplan.ACTION_FOLLOW_SKIP"
+private const val PLAN_REVIEW_DELAY_DAYS = 14L
+private const val PLAN_REVIEW_KEY = "agro_plan_review"
+private const val WEATHER_CHECK_INTERVAL_HOURS = 6L
 
 fun scheduleFollowUp(ctx: Context, t: JSONObject) {
     val id = t.optString("id", "spray_followup")
@@ -22,6 +31,186 @@ fun scheduleFollowUp(ctx: Context, t: JSONObject) {
         .setInputData(workDataOf("id" to id, "ar" to t.optString("ar"), "en" to t.optString("en")))
         .build()
     WorkManager.getInstance(ctx).enqueueUniqueWork(id, ExistingWorkPolicy.REPLACE, work)
+}
+
+fun schedulePlanReview(ctx: Context) {
+    val prefs = ctx.prefs()
+    val now = System.currentTimeMillis()
+    var dueAt = prefs.getLong("plan_review_due_at", 0L)
+    if (dueAt == 0L) {
+        dueAt = now + TimeUnit.DAYS.toMillis(PLAN_REVIEW_DELAY_DAYS)
+        prefs.edit().putLong("plan_review_due_at", dueAt).apply()
+    }
+    val cycle = prefs.getInt("plan_review_cycle", 0)
+    val request = OneTimeWorkRequestBuilder<PlanReviewWorker>()
+        .setInitialDelay((dueAt - now).coerceAtLeast(0L), TimeUnit.MILLISECONDS)
+        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+        .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
+        .build()
+    WorkManager.getInstance(ctx).enqueueUniqueWork("$PLAN_REVIEW_KEY-$cycle", ExistingWorkPolicy.KEEP, request)
+}
+
+fun scheduleWeatherAlerts(ctx: Context) {
+    val prefs = ctx.prefs()
+    val now = System.currentTimeMillis()
+    var dueAt = prefs.getLong("weather_alert_due_at", 0L)
+    if (dueAt == 0L) {
+        dueAt = now + TimeUnit.HOURS.toMillis(WEATHER_CHECK_INTERVAL_HOURS)
+        prefs.edit().putLong("weather_alert_due_at", dueAt).apply()
+    }
+    val cycle = prefs.getInt("weather_alert_cycle", 0)
+    val request = OneTimeWorkRequestBuilder<WeatherAlertWorker>()
+        .setInitialDelay((dueAt - now).coerceAtLeast(0L), TimeUnit.MILLISECONDS)
+        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+        .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
+        .build()
+    WorkManager.getInstance(ctx).enqueueUniqueWork("agro_weather_alert-$cycle", ExistingWorkPolicy.KEEP, request)
+}
+
+fun sendSevereWeatherNotification(ctx: Context, id: String, title: String, body: String) {
+    if (!ctx.prefs().getBoolean("notifications_enabled", true)) return
+    if (Build.VERSION.SDK_INT >= 33 &&
+        ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    ) return
+
+    val alertKey = "weather_alert_${id}"
+    val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ENGLISH).format(java.util.Date())
+    if (ctx.prefs().getString(alertKey, "") == today) return
+
+    val manager = ctx.getSystemService(NotificationManager::class.java) ?: return
+    manager.createNotificationChannel(
+        NotificationChannel("weather_alerts", ctx.getString(R.string.app), NotificationManager.IMPORTANCE_HIGH)
+    )
+    val notification = NotificationCompat.Builder(ctx, "weather_alerts")
+        .setSmallIcon(android.R.drawable.ic_dialog_alert)
+        .setContentTitle(title)
+        .setContentText(body)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        .setAutoCancel(true)
+        .build()
+    manager.notify(alertKey.hashCode(), notification)
+    ctx.prefs().edit().putString(alertKey, today).apply()
+}
+
+class PlanReviewWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val ctx = applicationContext
+        return try {
+            val now = System.currentTimeMillis()
+            val hasKey = AiRouter.getKey(ctx, "gemini").isNotBlank() ||
+                AiRouter.getKey(ctx, "openrouter").isNotBlank()
+            if (hasKey) {
+                val bundledPlans = withContext(Dispatchers.IO) {
+                    ctx.assets.open("plans.json").bufferedReader().use { it.readText() }
+                }
+                val customPlans = ctx.prefs().getString("custom_crops_v1", "[]") ?: "[]"
+                val cropNames = buildList {
+                    JSONArray(bundledPlans).let { plans ->
+                        for (index in 0 until plans.length()) add(plans.getJSONObject(index).optString("ar"))
+                    }
+                    JSONArray(customPlans).let { plans ->
+                        for (index in 0 until plans.length()) add(plans.getJSONObject(index).optString("ar"))
+                    }
+                }.filter { it.isNotBlank() }.distinct()
+                val month = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH) + 1
+                val prompt = "أنت مستشار وقاية نبات مصري. راجع مخاطر الشهر $month للمحاصيل والأشجار التالية: ${cropNames.joinToString("، ")}. " +
+                    "أضف فقط مخاطر مرض أو آفة شهرية جديدة ومحددة، مع إجراء وقائي آمن دون جرعات أو خلطات مبيدات. " +
+                    "لا تعدّل أي خطة أو علاج قائم. اكتب كل نتيجة كسطر مستقل بالتنسيق الحرفي:\n" +
+                    "ALERT||المحصول||الخطر الجديد||الإجراء الوقائي||سبب مختصر"
+                val result = AiRouter.askText(ctx, prompt)
+                if (result.ok) {
+                    backupCurrentPlans(ctx, bundledPlans, customPlans, now)
+                    AgroBrain.parseAndSaveOutbreaksFromAi(ctx, result.text, month)
+                    ctx.prefs().edit()
+                        .putLong("plan_review_last_ts", now)
+                        .remove("plan_review_last_error")
+                        .apply()
+                } else {
+                    ctx.prefs().edit().putString("plan_review_last_error", result.error).apply()
+                }
+            }
+            scheduleNextReview(ctx)
+            Result.success()
+        } catch (e: Exception) {
+            ctx.prefs().edit().putString("plan_review_last_error", e.localizedMessage ?: e.javaClass.simpleName).apply()
+            Result.retry()
+        }
+    }
+
+    private fun backupCurrentPlans(ctx: Context, bundledPlans: String, customPlans: String, timestamp: Long) {
+        val directory = File(ctx.filesDir, "plan_backups")
+        if (!directory.exists() && !directory.mkdirs()) throw IOException("Could not create plan backup directory")
+        val target = File(directory, "review_$timestamp.json")
+        val snapshot = JSONObject()
+            .put("timestamp", timestamp)
+            .put("bundledPlans", JSONArray(bundledPlans))
+            .put("customPlans", JSONArray(customPlans))
+            .put("learnedMemory", JSONObject(AgroBrain.exportJson(ctx)))
+        val temporary = File(directory, "${target.name}.tmp")
+        temporary.writeText(snapshot.toString())
+        if (!temporary.renameTo(target)) {
+            temporary.copyTo(target, overwrite = false)
+            if (!temporary.delete()) throw IOException("Could not remove temporary plan backup")
+        }
+    }
+
+    private fun scheduleNextReview(ctx: Context) {
+        val dueAt = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(PLAN_REVIEW_DELAY_DAYS)
+        ctx.prefs().edit()
+            .putLong("plan_review_due_at", dueAt)
+            .putInt("plan_review_cycle", ctx.prefs().getInt("plan_review_cycle", 0) + 1)
+            .apply()
+        schedulePlanReview(ctx)
+    }
+}
+
+class WeatherAlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val ctx = applicationContext
+        return try {
+            if (ctx.prefs().getBoolean("notifications_enabled", true)) {
+                val region = regionForId(ctx.prefs().getString("region_id", "sharqia") ?: "sharqia")
+                val forecast = withContext(Dispatchers.IO) { fetchWeatherForecast(region) }
+                val day = forecast.days.first()
+                val ar = ctx.lang() == "ar"
+                val message = when {
+                    day.high >= 38.0 -> if (ar) {
+                        "موجة حر في ${region.ar}: احمِ الشتلات والأشجار الصغيرة، وتجنب الرش وقت الذروة."
+                    } else {
+                        "Heat alert in ${region.en}: protect young plants and trees; avoid spraying in peak heat."
+                    }
+                    day.low <= 4.0 -> if (ar) {
+                        "احتمال صقيع في ${region.ar}: احمِ الشتلات والأشجار الصغيرة وأجّل الرش."
+                    } else {
+                        "Frost risk in ${region.en}: protect young plants and trees and postpone spraying."
+                    }
+                    else -> ""
+                }
+                if (message.isNotBlank()) {
+                    sendSevereWeatherNotification(
+                        ctx,
+                        "${region.id}_${day.date}",
+                        if (ar) "تنبيه طقس للمزرعة" else "Farm weather alert",
+                        message
+                    )
+                }
+            }
+            scheduleNextWeatherCheck(ctx)
+            Result.success()
+        } catch (e: Exception) {
+            ctx.prefs().edit().putString("weather_alert_last_error", e.localizedMessage ?: e.javaClass.simpleName).apply()
+            Result.retry()
+        }
+    }
+
+    private fun scheduleNextWeatherCheck(ctx: Context) {
+        val dueAt = System.currentTimeMillis() + TimeUnit.HOURS.toMillis(WEATHER_CHECK_INTERVAL_HOURS)
+        ctx.prefs().edit()
+            .putLong("weather_alert_due_at", dueAt)
+            .putInt("weather_alert_cycle", ctx.prefs().getInt("weather_alert_cycle", 0) + 1)
+            .apply()
+        scheduleWeatherAlerts(ctx)
+    }
 }
 
 fun testFollowUpNow(ctx: Context, id: String = "test_notif", arText: String = "تجربة إشعار متابعة الرش", enText: String = "Test follow-up notification") {
@@ -49,6 +238,7 @@ class FollowUpWorker(ctx: Context, p: WorkerParameters) : Worker(ctx, p) {
     override fun doWork(): Result {
         val c = applicationContext.localized()
         val id = inputData.getString("id") ?: return Result.failure()
+        if (!applicationContext.prefs().getBoolean("notifications_enabled", true)) return Result.success()
         if (Build.VERSION.SDK_INT >= 33 &&
             applicationContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {

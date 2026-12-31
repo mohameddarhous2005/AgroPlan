@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -14,7 +15,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
+import androidx.exifinterface.media.ExifInterface
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -50,7 +54,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.URL
+import java.net.HttpURLConnection
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -70,17 +76,44 @@ fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 
 fun String.num() = map { if (it.isDigit()) Character.getNumericValue(it).toString() else if (it == '\u066b') "." else it.toString() }.joinToString("").toDoubleOrNull() ?: 0.0
 
-private fun decodeSampledBitmap(ctx: Context, uri: Uri, maxDim: Int = 960): Bitmap? {
+data class BitmapDecodeResult(val bitmap: Bitmap?, val error: String = "")
+
+fun decodeSampledBitmap(ctx: Context, uri: Uri, maxDim: Int = 1024): BitmapDecodeResult {
     return try {
-        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            ?: return BitmapDecodeResult(null, "تعذر فتح الصورة؛ تأكد من صلاحية الوصول للملف.")
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            return BitmapDecodeResult(null, "الملف المحدد ليس صورة صالحة أو أن الصورة تالفة.")
+        }
+
         var sample = 1
-        val maxSide = maxOf(opts.outWidth, opts.outHeight)
-        while (maxSide / sample > maxDim * 2) sample *= 2
-        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
-        ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
-    } catch (_: Exception) {
-        null
+        val maxSide = maxOf(bounds.outWidth, bounds.outHeight)
+        while (maxSide / sample > maxDim) sample *= 2
+        val decoded = ctx.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        } ?: return BitmapDecodeResult(null, "تعذر فك ترميز الصورة؛ جرّب صورة أخرى.")
+
+        val exif = ctx.contentResolver.openInputStream(uri)?.use { ExifInterface(it) }
+        val rotation = exif?.rotationDegrees ?: 0
+        val flipped = exif?.isFlipped ?: false
+        if (rotation == 0 && !flipped) {
+            BitmapDecodeResult(decoded)
+        } else {
+            val matrix = Matrix().apply {
+                if (flipped) postScale(-1f, 1f)
+                if (rotation != 0) postRotate(rotation.toFloat())
+            }
+            val oriented = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+            if (oriented !== decoded) decoded.recycle()
+            BitmapDecodeResult(oriented)
+        }
+    } catch (e: SecurityException) {
+        BitmapDecodeResult(null, "لا توجد صلاحية لقراءة الصورة. اخترها مرة أخرى واسمح بالوصول.")
+    } catch (e: IOException) {
+        BitmapDecodeResult(null, "تعذرت قراءة بيانات الصورة: ${e.localizedMessage ?: "خطأ في الملف"}.")
+    } catch (e: Exception) {
+        BitmapDecodeResult(null, "تعذر تجهيز الصورة: ${e.localizedMessage ?: e.javaClass.simpleName}.")
     }
 }
 
@@ -93,6 +126,139 @@ private val regions = listOf(
     Region("alex", "الإسكندرية / الساحل", "Alexandria", "31.20", "29.92"),
     Region("upper", "الصعيد / أسيوط", "Upper Egypt", "27.18", "31.18")
 )
+
+data class ForecastHour(
+    val time: String,
+    val hour: Int,
+    val temperature: Double,
+    val rainProbability: Double,
+    val wind: Double,
+    val humidity: Double
+) {
+    val date: String get() = time.substringBefore('T')
+}
+
+data class ForecastDay(
+    val date: String,
+    val high: Double,
+    val low: Double,
+    val rainProbability: Double,
+    val maxWind: Double,
+    val avgHumidity: Double
+)
+
+data class WeatherForecast(val days: List<ForecastDay>, val hours: List<ForecastHour>)
+
+fun regionForId(id: String): Region = regions.firstOrNull { it.id == id } ?: regions.first()
+
+fun fetchWeatherForecast(region: Region): WeatherForecast {
+    val url = URL(
+        "https://api.open-meteo.com/v1/forecast?latitude=${region.lat}&longitude=${region.lon}" +
+            "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
+            "&hourly=precipitation_probability,wind_speed_10m,relative_humidity_2m,temperature_2m" +
+            "&forecast_days=5&timezone=Africa%2FCairo"
+    )
+    val connection = (url.openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        connectTimeout = 10000
+        readTimeout = 20000
+    }
+    val response = try {
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        if (code !in 200..299) throw IOException("Open-Meteo HTTP $code: ${body.take(120)}")
+        JSONObject(body)
+    } finally {
+        connection.disconnect()
+    }
+
+    val daily = response.getJSONObject("daily")
+    val hourly = response.getJSONObject("hourly")
+    val times = hourly.getJSONArray("time")
+    val hours = (0 until times.length()).mapNotNull { index ->
+        val time = times.optString(index)
+        val hour = time.substringAfter('T', "").take(2).toIntOrNull() ?: return@mapNotNull null
+        ForecastHour(
+            time = time,
+            hour = hour,
+            temperature = hourly.optJSONArray("temperature_2m")?.optDouble(index, 0.0) ?: 0.0,
+            rainProbability = hourly.optJSONArray("precipitation_probability")?.optDouble(index, 0.0) ?: 0.0,
+            wind = hourly.optJSONArray("wind_speed_10m")?.optDouble(index, 0.0) ?: 0.0,
+            humidity = hourly.optJSONArray("relative_humidity_2m")?.optDouble(index, 0.0) ?: 0.0
+        )
+    }
+    val dayTimes = daily.getJSONArray("time")
+    val days = (0 until dayTimes.length()).map { index ->
+        val date = dayTimes.getString(index)
+        val dayHours = hours.filter { it.date == date }
+        ForecastDay(
+            date = date,
+            high = daily.getJSONArray("temperature_2m_max").optDouble(index, 0.0),
+            low = daily.getJSONArray("temperature_2m_min").optDouble(index, 0.0),
+            rainProbability = daily.optJSONArray("precipitation_probability_max")?.optDouble(index, 0.0) ?: 0.0,
+            maxWind = dayHours.maxOfOrNull { it.wind } ?: 0.0,
+            avgHumidity = dayHours.map { it.humidity }.takeIf { it.isNotEmpty() }?.average() ?: 0.0
+        )
+    }
+    if (days.size != 5 || hours.isEmpty()) throw IOException("Forecast response is missing daily or hourly values")
+    return WeatherForecast(days, hours)
+}
+
+private fun sprayWindowMessage(hours: List<ForecastHour>, ar: Boolean, forecastDate: String? = null): String {
+    val cairoNow = java.time.ZonedDateTime.now(java.time.ZoneId.of("Africa/Cairo"))
+    val today = cairoNow.toLocalDate().toString()
+    val targetDate = forecastDate ?: today
+    val firstHour = if (targetDate == today) cairoNow.hour else 0
+    val remaining = hours.filter { it.date == targetDate && it.hour >= firstHour }.sortedBy { it.hour }
+    if (remaining.isEmpty()) {
+        return if (ar) "لا تتوفر ساعات متبقية لليوم؛ راجع توقعات الغد." else "No remaining forecast hours today; check tomorrow's forecast."
+    }
+
+    val rainHour = remaining.firstOrNull { it.rainProbability >= 50.0 }
+    val preferred = remaining.filter {
+        (it.hour in 6..10 || it.hour in 16..18) &&
+            it.rainProbability < 40.0 &&
+            it.wind <= 15.0 &&
+            it.temperature < 32.0
+    }
+    val beforeRain = if (rainHour != null) preferred.filter { it.hour < rainHour.hour } else preferred
+    val safe = (beforeRain.ifEmpty { if (rainHour == null) preferred else emptyList() })
+    if (safe.isNotEmpty()) {
+        val start = safe.first().hour
+        var end = start
+        safe.drop(1).takeWhile { it.hour == end + 1 }.forEach { end = it.hour }
+        val window = "${digits("%02d:00".format(Locale.ENGLISH, start), ar)}–${digits("%02d:00".format(Locale.ENGLISH, end + 1), ar)}"
+        return if (ar) {
+            "أفضل وقت للرش اليوم: من $window" +
+                if (rainHour != null) " قبل المطر المتوقع الساعة ${digits("%02d:00".format(Locale.ENGLISH, rainHour.hour), true)}." else " مع جو هادئ."
+        } else {
+            "Best spray window today: $window" +
+                if (rainHour != null) " before expected rain at ${"%02d:00".format(Locale.ENGLISH, rainHour.hour)}." else " with calmer weather."
+        }
+    }
+
+    if (rainHour != null) {
+        return if (ar) {
+            "اليوم غير مناسب للرش (متوقع مطر قد يغسل الرشة) — متوقع الساعة ${digits("%02d:00".format(Locale.ENGLISH, rainHour.hour), true)}."
+        } else {
+            "Spraying is not suitable today (rain may wash off the spray); expected at ${"%02d:00".format(Locale.ENGLISH, rainHour.hour)}."
+        }
+    }
+    val highWind = remaining.firstOrNull { it.wind > 15.0 }
+    if (highWind != null) {
+        return if (ar) "أجّل الرش بسبب رياح متوقعة ${digits(highWind.wind.toInt().toString(), true)} كم/س الساعة ${digits("%02d:00".format(Locale.ENGLISH, highWind.hour), true)}."
+        else "Delay spraying: wind may reach ${highWind.wind.toInt()} km/h at ${"%02d:00".format(Locale.ENGLISH, highWind.hour)}."
+    }
+    val hot = remaining.maxByOrNull { it.temperature }
+    return if (ar) {
+        if (hot != null && hot.temperature >= 32.0) "تجنّب الرش وقت الحر؛ الحرارة تصل ${digits(hot.temperature.toInt().toString(), true)}°م."
+        else "لا توجد نافذة رش آمنة واضحة اليوم؛ راجع الملصق واستشر مهندساً زراعياً."
+    } else {
+        if (hot != null && hot.temperature >= 32.0) "Avoid spraying in peak heat; temperature reaches ${hot.temperature.toInt()}°C."
+        else "No clearly safe spray window today; check the product label and consult an agronomist."
+    }
+}
 
 private val mixMaterials = listOf(
     "sulfur" to ("كبريت ميكروني" to "Sulfur"),
@@ -309,6 +475,70 @@ private fun harvestMonthFrom(startMonth: Int, days: Int): Int {
     return ((startMonth - 1 + monthsAhead) % 12) + 1
 }
 
+private fun makeSeasonalCropPlan(crop: SeasonalCrop, ar: Boolean, startMonth: Int): JSONObject {
+    val harvestMonth = harvestMonthFrom(startMonth, crop.days)
+    val harvestRange = "${(crop.days - 5).coerceAtLeast(1)}–${crop.days + 5}"
+    val plan = JSONArray()
+    fun addTask(month: Int, titleAr: String, titleEn: String, reasonAr: String, reasonEn: String) {
+        plan.put(
+            JSONObject()
+                .put("month", month)
+                .put("ar", titleAr)
+                .put("en", titleEn)
+                .put("whyAr", reasonAr)
+                .put("whyEn", reasonEn)
+                .put("activeIngredient", "")
+                .put("priority", "essential")
+                .put("irrigation", "")
+                .put("matureOnly", false)
+                .put("expectedAr", "")
+                .put("expectedEn", "")
+        )
+    }
+    addTask(
+        startMonth,
+        "تجهيز الأرض والزراعة — ${crop.ar}",
+        "Prepare soil and plant — ${crop.en}",
+        "سوِّ الأرض الطينية وحسّن الصرف، واستخدم تقاوي/شتلات معتمدة. عمق الزراعة والمسافات تختلف حسب الصنف؛ اتبع بطاقة التقاوي أو توصية الإرشاد الزراعي المحلي.",
+        "Level clay soil and improve drainage; use certified seed or transplants. Planting depth and spacing vary by cultivar; follow the seed label or local extension guidance."
+    )
+    addTask(
+        ((startMonth) % 12) + 1,
+        "متابعة الري والتغذية",
+        "Irrigation and nutrition follow-up",
+        "اعمل رية تأسيس بعد الزراعة، ثم افحص رطوبة التربة يومياً واضبط الري حسب الجو ومرحلة النمو. في الأرض الطينية تجنب التغريق؛ اعتمد التسميد على تحليل التربة وملصق السماد.",
+        "Water after planting, then check soil moisture daily and adjust by weather and growth stage. Avoid waterlogging in clay; base fertilizer on a soil test and its label."
+    )
+    addTask(
+        harvestMonth,
+        "فحص الآفات وتجهيز الحصاد",
+        "Scout pests and prepare for harvest",
+        "افحص الأوراق والنموات أسبوعياً وسجل أي أعراض قبل اختيار المكافحة. موعد الجمع التقريبي ${harvestRange} يوم من تاريخ الزراعة؛ افحص نضج المحصول ميدانياً.",
+        "Inspect leaves and new growth weekly and record symptoms before choosing control. Approximate harvest is ${harvestRange} days after planting; confirm maturity in the field."
+    )
+    val planAr = "التأسيس والزراعة: تجهيز التربة الطينية وتحسين الصرف، ثم استخدام تقاوي أو شتلات معتمدة. عمق الزراعة والمسافات حسب الصنف وبطاقة التقاوي.\\n" +
+        "الري: رية تأسيس بعد الزراعة، ثم فحص رطوبة التربة يومياً وريّ متوازن دون تغريق؛ زِد المتابعة في الحر.\\n" +
+        "المتابعة والتسميد: فحص أسبوعي للآفات والأعراض، وتسميد حسب تحليل التربة وملصق السماد؛ لا تستخدم مبيداً وقائياً أو جرعة غير موصى بها.\\n" +
+        "الجمع المتوقع: بعد ${harvestRange} يوم تقريباً (حول الشهر $harvestMonth)، مع تأكيد النضج ميدانياً. ملاحظة المحصول: ${crop.tipAr}"
+    val planEn = "Establishment: prepare clay soil and improve drainage; use certified seed/transplants. Use cultivar-specific planting depth and spacing from the seed label.\\n" +
+        "Irrigation: water after planting, then check soil moisture daily and irrigate evenly without waterlogging; increase monitoring in hot weather.\\n" +
+        "Follow-up and fertilizer: scout for pests and symptoms weekly; fertilize according to a soil test and fertilizer label. Do not apply unverified preventive pesticide rates.\\n" +
+        "Expected harvest: about ${harvestRange} days (around month $harvestMonth); confirm maturity in the field. Crop note: ${crop.tipEn}"
+    return JSONObject()
+        .put("id", "seasonal_${crop.id}")
+        .put("ar", crop.ar)
+        .put("en", crop.en)
+        .put("icon", crop.icon)
+        .put("isCustom", true)
+        .put("isSeasonalPlan", true)
+        .put("seasonalPlanAr", planAr)
+        .put("seasonalPlanEn", planEn)
+        .put("planUpdatedAt", System.currentTimeMillis())
+        .put("varieties", JSONArray())
+        .put("plan", plan)
+        .put("extras", JSONArray())
+}
+
 private fun daysUntilNextMarch(): Int {
     val now = Calendar.getInstance()
     val target = Calendar.getInstance().apply {
@@ -471,6 +701,9 @@ class MainActivity : ComponentActivity() {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         } else true
         cleanupOldScanLogs()
+        prefs().edit().remove("ai_key_github").remove("ai_github_model").apply()
+        schedulePlanReview(this)
+        scheduleWeatherAlerts(this)
         val baseCrops = JSONArray(assets.open("plans.json").bufferedReader().use { it.readText() }).objects()
         setContent {
             val scheme = if (isSystemInDarkTheme()) AgroDarkColors else AgroLightColors
@@ -960,6 +1193,180 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
+    private fun WeatherForecastCard(regionId: String, crops: List<JSONObject>, onRegionChange: (Region) -> Unit) {
+        val ar = lang() == "ar"
+        val region = regions.firstOrNull { it.id == regionId } ?: regions.first()
+        var forecast by remember(region.id) { mutableStateOf<WeatherForecast?>(null) }
+        var error by remember(region.id) { mutableStateOf("") }
+        var loading by remember(region.id) { mutableStateOf(false) }
+        var refresh by remember(region.id) { mutableIntStateOf(0) }
+        var showRegionPicker by remember { mutableStateOf(false) }
+
+        LaunchedEffect(region.id, refresh) {
+            loading = true
+            error = ""
+            try {
+                val loaded = withContext(Dispatchers.IO) { fetchWeatherForecast(region) }
+                forecast = loaded
+                val day = loaded.days.first()
+                val arBody = when {
+                    day.high >= 38.0 -> "موجة حر في ${region.ar}: احمِ الشتلات وتجنب الرش وقت الذروة."
+                    day.low <= 4.0 -> "احتمال صقيع في ${region.ar}: احمِ الشتلات والأشجار الصغيرة وأجّل الرش."
+                    else -> ""
+                }
+                val enBody = when {
+                    day.high >= 38.0 -> "Heat alert in ${region.en}: protect young plants and avoid spraying in peak heat."
+                    day.low <= 4.0 -> "Frost risk in ${region.en}: protect young plants and postpone spraying."
+                    else -> ""
+                }
+                if (arBody.isNotBlank()) {
+                    sendSevereWeatherNotification(
+                        ctx,
+                        "${region.id}_${day.date}",
+                        tr("تنبيه طقس للمزرعة", "Farm weather alert"),
+                        tr(arBody, enBody)
+                    )
+                }
+            } catch (e: Exception) {
+                forecast = null
+                error = tr(
+                    "تعذر تحديث توقعات الطقس: ${e.localizedMessage ?: e.javaClass.simpleName}. تحقق من الإنترنت وحاول مجدداً.",
+                    "Could not load the forecast: ${e.localizedMessage ?: e.javaClass.simpleName}. Check your connection and retry."
+                )
+            } finally {
+                loading = false
+            }
+        }
+
+        if (showRegionPicker) {
+            AlertDialog(
+                onDismissRequest = { showRegionPicker = false },
+                title = { Text(tr("اختر موقع المزرعة", "Choose farm location")) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        regions.forEach { item ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    onRegionChange(item)
+                                    showRegionPicker = false
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (item.id == region.id) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface
+                            ) {
+                                Text(tr(item.ar, item.en), Modifier.padding(12.dp))
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showRegionPicker = false }) { Text(tr("إغلاق", "Close")) } }
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedCard(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().clickable { showRegionPicker = true }.padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(tr("توقعات ٥ أيام", "5-day forecast"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(tr(region.ar, region.en), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(tr("تغيير الموقع", "Change location"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+
+            when {
+                loading && forecast == null -> {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(tr("جارٍ تحميل الطقس اليومي والساعي...", "Loading daily and hourly weather..."), style = MaterialTheme.typography.bodySmall)
+                }
+                error.isNotBlank() -> {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(error, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
+                            OutlinedButton(onClick = { refresh++ }) { Text(tr("إعادة المحاولة", "Retry")) }
+                        }
+                    }
+                }
+                forecast != null -> {
+                    val data = forecast!!
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        data.days.forEachIndexed { index, day ->
+                            OutlinedCard(Modifier.width(210.dp)) {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Text(
+                                        tr(
+                                            listOf("اليوم", "غداً", "بعد غد", "بعد ٣ أيام", "بعد ٤ أيام")[index],
+                                            listOf("Today", "Tomorrow", "In 2 days", "In 3 days", "In 4 days")[index]
+                                        ),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(day.date, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        tr("العظمى ${day.high.toInt()}° / الصغرى ${day.low.toInt()}°", "High ${day.high.toInt()}° / Low ${day.low.toInt()}°"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(tr("احتمال المطر ${day.rainProbability.toInt()}٪", "Rain chance ${day.rainProbability.toInt()}%"), style = MaterialTheme.typography.labelSmall)
+                                    Text(tr("الرياح حتى ${day.maxWind.toInt()} كم/س", "Wind up to ${day.maxWind.toInt()} km/h"), style = MaterialTheme.typography.labelSmall)
+                                    Text(tr("الرطوبة ~${day.avgHumidity.toInt()}٪", "Humidity ~${day.avgHumidity.toInt()}%"), style = MaterialTheme.typography.labelSmall)
+                                    HorizontalDivider()
+                                    Text(
+                                        sprayWindowMessage(data.hours, ar, day.date),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 8,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    val todayForecast = data.days.first()
+                    val affectedCrops = crops.mapNotNull { it.optString(if (ar) "ar" else "en").takeIf { name -> name.isNotBlank() } }.take(5)
+                    val severeWeather = when {
+                        todayForecast.high >= 38.0 -> if (ar) {
+                            "موجة حر متوقعة للمحاصيل المسجلة${if (affectedCrops.isNotEmpty()) " (${affectedCrops.joinToString("، ")})" else ""}: ريّ حسب حاجة التربة قبل الشروق، احمِ الشتلات الصغيرة، وتجنب الرش وقت الذروة."
+                        } else {
+                            "Heat alert for registered crops${if (affectedCrops.isNotEmpty()) " (${affectedCrops.joinToString(", ")})" else ""}: irrigate by soil need before sunrise, protect young plants, and avoid peak-heat spraying."
+                        }
+                        todayForecast.low <= 4.0 -> if (ar) {
+                            "احتمال صقيع للمحاصيل والأشجار المسجلة: احمِ الشتلات الصغيرة، حافظ على رطوبة معتدلة، وأجّل الرش حتى يتحسن الجو."
+                        } else {
+                            "Frost risk for registered crops and trees: protect young plants, maintain moderate soil moisture, and postpone spraying until conditions improve."
+                        }
+                        else -> ""
+                    }
+                    if (severeWeather.isNotBlank()) {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFFD97706).copy(alpha = 0.14f)),
+                            border = BorderStroke(1.dp, Color(0xFFD97706).copy(alpha = 0.5f))
+                        ) {
+                            Text(severeWeather, Modifier.padding(14.dp), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    Text(
+                        tr("نافذة الرش لكل يوم مبنية على توقعات الساعات كاملة؛ افحص ملصق المبيد قبل الرش.", "Each day's spray window uses its full hourly forecast; always check the pesticide label."),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
     private fun KpiTile(label: String, value: String, modifier: Modifier) {
         Column(
             modifier
@@ -1151,27 +1558,39 @@ class MainActivity : ComponentActivity() {
             ) to 0,
             Triple(
                 "\uD83C\uDFE0",
-                tr("1) تبويب «الرئيسية»", "1) Home Tab"),
-                tr("فيه الطقس المباشر وتحذيرات المطر والرياح، وكل المحاصيل المسجّلة. اضغط زرار «+» لإضافة أي محصول جديد، وادخل جوه أي محصول للتبديل بين «لسه هزرع» و«شجر مثمر» والتسميد الأرضي.",
-                    "Live weather alerts, all crops, '+' button to add new crops, and New Planting vs Mature Tree modes.")
+                tr("1) تبويب «الرئيسية»", "1) Home"),
+                tr("ملخص المزرعة والمهام الحالية. استخدم الشريط السفلي للتنقل بين الأقسام.",
+                    "Farm overview and current tasks. Use the bottom bar to move between sections.")
             ) to 0,
             Triple(
-                "\uD83E\uDD16",
-                tr("2) تبويب «الزراعة الذكية»", "2) Smart Farming Tab"),
-                tr("فيه الكاميرا الذكية (صور النبات أو العبوة وتتمسح الصور تلقائياً بعد يومين لتوفير المساحة)، ومحاصيل مصر شتوي/صيفي مع توقّع الربحية عند الحصاد، ورادار الأمراض.",
-                    "Smart Camera with 2-day auto photo cleanup, Egypt winter/summer crops, and Outbreak Radar.")
+                "\uD83C\uDF31",
+                tr("2) تبويب «المحاصيل والخطط»", "2) Crops & Plans"),
+                tr("أضف المحاصيل الشتوية والصيفية والأشجار، وافتح بطاقة أي محصول لمراجعة خطة المتابعة.",
+                    "Add seasonal crops and trees, then open a crop card to review its care plan.")
             ) to 1,
             Triple(
-                "\uD83D\uDED2",
-                tr("3) تبويب «المشتريات والسجل»", "3) Shopping & Records Tab"),
-                tr("هنا قايمة المشتريات جاهزة للواتساب، سجل الرش وتقرير المهندس، ودفتر الحسابات المودرن بفلاتر سهلة + صافي ربح كل المحاصيل.",
-                    "Shopping list, spray log, and modern farm ledger with clean dropdown filters and total net profit.")
+                "\uD83C\uDF24",
+                tr("3) تبويب «الطقس والرش»", "3) Weather & Spray"),
+                tr("توقعات خمسة أيام وساعات اليوم لتحديد نافذة رش آمنة أو التحذير من المطر والرياح والحر.",
+                    "Five-day and hourly forecasts help find a safe spray window or warn about rain, wind, and heat.")
             ) to 2,
             Triple(
+                "\uD83D\uDCF7",
+                tr("4) تبويب «الكاميرا الذكية»", "4) Smart Camera"),
+                tr("صوّر النبات أو العبوة. التشخيصات الناجحة تُحفظ في الذاكرة المحلية وتبقى الصور مؤقتة.",
+                    "Capture a plant or product. Successful diagnoses are learned locally; photos are temporary.")
+            ) to 3,
+            Triple(
+                "\uD83D\uDCCB",
+                tr("5) تبويب «سجل المزرعة»", "5) Farm Log"),
+                tr("افتح سجل الرش والمشتريات ودفتر المصروفات والمهام.",
+                    "Open spray records, shopping, farm expenses, and tasks.")
+            ) to 4,
+            Triple(
                 "\u2699\ufe0f",
-                tr("4) زرار الإعدادات (الترس فوق)", "4) Settings Gear"),
-                tr("جوه الترس هتلاقي إعدادات الذكاء الاصطناعي وفحص حالة المفاتيح، ربط Google Drive وعقل التطبيق، فحص الخلط، النسخ الاحتياطي، تجربة الإشعار، واللغة.",
-                    "AI Hub keys & health checker, Google Drive sync, AgroBrain, mix checker, backup, alerts, and language.")
+                tr("6) زرار الإعدادات (الترس فوق)", "6) Settings"),
+                tr("إعدادات الذكاء الاصطناعي، ذاكرة الحالات الأوفلاين، النسخ الاحتياطي، التنبيهات واللغة.",
+                    "AI providers, offline memory, backup, notifications, and language.")
             ) to 0
         )
         val (cur, targetTab) = steps[step]
@@ -1212,9 +1631,15 @@ class MainActivity : ComponentActivity() {
         onDismiss: () -> Unit
     ) {
         val brainStats = remember(brainVersion) { AgroBrain.getStats(this@MainActivity) }
-        val modeLabel = if (AiRouter.getMode(this@MainActivity) == "auto")
-            tr("تبديل تلقائي", "Auto")
-        else tr("يدوي: ${AiRouter.getSelected(this@MainActivity)}", "Manual: ${AiRouter.getSelected(this@MainActivity)}")
+        var notificationsEnabled by remember {
+            mutableStateOf(prefs().getBoolean("notifications_enabled", true))
+        }
+        val lastPlanReview = prefs().getLong("plan_review_last_ts", 0L)
+        val planReviewError = prefs().getString("plan_review_last_error", "") ?: ""
+        val modeLabel = tr(
+            "تبديل تلقائي بين Gemini وOpenRouter",
+            "Automatic Gemini / OpenRouter fallback"
+        )
         val used = AiRouter.getTodayUsage(this@MainActivity)
         val lim = AiRouter.getDailyLimit(this@MainActivity)
 
@@ -1228,6 +1653,45 @@ class MainActivity : ComponentActivity() {
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
+
+                OutlinedCard(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(tr("تنبيهات الطقس ومتابعة الرش", "Weather and spray alerts"), fontWeight = FontWeight.Bold)
+                            Text(tr("حرارة شديدة، صقيع، ومتابعة بعد الرش", "Heat, frost, and post-spray reminders"), style = MaterialTheme.typography.labelSmall)
+                        }
+                        Switch(
+                            checked = notificationsEnabled,
+                            onCheckedChange = {
+                                notificationsEnabled = it
+                                prefs().edit().putBoolean("notifications_enabled", it).apply()
+                            }
+                        )
+                    }
+                }
+
+                OutlinedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(tr("مراجعة خطة المخاطر كل ١٤ يوماً", "14-day crop-risk review"), fontWeight = FontWeight.Bold)
+                        Text(
+                            if (lastPlanReview > 0L) tr("آخر تحديث: ${AgroBrain.formatTime(lastPlanReview)}", "Last update: ${AgroBrain.formatTime(lastPlanReview)}")
+                            else tr("أول مراجعة آلية مجدولة بعد ١٤ يوماً.", "First automatic review is scheduled in 14 days."),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (planReviewError.isNotBlank()) {
+                            Text(
+                                tr("آخر محاولة: $planReviewError", "Last attempt: $planReviewError"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
 
                 ActionBannerCard(
                     icon = "\uD83E\uDD16",
@@ -1300,8 +1764,7 @@ class MainActivity : ComponentActivity() {
             val lastCheck = prefs().getLong("auto_outbreak_ts", 0L)
             val fifteenDays = TimeUnit.DAYS.toMillis(15)
             val hasAnyKey = AiRouter.getKey(this@MainActivity, "openrouter").isNotBlank() ||
-                AiRouter.getKey(this@MainActivity, "gemini").isNotBlank() ||
-                AiRouter.getKey(this@MainActivity, "github").isNotBlank()
+                AiRouter.getKey(this@MainActivity, "gemini").isNotBlank()
             if (hasAnyKey && System.currentTimeMillis() - lastCheck > fifteenDays) {
                 val month = today.get(Calendar.MONTH) + 1
                 val temp = prefs().getString("w_temp", "") ?: ""
@@ -1359,15 +1822,48 @@ class MainActivity : ComponentActivity() {
         if (showHistory) SprayHistorySheet(crops) { showHistory = false }
         if (showMix) MixCheckDialog { showMix = false }
         if (showScanner) SmartScannerDialog(onBrainUpdated = { brainVersion++ }) { showScanner = false }
-        if (showSeasonal) SeasonalSheet(onBrainUpdated = { brainVersion++ }) { showSeasonal = false }
+        if (showSeasonal) SeasonalSheet(
+            onBrainUpdated = { brainVersion++ },
+            onCropAdded = { customVersion++ }
+        ) { showSeasonal = false }
         if (showAiSettings) AiSettingsDialog { showAiSettings = false }
         if (showBrain) BrainDialog(onChanged = { brainVersion++ }) { showBrain = false }
 
         Scaffold(
+            bottomBar = {
+                if (crop == null) {
+                    val destinations = listOf(
+                        Triple("\uD83C\uDFE0", tr("الرئيسية", "Home"), 0),
+                        Triple("\uD83C\uDF31", tr("المحاصيل والخطط", "Crops & plans"), 1),
+                        Triple("\uD83C\uDF24", tr("الطقس والرش", "Weather & spray"), 2),
+                        Triple("\uD83D\uDCF7", tr("الكاميرا الذكية", "Smart camera"), 3),
+                        Triple("\uD83D\uDCCB", tr("السجل", "Farm log"), 4)
+                    )
+                    NavigationBar {
+                        destinations.forEach { (icon, label, index) ->
+                            NavigationBarItem(
+                                selected = homeTab == index,
+                                onClick = { homeTab = index },
+                                icon = { Text(icon, style = MaterialTheme.typography.titleMedium) },
+                                label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+                }
+            },
             topBar = {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-                    title = { Text("\uD83C\uDF3F " + (crop?.getString(lang()) ?: stringResource(R.string.app)), fontWeight = FontWeight.Bold) },
+                    title = {
+                        val title = crop?.getString(lang()) ?: when (homeTab) {
+                            1 -> tr("المحاصيل والخطط", "Crops & plans")
+                            2 -> tr("الطقس والرش", "Weather & spray")
+                            3 -> tr("الكاميرا الذكية", "Smart camera")
+                            4 -> tr("سجل المزرعة", "Farm log")
+                            else -> stringResource(R.string.app)
+                        }
+                        Text("\uD83C\uDF3F $title", fontWeight = FontWeight.Bold)
+                    },
                     navigationIcon = {
                         if (crop != null) {
                             TextButton({ selected = null }) { Text(tr("رجوع", "Back"), fontWeight = FontWeight.SemiBold) }
@@ -1388,7 +1884,7 @@ class MainActivity : ComponentActivity() {
                 )
             },
             floatingActionButton = {
-                if (crop == null && homeTab == 0) {
+                if (crop == null && homeTab in 0..1) {
                     FloatingActionButton(
                         onClick = { showAddCrop = true },
                         containerColor = MaterialTheme.colorScheme.primary,
@@ -1403,41 +1899,44 @@ class MainActivity : ComponentActivity() {
                 Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                NotificationGateCard()
-                CommandHero(crops, regionId, { r ->
-                    regionId = r.id
-                    save("region_id", r.id)
-                }, ledgerVersion)
-
                 if (crop == null) {
-                    val tabTitles = listOf(
-                        tr("الرئيسية", "Home"),
-                        tr("الزراعة الذكية", "Smart"),
-                        tr("المشتريات والسجل", "Shop & Log")
-                    )
-                    SegmentedBar(labels = tabTitles, selectedIndex = homeTab, onSelect = { homeTab = it })
-
                     when (homeTab) {
                         0 -> {
+                            NotificationGateCard()
+                            CommandHero(crops, regionId, { r ->
+                                regionId = r.id
+                                save("region_id", r.id)
+                            }, ledgerVersion)
+                            ActionBannerCard(
+                                icon = "\uD83C\uDF31",
+                                title = tr("المحاصيل والخطط", "Crops & plans"),
+                                subtitle = tr("${crops.size} محاصيل وأشجار مسجلة — افتح خطط الزراعة والمتابعة.", "${crops.size} registered crops and trees — open their planting and care plans."),
+                                bgColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
+                                onClick = { homeTab = 1 }
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                DockButton("\uD83C\uDF24", tr("توقعات الطقس", "Weather"), Modifier.weight(1f)) { homeTab = 2 }
+                                DockButton("\uD83D\uDCF7", tr("تشخيص بالكاميرا", "AI camera"), Modifier.weight(1f)) { homeTab = 3 }
+                            }
+                        }
+
+                        1 -> {
+                            ActionBannerCard(
+                                icon = "\uD83C\uDF31",
+                                title = tr("دليل المحاصيل الشتوية والصيفية", "Winter and summer crop guide"),
+                                subtitle = tr("اختر محصولاً لتسجيله في الرئيسية مع خطة تأسيس ومتابعة.", "Add a crop to Home with a planting and follow-up plan."),
+                                bgColor = Color(0xFF1B5E3F).copy(alpha = 0.12f),
+                                borderColor = Color(0xFF3DA35D).copy(alpha = 0.35f),
+                                onClick = { showSeasonal = true }
+                            )
                             Row(
-                                Modifier.fillMaxWidth().padding(top = 2.dp),
+                                Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(tr("المحاصيل المسجّلة", "Your Crops"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Surface(
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                                    shape = RoundedCornerShape(50),
-                                    modifier = Modifier.clickable { showAddCrop = true }
-                                ) {
-                                    Text(
-                                        tr("+ محصول جديد", "+ New Crop"),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                    )
-                                }
+                                Text(tr("محاصيل وأشجار المزرعة", "Farm crops and trees"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                TextButton(onClick = { showAddCrop = true }) { Text(tr("إضافة", "Add")) }
                             }
                             crops.forEach { c ->
                                 Block(
@@ -1451,38 +1950,35 @@ class MainActivity : ComponentActivity() {
                                     } else null
                                 )
                             }
-                            Spacer(Modifier.height(64.dp))
                         }
 
-                        1 -> {
-                            val brainStats = remember(brainVersion) { AgroBrain.getStats(this@MainActivity) }
+                        2 -> {
+                            WeatherForecastCard(regionId, crops) { r ->
+                                regionId = r.id
+                                save("region_id", r.id)
+                            }
+                        }
+
+                        3 -> {
                             ActionBannerCard(
                                 icon = "\uD83D\uDCF7",
-                                title = tr("الكاميرا الذكية (تشخيص وتعلّم تلقائي)", "Smart Camera (AI + Auto-Learn)"),
-                                subtitle = tr("صوّر النبات أو عبوة الدواء (حتى 8 صور) — والصور بتتمسح تلقائياً بعد يومين لتوفير المساحة.", "Multi-photo scan with 2-day auto cleanup."),
+                                title = tr("تشخيص النبات أو فحص العبوة", "Diagnose a plant or inspect a product"),
+                                subtitle = tr("التقط صورة أو اختر صوراً، ثم احفظ التشخيص تلقائياً في ذاكرة التطبيق.", "Capture or select photos; successful diagnoses are saved to local memory."),
                                 bgColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                                 borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
                                 onClick = { showScanner = true }
                             )
                             ActionBannerCard(
-                                icon = "\uD83C\uDF31",
-                                title = tr("محاصيل مصر (شتوي + صيفي) والموز", "Egypt Winter & Summer Crops + Banana"),
-                                subtitle = tr("متابعة من الزراعة للجمع + توقّع أعلى زرعة ربحية في شهر الحصاد.", "Seed-to-harvest tracker + harvest-month forecast."),
-                                bgColor = Color(0xFF1B5E3F).copy(alpha = 0.14f),
-                                borderColor = Color(0xFF3DA35D).copy(alpha = 0.45f),
-                                onClick = { showSeasonal = true }
-                            )
-                            ActionBannerCard(
                                 icon = "\uD83E\uDDE0",
-                                title = tr("رادار الأمراض وخبرات العقل (أوفلاين)", "Outbreak Radar & Offline Brain"),
-                                subtitle = tr("خبرات محفوظة: ${brainStats.entriesCount} • تنبيهات وقائية: ${brainStats.alertsCount}", "Learned: ${brainStats.entriesCount} • Alerts: ${brainStats.alertsCount}"),
-                                bgColor = Color(0xFF2D1B4E).copy(alpha = 0.16f),
-                                borderColor = Color(0xFFA78BFA).copy(alpha = 0.55f),
+                                title = tr("الذاكرة الزراعية دون إنترنت", "Offline farm memory"),
+                                subtitle = tr("ابحث في الحالات التي تعلمها التطبيق ومكتبة الأمراض المرفقة.", "Search learned cases and the bundled disease library."),
+                                bgColor = MaterialTheme.colorScheme.surface,
+                                borderColor = MaterialTheme.colorScheme.outline,
                                 onClick = { showBrain = true }
                             )
                         }
 
-                        2 -> {
+                        4 -> {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 DockButton("\uD83D\uDED2", tr("المشتريات", "Shopping"), Modifier.weight(1f)) { showShop = true }
                                 DockButton("\uD83D\uDCCB", tr("سجل الرش", "Spray Log"), Modifier.weight(1f)) { showHistory = true }
@@ -1762,9 +2258,7 @@ class MainActivity : ComponentActivity() {
         val ctx = this@MainActivity
         val scope = rememberCoroutineScope()
         var geminiKey by remember { mutableStateOf(AiRouter.getKey(ctx, "gemini")) }
-        var githubKey by remember { mutableStateOf(AiRouter.getKey(ctx, "github")) }
         var openRouterKey by remember { mutableStateOf(AiRouter.getKey(ctx, "openrouter")) }
-        var mode by remember { mutableStateOf(AiRouter.getMode(ctx)) }
         var selected by remember { mutableStateOf(AiRouter.getSelected(ctx)) }
         var dailyLimitText by remember { mutableStateOf(AiRouter.getDailyLimit(ctx).toString()) }
 
@@ -1794,17 +2288,10 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    Text(tr("وضع التشغيل:", "Routing mode:"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(mode == "auto", { mode = "auto" }, { Text(tr("تلقائي (يبدّل لوحده)", "Auto fallback")) })
-                        FilterChip(mode == "manual", { mode = "manual" }, { Text(tr("يدوي", "Manual")) })
-                    }
-
-                    Text(tr("المزود الأساسي / المختار:", "Primary / selected provider:"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text(tr("المزود المفضّل (مع تبديل تلقائي):", "Preferred provider (with automatic fallback):"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(selected == "openrouter", { selected = "openrouter" }, { Text("OpenRouter") })
                         FilterChip(selected == "gemini", { selected = "gemini" }, { Text("Gemini") })
-                        FilterChip(selected == "github", { selected = "github" }, { Text("GitHub") })
                     }
 
                     OutlinedTextField(
@@ -1832,31 +2319,12 @@ class MainActivity : ComponentActivity() {
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
-                        value = githubKey,
-                        onValueChange = { githubKey = it },
-                        label = { Text("GitHub Token (Models: Read)") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        tr(
-                            "تنبيه: خدمة GitHub Models أُوقفت في 30 يوليو 2026؛ استخدم OpenRouter أو Gemini للطلبات المباشرة.",
-                            "GitHub Models was retired on July 30, 2026; use OpenRouter or Gemini for live requests."
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-
                     Button(
                         enabled = !checkingKeys,
                         onClick = {
                             geminiKey = geminiKey.trim()
-                            githubKey = githubKey.trim()
                             openRouterKey = openRouterKey.trim()
                             AiRouter.saveKey(ctx, "gemini", geminiKey)
-                            AiRouter.saveKey(ctx, "github", githubKey)
                             AiRouter.saveKey(ctx, "openrouter", openRouterKey)
                             checkingKeys = true
                             scope.launch {
@@ -1876,7 +2344,7 @@ class MainActivity : ComponentActivity() {
 
                     if (keyHealthMap.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            listOf("openrouter" to "OpenRouter", "gemini" to "Gemini", "github" to "GitHub").forEach { (id, title) ->
+                            listOf("openrouter" to "OpenRouter", "gemini" to "Gemini").forEach { (id, title) ->
                                 val h = keyHealthMap[id] ?: return@forEach
                                 val bg = when (h.state) {
                                     AiRouter.KeyState.OK -> Color(0xFF1B5E3F).copy(alpha = 0.22f)
@@ -1915,9 +2383,7 @@ class MainActivity : ComponentActivity() {
             confirmButton = {
                 Button(onClick = {
                     AiRouter.saveKey(ctx, "gemini", geminiKey.trim())
-                    AiRouter.saveKey(ctx, "github", githubKey.trim())
                     AiRouter.saveKey(ctx, "openrouter", openRouterKey.trim())
-                    AiRouter.setMode(ctx, mode)
                     AiRouter.setSelected(ctx, selected)
                     AiRouter.setDailyLimit(ctx, dailyLimitText.toIntOrNull() ?: 40)
                     onDismiss()
@@ -1929,7 +2395,7 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun SeasonalSheet(onBrainUpdated: () -> Unit, onDismiss: () -> Unit) {
+    private fun SeasonalSheet(onBrainUpdated: () -> Unit, onCropAdded: () -> Unit, onDismiss: () -> Unit) {
         val ctx = this@MainActivity
         val scope = rememberCoroutineScope()
         val ar = lang() == "ar"
@@ -2049,6 +2515,9 @@ class MainActivity : ComponentActivity() {
                             val expectedHarvestM = harvestMonthFrom(currentMonth, fc.days)
                             val fitsBeforeMarch = fc.season == "winter" && fc.days <= daysToMarch
                             val inlineAdvice: String? = adviceMapText[fc.id] ?: AgroBrain.getCropAdvice(ctx, "crop_${fc.id}")?.first
+                            val alreadyAdded = remember(refreshTick, fc.id) {
+                                loadCustomCrops().any { it.optString("id") == "seasonal_${fc.id}" }
+                            }
 
                             OutlinedCard(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2079,6 +2548,24 @@ class MainActivity : ComponentActivity() {
                                         Button(onClick = { prefs().edit().putLong(startKey, System.currentTimeMillis()).apply(); refreshTick++ }, modifier = Modifier.fillMaxWidth()) {
                                             Text(tr("بدء الزراعة اليوم", "Start Today"))
                                         }
+                                    }
+
+                                    OutlinedButton(
+                                        enabled = !alreadyAdded,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = {
+                                            if (!alreadyAdded) {
+                                                saveCustomCrop(makeSeasonalCropPlan(fc, ar, currentMonth))
+                                                if (startTs == 0L) prefs().edit().putLong(startKey, System.currentTimeMillis()).apply()
+                                                onCropAdded()
+                                                refreshTick++
+                                            }
+                                        }
+                                    ) {
+                                        Text(
+                                            if (alreadyAdded) tr("مضاف للرئيسية مع خطة متابعة", "Added to Home with a care plan")
+                                            else tr("إضافة للرئيسية مع الخطة الكاملة", "Add to Home with full plan")
+                                        )
                                     }
 
                                     OutlinedButton(
@@ -2165,22 +2652,88 @@ class MainActivity : ComponentActivity() {
         var aiError by remember { mutableStateOf("") }
         var offlineMatches: List<BrainEntry> by remember { mutableStateOf(emptyList<BrainEntry>()) }
         var logRefresh by remember { mutableIntStateOf(0) }
+        var captureUri by remember { mutableStateOf<Uri?>(null) }
+        var captureFile by remember { mutableStateOf<File?>(null) }
 
-        val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
-            if (bmp != null) {
-                if (mode == 0) bottlePhotos[activeSlot] = bmp
-                else if (treePhotos.size < maxTreePhotos) treePhotos.add(bmp)
-                aiAnswer = ""; aiError = ""; offlineMatches = emptyList()
+        val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+            val uri = captureUri
+            captureUri = null
+            if (saved && uri != null) {
+                val decoded = decodeSampledBitmap(ctx, uri)
+                val bmp = decoded.bitmap
+                if (bmp != null) {
+                    if (mode == 0) bottlePhotos[activeSlot] = bmp
+                    else if (treePhotos.size < maxTreePhotos) treePhotos.add(bmp)
+                    aiAnswer = ""
+                    aiError = ""
+                    offlineMatches = emptyList()
+                } else {
+                    aiError = decoded.error
+                }
+            } else {
+                aiError = tr(
+                    "لم تُحفظ صورة من الكاميرا. أعد المحاولة وتأكد من السماح لتطبيق الكاميرا بالكتابة على الصورة.",
+                    "The camera did not save a photo. Retry and allow the camera app to write the image."
+                )
+            }
+            captureFile?.delete()
+            captureFile = null
+        }
+
+        fun launchCameraCapture() {
+            try {
+                val dir = File(ctx.cacheDir, "camera")
+                if (!dir.exists() && !dir.mkdirs()) throw IOException("تعذر إنشاء مجلد مؤقت للصورة")
+                val file = File(dir, "capture_${System.currentTimeMillis()}.jpg")
+                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+                captureFile = file
+                captureUri = uri
+                cameraLauncher.launch(uri)
+            } catch (e: Exception) {
+                captureFile?.delete()
+                captureFile = null
+                captureUri = null
+                aiError = tr(
+                    "تعذر فتح الكاميرا: ${e.localizedMessage ?: e.javaClass.simpleName}. تحقق من تثبيت تطبيق كاميرا وجرّب المعرض.",
+                    "Could not open the camera: ${e.localizedMessage ?: e.javaClass.simpleName}. Check that a camera app is installed or use the gallery."
+                )
             }
         }
 
-        val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                launchCameraCapture()
+            } else {
+                aiError = tr(
+                    "إذن الكاميرا مرفوض. اسمح للتطبيق باستخدام الكاميرا من إعدادات الهاتف أو اختر صورة من المعرض.",
+                    "Camera permission was denied. Allow it in phone settings or choose a photo from the gallery."
+                )
+            }
+        }
+
+        fun requestCameraCapture() {
+            aiError = ""
+            if (ctx.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                launchCameraCapture()
+            } else {
+                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            }
+        }
+
+        val galleryLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.PickMultipleVisualMedia(maxTreePhotos)
+        ) { uris ->
             if (uris.isNotEmpty()) {
                 val remaining = maxTreePhotos - treePhotos.size
+                var firstError = ""
                 uris.take(remaining.coerceAtLeast(0)).forEach { uri ->
-                    decodeSampledBitmap(ctx, uri)?.let { treePhotos.add(it) }
+                    val decoded = decodeSampledBitmap(ctx, uri)
+                    if (decoded.bitmap != null) treePhotos.add(decoded.bitmap)
+                    else if (firstError.isBlank()) firstError = decoded.error
                 }
-                aiAnswer = ""; aiError = ""; offlineMatches = emptyList()
+                aiAnswer = ""
+                aiError = firstError
+                offlineMatches = emptyList()
             }
         }
 
@@ -2230,7 +2783,7 @@ class MainActivity : ComponentActivity() {
                                     Box(
                                         Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                                             .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-                                            .clickable { activeSlot = idx; cameraLauncher.launch(null) }
+                                            .clickable { activeSlot = idx; requestCameraCapture() }
                                             .padding(6.dp)
                                     ) {
                                         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -2247,8 +2800,19 @@ class MainActivity : ComponentActivity() {
                                 FilterChip(treeCheckMode == 1, { treeCheckMode = 1 }, { Text(tr("تأكيد نجاح الدواء", "Verify Spray"), maxLines = 1) }, modifier = Modifier.weight(1f))
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(enabled = treePhotos.size < maxTreePhotos, onClick = { cameraLauncher.launch(null) }, modifier = Modifier.weight(1f)) { Text(tr("\uD83D\uDCF8 كاميرا", "\uD83D\uDCF8 Camera"), maxLines = 1) }
-                                OutlinedButton(enabled = treePhotos.size < maxTreePhotos, onClick = { galleryLauncher.launch("image/*") }, modifier = Modifier.weight(1f)) { Text(tr("\uD83D\uDDBC المعرض", "\uD83D\uDDBC Gallery"), maxLines = 1) }
+                                OutlinedButton(enabled = treePhotos.size < maxTreePhotos, onClick = { requestCameraCapture() }, modifier = Modifier.weight(1f)) { Text(tr("\uD83D\uDCF8 كاميرا", "\uD83D\uDCF8 Camera"), maxLines = 1) }
+                                OutlinedButton(
+                                    enabled = treePhotos.size < maxTreePhotos,
+                                    onClick = {
+                                        aiError = ""
+                                        try {
+                                            galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                        } catch (e: Exception) {
+                                            aiError = tr("تعذر فتح معرض الصور: ${e.localizedMessage ?: e.javaClass.simpleName}.", "Could not open the photo picker: ${e.localizedMessage ?: e.javaClass.simpleName}.")
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text(tr("\uD83D\uDDBC المعرض", "\uD83D\uDDBC Gallery"), maxLines = 1) }
                             }
                             if (treePhotos.isNotEmpty()) {
                                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -3076,6 +3640,28 @@ class MainActivity : ComponentActivity() {
                     water = prefs().getString("water_l_$id", "300")!!
                 )
             )
+        }
+
+        if (c.optBoolean("isSeasonalPlan")) {
+            OutlinedCard(
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        tr("خطة زراعة ومتابعة", "Planting and care plan"),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(c.optString(if (ar) "seasonalPlanAr" else "seasonalPlanEn"), style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        tr("المسافات وعمق الزراعة تختلف حسب الصنف؛ اتبع بطاقة التقاوي والإرشاد المحلي.", "Spacing and planting depth vary by cultivar; follow the seed label and local extension advice."),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
 
         SegmentedBar(

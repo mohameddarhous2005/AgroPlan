@@ -35,17 +35,14 @@ data class AiResult(
 object AiRouter {
     private const val CHANNEL_ID = "agro_ai_quota"
     private const val PREF_GEMINI = "ai_key_gemini"
-    private const val PREF_GITHUB = "ai_key_github"
     private const val PREF_OPENROUTER = "ai_key_openrouter"
-    private const val PREF_MODE = "ai_mode" // "auto" or "manual"
-    private const val PREF_SELECTED = "ai_selected" // "openrouter", "gemini", "github"
+    private const val PREF_SELECTED = "ai_selected" // "openrouter" or "gemini"
     private const val PREF_DAILY_LIMIT = "ai_daily_limit"
     private const val PREF_USAGE_DAY = "ai_usage_day"
     private const val PREF_USAGE_COUNT = "ai_usage_count"
     private const val PREF_WARNED_DAY = "ai_warned_day"
 
     private const val PREF_GEMINI_MODEL = "ai_gemini_model"
-    private const val PREF_GITHUB_MODEL = "ai_github_model"
     private const val PREF_OR_VISION_MODEL = "ai_or_vision_model"
     private const val PREF_OR_TEXT_MODEL = "ai_or_text_model"
     private const val PREF_OR_CACHE_TEXT = "ai_or_models_text_cache"
@@ -78,7 +75,6 @@ object AiRouter {
 
     fun getKey(ctx: Context, provider: String): String = when (provider) {
         "gemini" -> ctx.prefs().getString(PREF_GEMINI, "") ?: ""
-        "github" -> ctx.prefs().getString(PREF_GITHUB, "") ?: ""
         "openrouter" -> ctx.prefs().getString(PREF_OPENROUTER, "") ?: ""
         else -> ""
     }.trim()
@@ -86,14 +82,12 @@ object AiRouter {
     fun saveKey(ctx: Context, provider: String, key: String) {
         val k = when (provider) {
             "gemini" -> PREF_GEMINI
-            "github" -> PREF_GITHUB
             "openrouter" -> PREF_OPENROUTER
             else -> return
         }
         val ed = ctx.prefs().edit().putString(k, key.trim())
         when (provider) {
             "gemini" -> ed.remove(PREF_GEMINI_MODEL)
-            "github" -> ed.remove(PREF_GITHUB_MODEL)
             "openrouter" -> {
                 ed.remove(PREF_OR_VISION_MODEL)
                 ed.remove(PREF_OR_TEXT_MODEL)
@@ -102,11 +96,15 @@ object AiRouter {
         ed.apply()
     }
 
-    fun getMode(ctx: Context): String = ctx.prefs().getString(PREF_MODE, "auto") ?: "auto"
-    fun setMode(ctx: Context, mode: String) = ctx.prefs().edit().putString(PREF_MODE, mode).apply()
+    fun getSelected(ctx: Context): String =
+        ctx.prefs().getString(PREF_SELECTED, "openrouter")
+            ?.takeIf { it == "openrouter" || it == "gemini" } ?: "openrouter"
 
-    fun getSelected(ctx: Context): String = ctx.prefs().getString(PREF_SELECTED, "openrouter") ?: "openrouter"
-    fun setSelected(ctx: Context, provider: String) = ctx.prefs().edit().putString(PREF_SELECTED, provider).apply()
+    fun setSelected(ctx: Context, provider: String) {
+        if (provider == "openrouter" || provider == "gemini") {
+            ctx.prefs().edit().putString(PREF_SELECTED, provider).apply()
+        }
+    }
 
     fun getDailyLimit(ctx: Context): Int = ctx.prefs().getInt(PREF_DAILY_LIMIT, 40)
     fun setDailyLimit(ctx: Context, limit: Int) = ctx.prefs().edit().putInt(PREF_DAILY_LIMIT, limit.coerceAtLeast(5)).apply()
@@ -138,6 +136,7 @@ object AiRouter {
     }
 
     private fun sendQuotaNotification(ctx: Context, used: Int, limit: Int) {
+        if (!ctx.prefs().getBoolean("notifications_enabled", true)) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
@@ -163,9 +162,8 @@ object AiRouter {
         nm.notify(9081, notif)
     }
 
-    private fun bitmapToBase64(bitmap: Bitmap, multi: Boolean): String {
-        val maxDim = if (multi) 768 else 1024
-        val quality = if (multi) 70 else 78
+    private fun bitmapToBase64(bitmap: Bitmap): String {
+        val maxDim = 1024
         val scale = if (bitmap.width > maxDim || bitmap.height > maxDim) {
             maxDim.toFloat() / maxOf(bitmap.width, bitmap.height).toFloat()
         } else 1f
@@ -179,18 +177,15 @@ object AiRouter {
         } else bitmap
 
         val out = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+        if (!scaled.compress(Bitmap.CompressFormat.JPEG, 78, out)) {
+            throw IllegalStateException("تعذر ضغط الصورة بصيغة JPEG")
+        }
         return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
 
     private fun providerOrder(ctx: Context): List<String> {
-        return if (getMode(ctx) == "manual") {
-            listOf(getSelected(ctx))
-        } else {
-            val all = listOf("openrouter", "gemini", "github")
-            val first = getSelected(ctx)
-            listOf(first) + all.filter { it != first }
-        }
+        val first = getSelected(ctx)
+        return listOf(first, if (first == "gemini") "openrouter" else "gemini")
     }
 
     suspend fun askText(ctx: Context, prompt: String): AiResult =
@@ -202,9 +197,12 @@ object AiRouter {
     suspend fun askVisionMulti(ctx: Context, prompt: String, bitmaps: List<Bitmap>): AiResult =
         withContext(Dispatchers.IO) {
             val trimmed = bitmaps.take(8)
-            val multi = trimmed.size > 1
-            val encoded = trimmed.map { bitmapToBase64(it, multi) }
-            execute(ctx, prompt, encoded)
+            try {
+                val encoded = trimmed.map { bitmapToBase64(it) }
+                execute(ctx, prompt, encoded)
+            } catch (e: Exception) {
+                AiResult(false, "", "image", "تعذر تجهيز الصورة للتحليل: ${e.localizedMessage ?: e.javaClass.simpleName}")
+            }
         }
 
     private fun execute(ctx: Context, prompt: String, base64List: List<String>): AiResult {
@@ -223,7 +221,6 @@ object AiRouter {
             val res = try {
                 when (provider) {
                     "gemini" -> callGemini(ctx, key, prompt, base64List)
-                    "github" -> callGithub(ctx, key, prompt, base64List)
                     "openrouter" -> callOpenRouter(ctx, key, prompt, base64List)
                     else -> AiResult(false, "", provider, "Unknown provider")
                 }
@@ -266,16 +263,11 @@ object AiRouter {
         base64List: List<String>
     ): AiResult {
         val cached = ctx.prefs().getString(PREF_GEMINI_MODEL, "")?.takeIf { it.isNotBlank() }
-        val defaults = listOf(
-            "gemini-2.5-flash-lite",
-            "gemini-2.5-flash"
-        )
-        val initial = (listOfNotNull(cached) + defaults).distinct()
-        val tried = mutableSetOf<String>()
+        val allowedModels = listOf("gemini-2.5-flash", "gemini-2.5-flash-lite")
+        val initial = (listOfNotNull(cached?.takeIf { it in allowedModels }) + allowedModels).distinct()
         var lastErr = "HTTP 503"
 
         for (model in initial) {
-            tried.add(model)
             val (ok, text, code, errMsg) = sendGeminiRequest(key, model, prompt, base64List)
             if (ok) {
                 ctx.prefs().edit().putString(PREF_GEMINI_MODEL, model).apply()
@@ -293,17 +285,6 @@ object AiRouter {
             if (!shouldRetry) {
                 return AiResult(false, "", "gemini", lastErr)
             }
-        }
-
-        val discovered = discoverGeminiModels(key).filter { it !in tried }.take(3)
-        for (model in discovered) {
-            val (ok, text, code, errMsg) = sendGeminiRequest(key, model, prompt, base64List)
-            if (ok) {
-                ctx.prefs().edit().putString(PREF_GEMINI_MODEL, model).apply()
-                return AiResult(true, text, "gemini ($model)")
-            }
-            lastErr = "$model → $errMsg"
-            if (code == 401 || code == 403 || code == -1 || code == -2) break
         }
 
         ctx.prefs().edit().remove(PREF_GEMINI_MODEL).apply()
@@ -373,91 +354,6 @@ object AiRouter {
         val text = sb.toString().trim()
         return if (text.isNotBlank()) CallOutcome(true, text, resp.code, "")
         else CallOutcome(false, "", resp.code, "Empty response")
-    }
-
-    private fun discoverGeminiModels(key: String): List<String> {
-        return try {
-            val (code, raw) = getJson(
-                "https://generativelanguage.googleapis.com/v1beta/models",
-                mapOf("x-goog-api-key" to key)
-            )
-            if (code !in 200..299) return emptyList()
-            val arr = JSONObject(raw).optJSONArray("models") ?: return emptyList()
-            val names = mutableListOf<String>()
-            for (i in 0 until arr.length()) {
-                val m = arr.optJSONObject(i) ?: continue
-                val methods = m.optJSONArray("supportedGenerationMethods") ?: continue
-                var supportsGen = false
-                for (j in 0 until methods.length()) {
-                    if (methods.optString(j) == "generateContent") {
-                        supportsGen = true
-                        break
-                    }
-                }
-                if (!supportsGen) continue
-                val id = m.optString("name", "").removePrefix("models/")
-                val lower = id.lowercase(Locale.ENGLISH)
-                if (id.isBlank() ||
-                    lower.contains("embedding") ||
-                    lower.contains("tts") ||
-                    lower.contains("imagen") ||
-                    lower.contains("veo") ||
-                    lower.contains("audio") ||
-                    lower.contains("live") ||
-                    lower.contains("aqa")
-                ) continue
-                names.add(id)
-            }
-            names.sortedWith(
-                compareByDescending<String> { it.contains("flash", ignoreCase = true) }
-                    .thenByDescending { it }
-            )
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    private fun callGithub(
-        ctx: Context,
-        key: String,
-        prompt: String,
-        base64List: List<String>
-    ): AiResult {
-        val cached = ctx.prefs().getString(PREF_GITHUB_MODEL, "")?.takeIf { it.isNotBlank() }
-        val candidates = (listOfNotNull(cached) + listOf(
-            "openai/gpt-4o-mini",
-            "openai/gpt-4.1-mini",
-            "openai/gpt-4o"
-        )).distinct()
-        val headers = mapOf(
-            "Accept" to "application/json",
-            "X-GitHub-Api-Version" to "2022-11-28"
-        )
-        var lastErr = "HTTP 404"
-        for (model in candidates) {
-            val (ok, text, code, errMsg) = sendOpenAiCompatible(
-                url = "https://models.github.ai/inference/chat/completions",
-                key = key,
-                model = model,
-                prompt = prompt,
-                base64List = base64List,
-                extraHeaders = headers,
-                showRawErrors = true
-            )
-            if (ok) {
-                ctx.prefs().edit().putString(PREF_GITHUB_MODEL, model).apply()
-                return AiResult(true, text, "github ($model)")
-            }
-            lastErr = when {
-                code == 401 || code == 403 -> "$model → $errMsg (تأكد إن التوكن فيه صلاحية Models: Read)"
-                else -> "$model → $errMsg"
-            }
-            if (code == 401 || code == 403 || code == -1 || code == -2) break
-            val shouldRetry = code == 404 || code == 429 || code in 500..504 ||
-                errMsg.lowercase(Locale.ENGLISH).contains("unknown model")
-            if (!shouldRetry) break
-        }
-        return AiResult(false, "", "github", lastErr)
     }
 
     private fun callOpenRouter(
@@ -665,8 +561,8 @@ object AiRouter {
         urlStr: String,
         body: String,
         headers: Map<String, String>,
-        connectTimeoutMs: Int = 10000,
-        readTimeoutMs: Int = 20000
+        connectTimeoutMs: Int = 60000,
+        readTimeoutMs: Int = 60000
     ): HttpResp {
         val origHost = URL(urlStr).host
         var currentUrl = urlStr
@@ -708,8 +604,8 @@ object AiRouter {
     private fun getJson(urlStr: String, headers: Map<String, String> = emptyMap()): Pair<Int, String> {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = 10000
-            readTimeout = 15000
+            connectTimeout = 60000
+            readTimeout = 60000
             headers.forEach { (k, v) -> setRequestProperty(k, v) }
         }
         return try {
@@ -724,7 +620,7 @@ object AiRouter {
 
     // --- Key Health Checker (🟢 / 🟡 / 🔴 / ⚪) ---
     suspend fun checkAllKeys(ctx: Context): List<KeyHealth> = withContext(Dispatchers.IO) {
-        listOf("openrouter", "gemini", "github").map { checkKeyHealth(ctx, it) }
+        listOf("openrouter", "gemini").map { checkKeyHealth(ctx, it) }
     }
 
     suspend fun checkKeyHealth(ctx: Context, provider: String): KeyHealth = withContext(Dispatchers.IO) {
@@ -747,34 +643,6 @@ object AiRouter {
                         mapOf("x-goog-api-key" to key)
                     )
                     classifyKeyCode(provider, code, body)
-                }
-                "github" -> {
-                    val outcome = sendOpenAiCompatible(
-                        url = "https://models.github.ai/inference/chat/completions",
-                        key = key,
-                        model = "openai/gpt-4o-mini",
-                        prompt = "hi",
-                        base64List = emptyList(),
-                        extraHeaders = mapOf(
-                            "Accept" to "application/json",
-                            "X-GitHub-Api-Version" to "2022-11-28"
-                        ),
-                        showRawErrors = true
-                    )
-                    if (outcome.ok) KeyHealth(provider, KeyState.OK, "🟢 شغال", "جاهز للاستخدام")
-                    else {
-                        val state = when {
-                            outcome.code == 429 || outcome.code in 500..504 -> KeyState.BUSY
-                            outcome.code == 401 || outcome.code == 402 || outcome.code == 403 -> KeyState.EXPIRED
-                            else -> KeyState.BUSY
-                        }
-                        val label = when (state) {
-                            KeyState.BUSY -> "🟡 رد غير متوقع"
-                            KeyState.EXPIRED -> "🔴 منتهي/مرفوض"
-                            else -> "⚪ غير معروف"
-                        }
-                        KeyHealth(provider, state, label, outcome.err)
-                    }
                 }
                 else -> KeyHealth(provider, KeyState.EXPIRED, "🔴 خطأ", "مزود غير معروف")
             }
