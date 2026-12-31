@@ -215,26 +215,30 @@ private fun sprayWindowMessage(hours: List<ForecastHour>, ar: Boolean, forecastD
         return if (ar) "لا تتوفر ساعات متبقية لليوم؛ راجع توقعات الغد." else "No remaining forecast hours today; check tomorrow's forecast."
     }
 
-    val rainHour = remaining.firstOrNull { it.rainProbability >= 50.0 }
+    val rainHours = remaining.filter { it.rainProbability >= 50.0 }
+    val rainHour = rainHours.firstOrNull()
     val preferred = remaining.filter {
         (it.hour in 6..10 || it.hour in 16..18) &&
             it.rainProbability < 40.0 &&
             it.wind <= 15.0 &&
             it.temperature < 32.0
     }
-    val beforeRain = if (rainHour != null) preferred.filter { it.hour < rainHour.hour } else preferred
-    val safe = (beforeRain.ifEmpty { if (rainHour == null) preferred else emptyList() })
+    val dryingGapHours = 2
+    val safe = preferred.filter { sprayHour ->
+        rainHours.none { rain -> rain.hour >= sprayHour.hour && rain.hour < sprayHour.hour + dryingGapHours }
+    }
     if (safe.isNotEmpty()) {
         val start = safe.first().hour
         var end = start
         safe.drop(1).takeWhile { it.hour == end + 1 }.forEach { end = it.hour }
         val window = "${digits("%02d:00".format(Locale.ENGLISH, start), ar)}–${digits("%02d:00".format(Locale.ENGLISH, end + 1), ar)}"
+        val nextRain = rainHours.firstOrNull { it.hour >= start }
         return if (ar) {
             "أفضل وقت للرش اليوم: من $window" +
-                if (rainHour != null) " قبل المطر المتوقع الساعة ${digits("%02d:00".format(Locale.ENGLISH, rainHour.hour), true)}." else " مع جو هادئ."
+                if (nextRain != null) " قبل المطر المتوقع الساعة ${digits("%02d:00".format(Locale.ENGLISH, nextRain.hour), true)}." else " مع جو هادئ."
         } else {
             "Best spray window today: $window" +
-                if (rainHour != null) " before expected rain at ${"%02d:00".format(Locale.ENGLISH, rainHour.hour)}." else " with calmer weather."
+                if (nextRain != null) " before expected rain at ${"%02d:00".format(Locale.ENGLISH, nextRain.hour)}." else " with calmer weather."
         }
     }
 
