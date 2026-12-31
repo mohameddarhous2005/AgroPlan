@@ -1198,6 +1198,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun WeatherForecastCard(regionId: String, crops: List<JSONObject>, onRegionChange: (Region) -> Unit) {
+        val ctx = this@MainActivity
         val ar = lang() == "ar"
         val region = regions.firstOrNull { it.id == regionId } ?: regions.first()
         var forecast by remember(region.id) { mutableStateOf<WeatherForecast?>(null) }
