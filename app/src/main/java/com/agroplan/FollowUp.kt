@@ -35,16 +35,34 @@ fun schedulePhotoHistoryCleanup(context: Context) {
 
 fun scheduleFollowUp(ctx: Context, t: JSONObject) {
     val id = t.optString("id", "spray_followup")
+    val plotId = PlotStore.activePlotId(ctx)
+    val uniqueName = if (plotId.isNullOrBlank()) id else "${plotId}_$id"
     val delayDays = t.optLong("followUpDays", 7L).coerceAtLeast(1L)
     ctx.prefs().edit().putString("follow_status_$id", "pending").apply()
     val work = PeriodicWorkRequestBuilder<FollowUpWorker>(1, TimeUnit.DAYS)
         .setInitialDelay(delayDays, TimeUnit.DAYS)
-        .setInputData(workDataOf("id" to id, "ar" to t.optString("ar"), "en" to t.optString("en"), "repeat" to true))
+        .addTag("plot_$plotId")
+        .setInputData(
+            workDataOf(
+                "id" to id,
+                "plotId" to plotId,
+                "ar" to t.optString("ar"),
+                "en" to t.optString("en"),
+                "repeat" to true
+            )
+        )
         .build()
-    WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(id, ExistingPeriodicWorkPolicy.UPDATE, work)
+    WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(uniqueName, ExistingPeriodicWorkPolicy.UPDATE, work)
 }
 
 fun schedulePlanReview(ctx: Context) {
+    PlotStore.load(ctx).plots.forEach { plot ->
+        val plotContext = PlotStore.inPlot(ctx, plot.id) ?: return@forEach
+        schedulePlanReviewForPlot(plotContext, plot.id)
+    }
+}
+
+private fun schedulePlanReviewForPlot(ctx: Context, plotId: String) {
     val prefs = ctx.prefs()
     val now = System.currentTimeMillis()
     var dueAt = prefs.getLong("plan_review_due_at", 0L)
@@ -57,11 +75,24 @@ fun schedulePlanReview(ctx: Context) {
         .setInitialDelay((dueAt - now).coerceAtLeast(0L), TimeUnit.MILLISECONDS)
         .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
         .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
+        .addTag("plot_$plotId")
+        .setInputData(workDataOf("plotId" to plotId))
         .build()
-    WorkManager.getInstance(ctx).enqueueUniqueWork("$PLAN_REVIEW_KEY-$cycle", ExistingWorkPolicy.KEEP, request)
+    WorkManager.getInstance(ctx).enqueueUniqueWork(
+        "$PLAN_REVIEW_KEY-$plotId-$cycle",
+        ExistingWorkPolicy.KEEP,
+        request
+    )
 }
 
 fun scheduleWeatherAlerts(ctx: Context) {
+    PlotStore.load(ctx).plots.forEach { plot ->
+        val plotContext = PlotStore.inPlot(ctx, plot.id) ?: return@forEach
+        scheduleWeatherAlertsForPlot(plotContext, plot.id)
+    }
+}
+
+private fun scheduleWeatherAlertsForPlot(ctx: Context, plotId: String) {
     val prefs = ctx.prefs()
     val now = System.currentTimeMillis()
     var dueAt = prefs.getLong("weather_alert_due_at", 0L)
@@ -74,22 +105,32 @@ fun scheduleWeatherAlerts(ctx: Context) {
         .setInitialDelay((dueAt - now).coerceAtLeast(0L), TimeUnit.MILLISECONDS)
         .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
         .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
+        .addTag("plot_$plotId")
+        .setInputData(workDataOf("plotId" to plotId))
         .build()
-    WorkManager.getInstance(ctx).enqueueUniqueWork("agro_weather_alert-$cycle", ExistingWorkPolicy.KEEP, request)
+    WorkManager.getInstance(ctx).enqueueUniqueWork(
+        "agro_weather_alert-$plotId-$cycle",
+        ExistingWorkPolicy.KEEP,
+        request
+    )
 }
 
 class PhotoHistoryCleanupWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result = try {
-        val result = PhotoHistory.expireOldPhotos(applicationContext)
-        if (result.failures == 0) {
-            applicationContext.prefs().edit().remove("photo_history_cleanup_error").apply()
-            Result.success()
-        } else {
-            applicationContext.prefs().edit()
-                .putString("photo_history_cleanup_error", "${result.failures} photo(s) could not be deleted")
-                .apply()
-            Result.retry()
+        var failures = 0
+        PlotStore.load(applicationContext).plots.forEach { plot ->
+            val plotContext = PlotStore.inPlot(applicationContext, plot.id) ?: return@forEach
+            val result = PhotoHistory.expireOldPhotos(plotContext)
+            failures += result.failures
+            if (result.failures == 0) {
+                plotContext.prefs().edit().remove("photo_history_cleanup_error").apply()
+            } else {
+                plotContext.prefs().edit()
+                    .putString("photo_history_cleanup_error", "${result.failures} photo(s) could not be deleted")
+                    .apply()
+            }
         }
+        if (failures == 0) Result.success() else Result.retry()
     } catch (e: Exception) {
         applicationContext.prefs().edit()
             .putString("photo_history_cleanup_error", e.localizedMessage ?: e.javaClass.simpleName)
@@ -172,26 +213,22 @@ fun sendDiseaseAlertNotification(ctx: Context, alert: OutbreakAlert) {
 
 class PlanReviewWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        val ctx = applicationContext
+        val plotId = inputData.getString("plotId")
+        val ctx = if (plotId == null) applicationContext
+        else PlotStore.inPlot(applicationContext, plotId) ?: return Result.success()
         return try {
             val now = System.currentTimeMillis()
             val hasKey = AiRouter.getKey(ctx, "gemini").isNotBlank() ||
                 AiRouter.getKey(ctx, "openrouter").isNotBlank()
             if (hasKey) {
-                val bundledPlans = withContext(Dispatchers.IO) {
-                    ctx.assets.open("plans.json").bufferedReader().use { it.readText() }
-                }
                 val customPlans = ctx.prefs().getString("custom_crops_v1", "[]") ?: "[]"
                 val cropNames = buildList {
-                    JSONArray(bundledPlans).let { plans ->
-                        for (index in 0 until plans.length()) add(plans.getJSONObject(index).optString("ar"))
-                    }
                     JSONArray(customPlans).let { plans ->
                         for (index in 0 until plans.length()) add(plans.getJSONObject(index).optString("ar"))
                     }
                 }.filter { it.isNotBlank() }.distinct()
                 val existingTreatments = buildList {
-                    listOf(JSONArray(bundledPlans), JSONArray(customPlans)).forEach { plans ->
+                    listOf(JSONArray(customPlans)).forEach { plans ->
                         for (index in 0 until plans.length()) {
                             val crop = plans.getJSONObject(index)
                             val entries = ctx.prefs()
@@ -220,7 +257,7 @@ class PlanReviewWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                     "TREAT||cropId||month||exact English task title||current treatment||proposed treatment||reason"
                 val result = AiRouter.askText(ctx, prompt)
                 if (result.ok) {
-                    backupCurrentPlans(ctx, bundledPlans, customPlans, now)
+                    backupCurrentPlans(ctx, customPlans, now)
                     AgroBrain.parseAndSaveOutbreaksFromAi(ctx, result.text, month)
                     val proposalsAdded = TreatmentProposalStore.parseAndSaveFromAi(ctx, result.text)
                     ctx.prefs().edit()
@@ -240,8 +277,9 @@ class PlanReviewWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
         }
     }
 
-    private fun backupCurrentPlans(ctx: Context, bundledPlans: String, customPlans: String, timestamp: Long) {
-        val directory = File(ctx.filesDir, "plan_backups")
+    private fun backupCurrentPlans(ctx: Context, customPlans: String, timestamp: Long) {
+        val plotId = PlotStore.activePlotId(ctx) ?: "unassigned"
+        val directory = File(ctx.filesDir, "plan_backups/$plotId")
         if (!directory.exists() && !directory.mkdirs()) throw IOException("Could not create plan backup directory")
         val target = File(directory, "review_$timestamp.json")
         val localPlanOverrides = JSONObject().apply {
@@ -251,13 +289,15 @@ class PlanReviewWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
                 }
             }
         }
-        val snapshot = JSONObject()
-            .put("timestamp", timestamp)
-            .put("bundledPlans", JSONArray(bundledPlans))
-            .put("customPlans", JSONArray(customPlans))
-            .put("localPlanOverrides", localPlanOverrides)
-            .put("treatmentProposals", JSONArray(TreatmentProposalStore.exportJson(ctx)))
-            .put("learnedMemory", JSONObject(AgroBrain.exportJson(ctx)))
+        val snapshot = AiRouter.sanitizeExportJson(
+            ctx,
+            JSONObject()
+                .put("timestamp", timestamp)
+                .put("customPlans", JSONArray(customPlans))
+                .put("localPlanOverrides", localPlanOverrides)
+                .put("treatmentProposals", JSONArray(TreatmentProposalStore.exportJson(ctx)))
+                .put("learnedMemory", JSONObject(AgroBrain.exportJson(ctx)))
+        )
         val temporary = File(directory, "${target.name}.tmp")
         temporary.writeText(snapshot.toString())
         if (!temporary.renameTo(target)) {
@@ -278,7 +318,9 @@ class PlanReviewWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
 
 class WeatherAlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        val ctx = applicationContext
+        val plotId = inputData.getString("plotId")
+        val ctx = if (plotId == null) applicationContext
+        else PlotStore.inPlot(applicationContext, plotId) ?: return Result.success()
         return try {
             if (ctx.prefs().getBoolean("notifications_enabled", true)) {
                 val region = regionForId(ctx.prefs().getString("region_id", "sharqia") ?: "sharqia")
@@ -335,13 +377,16 @@ fun testFollowUpNow(ctx: Context, id: String = "test_notif", arText: String = "Ø
 class FollowUpActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getStringExtra("id") ?: return
+        val plotId = intent.getStringExtra("plotId")
+        val scopedContext = if (plotId == null) context else PlotStore.inPlot(context, plotId) ?: return
         val notifId = intent.getIntExtra("notifId", id.hashCode())
-        val prefs = context.prefs()
+        val prefs = scopedContext.prefs()
         when (intent.action) {
             ACTION_FOLLOW_DONE -> prefs.edit().putString("follow_status_$id", "done").apply()
             ACTION_FOLLOW_SKIP -> prefs.edit().putString("follow_status_$id", "skipped").apply()
         }
-        WorkManager.getInstance(context).cancelUniqueWork(id)
+        val uniqueName = if (plotId.isNullOrBlank()) id else "${plotId}_$id"
+        WorkManager.getInstance(context).cancelUniqueWork(uniqueName)
         val nm = context.getSystemService(NotificationManager::class.java)
         nm?.cancel(notifId)
     }
@@ -349,18 +394,21 @@ class FollowUpActionReceiver : BroadcastReceiver() {
 
 class FollowUpWorker(ctx: Context, p: WorkerParameters) : Worker(ctx, p) {
     override fun doWork(): Result {
-        val c = applicationContext.localized()
+        val plotId = inputData.getString("plotId")
+        val scopedContext = plotId?.let { PlotStore.inPlot(applicationContext, it) } ?: applicationContext
+        if (plotId != null && scopedContext === applicationContext) return Result.success()
+        val c = scopedContext.localized()
         val id = inputData.getString("id") ?: return Result.failure()
-        val status = applicationContext.prefs().getString("follow_status_$id", "pending")
+        val status = scopedContext.prefs().getString("follow_status_$id", "pending")
         if (status == "done" || status == "skipped") return Result.success()
-        if (!applicationContext.prefs().getBoolean("notifications_enabled", true)) return Result.success()
+        if (!scopedContext.prefs().getBoolean("notifications_enabled", true)) return Result.success()
         if (Build.VERSION.SDK_INT >= 33 &&
             applicationContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             return Result.success()
         }
 
-        val notifId = id.hashCode()
+        val notifId = "${plotId.orEmpty()}|$id".hashCode()
         val nm = c.getSystemService(NotificationManager::class.java) ?: return Result.failure()
         nm.createNotificationChannel(
             NotificationChannel("follow", c.getString(R.string.app), NotificationManager.IMPORTANCE_DEFAULT)
@@ -380,6 +428,7 @@ class FollowUpWorker(ctx: Context, p: WorkerParameters) : Worker(ctx, p) {
             Intent(applicationContext, FollowUpActionReceiver::class.java)
                 .setAction(ACTION_FOLLOW_DONE)
                 .putExtra("id", id)
+                .putExtra("plotId", plotId)
                 .putExtra("notifId", notifId),
             flags
         )
@@ -389,6 +438,7 @@ class FollowUpWorker(ctx: Context, p: WorkerParameters) : Worker(ctx, p) {
             Intent(applicationContext, FollowUpActionReceiver::class.java)
                 .setAction(ACTION_FOLLOW_SKIP)
                 .putExtra("id", id)
+                .putExtra("plotId", plotId)
                 .putExtra("notifId", notifId),
             flags
         )

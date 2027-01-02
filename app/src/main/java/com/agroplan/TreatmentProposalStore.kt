@@ -7,6 +7,7 @@ import java.util.UUID
 
 data class TreatmentProposal(
     val id: String,
+    val plotId: String,
     val cropId: String,
     val month: Int,
     val entryKey: String,
@@ -24,6 +25,7 @@ object TreatmentProposalStore {
         read(context).map { proposal ->
             JSONObject()
                 .put("id", proposal.id)
+                .put("plotId", proposal.plotId)
                 .put("cropId", proposal.cropId)
                 .put("month", proposal.month)
                 .put("entryKey", proposal.entryKey)
@@ -46,6 +48,7 @@ object TreatmentProposalStore {
             val month = fields[2].trim().toIntOrNull()?.takeIf { it in 1..12 } ?: return@mapNotNull null
             val proposal = TreatmentProposal(
                 id = UUID.randomUUID().toString(),
+                plotId = PlotStore.activePlotId(context).orEmpty(),
                 cropId = fields[1].trim(),
                 month = month,
                 entryKey = fields[3].trim(),
@@ -94,6 +97,7 @@ object TreatmentProposalStore {
             val value = array.optJSONObject(index) ?: return@mapNotNull null
             TreatmentProposal(
                 id = value.optString("id"),
+                plotId = value.optString("plotId", PlotStore.activePlotId(context).orEmpty()),
                 cropId = value.optString("cropId"),
                 month = value.optInt("month"),
                 entryKey = value.optString("entryKey"),
@@ -112,6 +116,7 @@ object TreatmentProposalStore {
             array.put(
                 JSONObject()
                     .put("id", proposal.id)
+                    .put("plotId", proposal.plotId)
                     .put("cropId", proposal.cropId)
                     .put("month", proposal.month)
                     .put("entryKey", proposal.entryKey)

@@ -69,7 +69,6 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
-fun Context.prefs() = getSharedPreferences("agro", Context.MODE_PRIVATE)
 fun Context.lang() = prefs().getString("lang", "ar")!!
 fun Context.localized(): Context {
     val c = Configuration(resources.configuration)
@@ -82,11 +81,39 @@ fun String.num() = map { if (it.isDigit()) Character.getNumericValue(it).toStrin
 
 data class BitmapDecodeResult(val bitmap: Bitmap?, val error: String = "")
 
+private fun copyImageToPrivateStorage(ctx: Context, uri: Uri): File {
+    val sourceFile = if (uri.scheme == "file") uri.path?.let { File(it) } else null
+    val privateRoot = ctx.filesDir.canonicalFile
+    if (sourceFile != null && sourceFile.isFile &&
+        sourceFile.canonicalPath.startsWith(privateRoot.path + File.separator)
+    ) {
+        return sourceFile
+    }
+
+    val directory = File(ctx.filesDir, "photo_imports")
+    if (!directory.exists() && !directory.mkdirs()) {
+        throw IOException("تعذر إنشاء مجلد الصور الداخلي")
+    }
+    val destination = File(directory, "${UUID.randomUUID()}.image")
+    try {
+        val input = ctx.contentResolver.openInputStream(uri)
+            ?: throw IOException("تعذر فتح الصورة؛ اخترها مرة أخرى.")
+        input.use { stream ->
+            destination.outputStream().use { output -> stream.copyTo(output) }
+        }
+        if (destination.length() == 0L) throw IOException("ملف الصورة فارغ.")
+        return destination
+    } catch (e: Exception) {
+        destination.delete()
+        throw e
+    }
+}
+
 fun decodeSampledBitmap(ctx: Context, uri: Uri, maxDim: Int = 1024): BitmapDecodeResult {
     return try {
+        val file = copyImageToPrivateStorage(ctx, uri)
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            ?: return BitmapDecodeResult(null, "تعذر فتح الصورة؛ تأكد من صلاحية الوصول للملف.")
+        file.inputStream().use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
             return BitmapDecodeResult(null, "الملف المحدد ليس صورة صالحة أو أن الصورة تالفة.")
         }
@@ -94,11 +121,11 @@ fun decodeSampledBitmap(ctx: Context, uri: Uri, maxDim: Int = 1024): BitmapDecod
         var sample = 1
         val maxSide = maxOf(bounds.outWidth, bounds.outHeight)
         while (maxSide / sample > maxDim) sample *= 2
-        val decoded = ctx.contentResolver.openInputStream(uri)?.use {
+        val decoded = file.inputStream().use {
             BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
         } ?: return BitmapDecodeResult(null, "تعذر فك ترميز الصورة؛ جرّب صورة أخرى.")
 
-        val exif = ctx.contentResolver.openInputStream(uri)?.use { ExifInterface(it) }
+        val exif = ExifInterface(file.absolutePath)
         val rotation = exif?.rotationDegrees ?: 0
         val flipped = exif?.isFlipped ?: false
         if (rotation == 0 && !flipped) {
@@ -726,6 +753,7 @@ class MainActivity : ComponentActivity() {
         notifGranted = if (Build.VERSION.SDK_INT >= 33) {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         } else true
+        PlotStore.initialize(this)
         cleanupOldScanLogs()
         prefs().edit().remove("ai_key_github").remove("ai_github_model").apply()
         schedulePlanReview(this)
@@ -735,9 +763,10 @@ class MainActivity : ComponentActivity() {
         val baseCrops = JSONArray(assets.open("plans.json").bufferedReader().use { it.readText() })
             .objects()
             .map { CropPlanLibrary.attachSpacing(this, it) }
+        PlotStore.migrateLegacyCatalog(this, baseCrops)
         setContent {
             val scheme = if (isSystemInDarkTheme()) AgroDarkColors else AgroLightColors
-            MaterialTheme(colorScheme = scheme) { App(baseCrops) }
+            MaterialTheme(colorScheme = scheme) { App() }
         }
     }
 
@@ -797,7 +826,10 @@ class MainActivity : ComponentActivity() {
     }
 
     // --- Auto-expiring 7-day AI photo scan logs ---
-    private fun scanDir(): File = File(filesDir, "ai_scan_logs").apply { if (!exists()) mkdirs() }
+    private fun scanDir(): File = File(
+        filesDir,
+        "ai_scan_logs/${PlotStore.activePlotId(this) ?: "unassigned"}"
+    ).apply { if (!exists() && !mkdirs()) throw IOException("Could not create plot scan directory") }
 
     private fun loadScanLogs(): JSONArray {
         return try { PhotoHistory.load(this) } catch (_: Exception) { JSONArray() }
@@ -835,6 +867,7 @@ class MainActivity : ComponentActivity() {
         arr.put(
             JSONObject()
                 .put("id", UUID.randomUUID().toString())
+                .put("plotId", PlotStore.activePlotId(this).orEmpty())
                 .put("mode", modeLbl)
                 .put("note", note)
                 .put("answer", answer.take(400))
@@ -930,12 +963,13 @@ class MainActivity : ComponentActivity() {
     private fun exportPrefsJson(): String {
         val out = JSONObject()
         prefs().all.forEach { (k, v) ->
+            if (AiRouter.isSecretPreferenceKey(k)) return@forEach
             when (v) {
                 is Set<*> -> out.put(k, JSONArray(v.toList()))
                 else -> out.put(k, v)
             }
         }
-        return out.toString(2)
+        return AiRouter.sanitizeExportJson(this, out).toString(2)
     }
 
     private fun importPrefsJson(raw: String): Boolean {
@@ -945,6 +979,7 @@ class MainActivity : ComponentActivity() {
             val keys = obj.keys()
             while (keys.hasNext()) {
                 val k = keys.next()
+                if (AiRouter.isSecretPreferenceKey(k)) continue
                 when (val v = obj.get(k)) {
                     is Boolean -> ed.putBoolean(k, v)
                     is Int -> ed.putInt(k, v)
@@ -1151,9 +1186,9 @@ class MainActivity : ComponentActivity() {
     fun CommandHero(crops: List<JSONObject>, regionId: String, onRegionChange: (Region) -> Unit, ledgerVersion: Int) {
         val ar = lang() == "ar"
         val region = regions.firstOrNull { it.id == regionId } ?: regions.first()
-        var temp by remember { mutableStateOf(prefs().getString("w_temp", "")!!) }
-        var wind by remember { mutableStateOf(prefs().getString("w_wind", "")!!) }
-        var rain by remember { mutableStateOf(prefs().getString("w_rain", "")!!) }
+        var temp by remember(crops) { mutableStateOf(prefs().getString("w_temp", "")!!) }
+        var wind by remember(crops) { mutableStateOf(prefs().getString("w_wind", "")!!) }
+        var rain by remember(crops) { mutableStateOf(prefs().getString("w_rain", "")!!) }
         var showRegionPicker by remember { mutableStateOf(false) }
 
         LaunchedEffect(region.id) {
@@ -1852,24 +1887,32 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    fun App(baseCrops: List<JSONObject>) {
+    fun App() {
+        var plotsVersion by remember { mutableIntStateOf(0) }
         var customVersion by remember { mutableIntStateOf(0) }
-        val crops = remember(customVersion) { baseCrops + loadCustomCrops() }
+        var activePlotId by rememberSaveable { mutableStateOf(PlotStore.activePlotId(this@MainActivity)) }
+        val plots = remember(plotsVersion) { PlotStore.load(this@MainActivity).plots }
+        val crops = remember(customVersion, activePlotId, plotsVersion) { loadCustomCrops() }
 
         var selected by rememberSaveable { mutableStateOf<String?>(null) }
         var homeTab by rememberSaveable { mutableIntStateOf(0) }
-        var regionId by remember { mutableStateOf(prefs().getString("region_id", "sharqia") ?: "sharqia") }
+        var regionId by remember(activePlotId) {
+            mutableStateOf(prefs().getString("region_id", "sharqia") ?: "sharqia")
+        }
 
         var showSettings by remember { mutableStateOf(false) }
-        var showOnboarding by remember { mutableStateOf(!prefs().getBoolean("onboarding_done_v2", false)) }
+        var showOnboarding by remember {
+            mutableStateOf(plots.isNotEmpty() && !prefs().getBoolean("onboarding_done_v2", false))
+        }
         var showAddCrop by remember { mutableStateOf(false) }
+        var showPlotNotebook by remember { mutableStateOf(false) }
 
         var showShop by remember { mutableStateOf(false) }
         var showLedger by remember { mutableStateOf(false) }
         var showBackup by remember { mutableStateOf(false) }
         var showHistory by remember { mutableStateOf(false) }
         var showMix by remember { mutableStateOf(false) }
-        var showScanner by remember { mutableStateOf(false) }
+        var showScanner by rememberSaveable { mutableStateOf(false) }
         var showSeasonal by remember { mutableStateOf(false) }
         var showAiSettings by remember { mutableStateOf(false) }
         var showBrain by remember { mutableStateOf(false) }
@@ -1931,6 +1974,41 @@ class MainActivity : ComponentActivity() {
 
         val crop = crops.firstOrNull { it.getString("id") == selected }
         BackHandler(crop != null) { selected = null }
+
+        if (showPlotNotebook) {
+            PlotNotebookDialog(
+                plots = plots,
+                activePlotId = activePlotId,
+                arabic = lang() == "ar",
+                onSelect = { plot ->
+                    PlotStore.select(this@MainActivity, plot.id)
+                    activePlotId = plot.id
+                    selected = null
+                    customVersion++
+                    showPlotNotebook = false
+                },
+                onCreate = { nameAr, nameEn ->
+                    val plot = PlotStore.create(this@MainActivity, nameAr, nameEn)
+                    activePlotId = plot.id
+                    selected = null
+                    plotsVersion++
+                    customVersion++
+                    showPlotNotebook = false
+                },
+                onRename = { id, nameAr, nameEn ->
+                    PlotStore.rename(this@MainActivity, id, nameAr, nameEn)
+                    plotsVersion++
+                },
+                onDelete = { plot ->
+                    PlotStore.delete(this@MainActivity, plot.id)
+                    activePlotId = PlotStore.activePlotId(this@MainActivity)
+                    selected = null
+                    plotsVersion++
+                    customVersion++
+                },
+                onDismiss = { showPlotNotebook = false }
+            )
+        }
 
         if (showOnboarding) {
             OnboardingDialog(
@@ -2048,11 +2126,19 @@ class MainActivity : ComponentActivity() {
             floatingActionButton = {
                 if (crop == null && homeTab in 0..1) {
                     FloatingActionButton(
-                        onClick = { showAddCrop = true },
+                        onClick = {
+                            if (plots.isEmpty()) showPlotNotebook = true
+                            else showAddCrop = true
+                        },
                         containerColor = MaterialTheme.colorScheme.primary,
                         shape = RoundedCornerShape(18.dp)
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = tr("إضافة محصول", "Add crop"), tint = MaterialTheme.colorScheme.onPrimary)
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = if (plots.isEmpty()) tr("إضافة أول أرض", "Add first plot")
+                            else tr("إضافة محصول", "Add crop"),
+                            tint = MaterialTheme.colorScheme.onPrimary
+                        )
                     }
                 }
             }
@@ -2064,53 +2150,63 @@ class MainActivity : ComponentActivity() {
                 if (crop == null) {
                     when (homeTab) {
                         0 -> {
-                            NotificationGateCard()
-                            CommandHero(crops, regionId, { r ->
-                                regionId = r.id
-                                save("region_id", r.id)
-                            }, ledgerVersion)
-                            ActionBannerCard(
-                                icon = "\uD83C\uDF31",
-                                title = tr("المحاصيل والخطط", "Crops & plans"),
-                                subtitle = tr("${crops.size} محاصيل وأشجار مسجلة — افتح خطط الزراعة والمتابعة.", "${crops.size} registered crops and trees — open their planting and care plans."),
-                                bgColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
-                                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
-                                onClick = { homeTab = 1 }
-                            )
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                DockButton("\uD83C\uDF24", tr("توقعات الطقس", "Weather"), Modifier.weight(1f)) { homeTab = 2 }
-                                DockButton("\uD83D\uDCF7", tr("تشخيص بالكاميرا", "AI camera"), Modifier.weight(1f)) { homeTab = 3 }
+                            if (plots.isEmpty()) {
+                                EmptyPlotsState(lang() == "ar") { showPlotNotebook = true }
+                            } else {
+                                PlotSwitcher(plots, activePlotId, lang() == "ar") { showPlotNotebook = true }
+                                NotificationGateCard()
+                                CommandHero(crops, regionId, { r ->
+                                    regionId = r.id
+                                    save("region_id", r.id)
+                                }, ledgerVersion)
+                                ActionBannerCard(
+                                    icon = "\uD83C\uDF31",
+                                    title = tr("المحاصيل والخطط", "Crops & plans"),
+                                    subtitle = tr("${crops.size} محاصيل وأشجار مسجلة في الأرض الحالية.", "${crops.size} crops and trees in the current plot."),
+                                    bgColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
+                                    onClick = { homeTab = 1 }
+                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    DockButton("\uD83C\uDF24", tr("توقعات الطقس", "Weather"), Modifier.weight(1f)) { homeTab = 2 }
+                                    DockButton("\uD83D\uDCF7", tr("تشخيص بالكاميرا", "AI camera"), Modifier.weight(1f)) { homeTab = 3 }
+                                }
                             }
                         }
 
                         1 -> {
-                            ActionBannerCard(
-                                icon = "\uD83C\uDF31",
-                                title = tr("دليل المحاصيل الشتوية والصيفية", "Winter and summer crop guide"),
-                                subtitle = tr("اختر محصولاً لتسجيله في الرئيسية مع خطة تأسيس ومتابعة.", "Add a crop to Home with a planting and follow-up plan."),
-                                bgColor = Color(0xFF1B5E3F).copy(alpha = 0.12f),
-                                borderColor = Color(0xFF3DA35D).copy(alpha = 0.35f),
-                                onClick = { showSeasonal = true }
-                            )
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(tr("محاصيل وأشجار المزرعة", "Farm crops and trees"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                TextButton(onClick = { showAddCrop = true }) { Text(tr("إضافة", "Add")) }
-                            }
-                            crops.forEach { c ->
-                                Block(
-                                    c = c,
-                                    open = { selected = c.getString("id") },
-                                    onDeleteCustom = if (c.optBoolean("isCustom", false)) {
-                                        {
-                                            deleteCustomCrop(c.getString("id"))
-                                            customVersion++
-                                        }
-                                    } else null
+                            if (plots.isEmpty()) {
+                                EmptyPlotsState(lang() == "ar") { showPlotNotebook = true }
+                            } else {
+                                PlotSwitcher(plots, activePlotId, lang() == "ar") { showPlotNotebook = true }
+                                ActionBannerCard(
+                                    icon = "\uD83C\uDF31",
+                                    title = tr("دليل المحاصيل الشتوية والصيفية", "Winter and summer crop guide"),
+                                    subtitle = tr("اختر محصولاً لتسجيله في الأرض الحالية مع خطة تأسيس ومتابعة.", "Add a crop to the current plot with a planting and care plan."),
+                                    bgColor = Color(0xFF1B5E3F).copy(alpha = 0.12f),
+                                    borderColor = Color(0xFF3DA35D).copy(alpha = 0.35f),
+                                    onClick = { showSeasonal = true }
                                 )
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(tr("محاصيل وأشجار الأرض", "Crops and trees in this plot"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    TextButton(onClick = { showAddCrop = true }) { Text(tr("إضافة", "Add")) }
+                                }
+                                crops.forEach { c ->
+                                    Block(
+                                        c = c,
+                                        open = { selected = c.getString("id") },
+                                        onDeleteCustom = if (c.optBoolean("isCustom", false)) {
+                                            {
+                                                deleteCustomCrop(c.getString("id"))
+                                                customVersion++
+                                            }
+                                        } else null
+                                    )
+                                }
                             }
                         }
 
@@ -2122,25 +2218,32 @@ class MainActivity : ComponentActivity() {
                         }
 
                         3 -> {
-                            ActionBannerCard(
-                                icon = "\uD83D\uDCF7",
-                                title = tr("تشخيص النبات أو فحص العبوة", "Diagnose a plant or inspect a product"),
-                                subtitle = tr("التقط صورة أو اختر صوراً، ثم احفظ التشخيص تلقائياً في ذاكرة التطبيق.", "Capture or select photos; successful diagnoses are saved to local memory."),
-                                bgColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-                                onClick = { showScanner = true }
-                            )
-                            ActionBannerCard(
-                                icon = "\uD83E\uDDE0",
-                                title = tr("الذاكرة الزراعية دون إنترنت", "Offline farm memory"),
-                                subtitle = tr("ابحث في الحالات التي تعلمها التطبيق ومكتبة الأمراض المرفقة.", "Search learned cases and the bundled disease library."),
-                                bgColor = MaterialTheme.colorScheme.surface,
-                                borderColor = MaterialTheme.colorScheme.outline,
-                                onClick = { showBrain = true }
-                            )
+                            if (plots.isEmpty()) {
+                                EmptyPlotsState(lang() == "ar") { showPlotNotebook = true }
+                            } else {
+                                ActionBannerCard(
+                                    icon = "\uD83D\uDCF7",
+                                    title = tr("تشخيص النبات أو فحص العبوة", "Diagnose a plant or inspect a product"),
+                                    subtitle = tr("التقط صورة أو اختر صوراً، ثم احفظ التشخيص تلقائياً في ذاكرة التطبيق.", "Capture or select photos; successful diagnoses are saved to local memory."),
+                                    bgColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                                    onClick = { showScanner = true }
+                                )
+                                ActionBannerCard(
+                                    icon = "\uD83E\uDDE0",
+                                    title = tr("الذاكرة الزراعية دون إنترنت", "Offline farm memory"),
+                                    subtitle = tr("ابحث في الحالات التي تعلمها التطبيق ومكتبة الأمراض المرفقة.", "Search learned cases and the bundled disease library."),
+                                    bgColor = MaterialTheme.colorScheme.surface,
+                                    borderColor = MaterialTheme.colorScheme.outline,
+                                    onClick = { showBrain = true }
+                                )
+                            }
                         }
 
                         4 -> {
+                            if (plots.isEmpty()) {
+                                EmptyPlotsState(lang() == "ar") { showPlotNotebook = true }
+                            } else {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 DockButton("\uD83D\uDED2", tr("المشتريات", "Shopping"), Modifier.weight(1f)) { showShop = true }
                                 DockButton("\uD83D\uDCCB", tr("سجل الرش", "Spray Log"), Modifier.weight(1f)) { showHistory = true }
@@ -2172,6 +2275,7 @@ class MainActivity : ComponentActivity() {
                                 borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
                                 onClick = { showLedger = true }
                             )
+                            }
                         }
                     }
                 } else {
@@ -2591,6 +2695,8 @@ class MainActivity : ComponentActivity() {
         val scope = rememberCoroutineScope()
         var geminiKey by remember { mutableStateOf(AiRouter.getKey(ctx, "gemini")) }
         var openRouterKey by remember { mutableStateOf(AiRouter.getKey(ctx, "openrouter")) }
+        var geminiLabel by remember { mutableStateOf(AiRouter.getKeyLabel(ctx, "gemini")) }
+        var openRouterLabel by remember { mutableStateOf(AiRouter.getKeyLabel(ctx, "openrouter")) }
         var selected by remember { mutableStateOf(AiRouter.getSelected(ctx)) }
         var dailyLimitText by remember { mutableStateOf(AiRouter.getDailyLimit(ctx).toString()) }
 
@@ -2600,6 +2706,12 @@ class MainActivity : ComponentActivity() {
         val used = AiRouter.getTodayUsage(ctx)
         val limit = dailyLimitText.toIntOrNull()?.coerceAtLeast(5) ?: AiRouter.getDailyLimit(ctx)
         val ratio = (used.toFloat() / limit.toFloat()).coerceIn(0f, 1f)
+
+        LaunchedEffect(Unit) {
+            checkingKeys = true
+            keyHealthMap = AiRouter.checkAllKeys(ctx).associateBy { it.provider }
+            checkingKeys = false
+        }
 
         AlertDialog(
             onDismissRequest = onDismiss,
@@ -2636,16 +2748,48 @@ class MainActivity : ComponentActivity() {
                     )
 
                     OutlinedTextField(
+                        value = openRouterLabel,
+                        onValueChange = { openRouterLabel = it },
+                        label = { Text(tr("اسم مفتاح OpenRouter", "OpenRouter key label")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
                         value = openRouterKey,
-                        onValueChange = { openRouterKey = it },
+                        onValueChange = {
+                            if (AiRouter.detectProvider(it) == "gemini") {
+                                geminiKey = it
+                                openRouterKey = ""
+                                selected = "gemini"
+                            } else {
+                                openRouterKey = it
+                                if (AiRouter.detectProvider(it) == "openrouter") selected = "openrouter"
+                            }
+                        },
                         label = { Text("OpenRouter Key (sk-or-...)") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
+                        value = geminiLabel,
+                        onValueChange = { geminiLabel = it },
+                        label = { Text(tr("اسم مفتاح Gemini", "Gemini key label")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
                         value = geminiKey,
-                        onValueChange = { geminiKey = it },
+                        onValueChange = {
+                            if (AiRouter.detectProvider(it) == "openrouter") {
+                                openRouterKey = it
+                                geminiKey = ""
+                                selected = "openrouter"
+                            } else {
+                                geminiKey = it
+                                if (AiRouter.detectProvider(it) == "gemini") selected = "gemini"
+                            }
+                        },
                         label = { Text("Gemini API Key (AIza...)") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
@@ -2656,8 +2800,8 @@ class MainActivity : ComponentActivity() {
                         onClick = {
                             geminiKey = geminiKey.trim()
                             openRouterKey = openRouterKey.trim()
-                            AiRouter.saveKey(ctx, "gemini", geminiKey)
-                            AiRouter.saveKey(ctx, "openrouter", openRouterKey)
+                            AiRouter.saveKey(ctx, "gemini", geminiKey, geminiLabel)
+                            AiRouter.saveKey(ctx, "openrouter", openRouterKey, openRouterLabel)
                             checkingKeys = true
                             scope.launch {
                                 val res = AiRouter.checkAllKeys(ctx)
@@ -2690,7 +2834,11 @@ class MainActivity : ComponentActivity() {
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                                        Text(
+                                            "${AiRouter.getKeyLabel(ctx, id)} • $title",
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
                                         Text(
                                             "${h.label} • ${h.detail}",
                                             style = MaterialTheme.typography.labelSmall,
@@ -2714,10 +2862,11 @@ class MainActivity : ComponentActivity() {
             },
             confirmButton = {
                 Button(onClick = {
-                    AiRouter.saveKey(ctx, "gemini", geminiKey.trim())
-                    AiRouter.saveKey(ctx, "openrouter", openRouterKey.trim())
+                    AiRouter.saveKey(ctx, "gemini", geminiKey.trim(), geminiLabel)
+                    AiRouter.saveKey(ctx, "openrouter", openRouterKey.trim(), openRouterLabel)
                     AiRouter.setSelected(ctx, selected)
                     AiRouter.setDailyLimit(ctx, dailyLimitText.toIntOrNull() ?: 40)
+                    scope.launch { AiRouter.checkAllKeys(ctx) }
                     onDismiss()
                 }) { Text(tr("حفظ", "Save")) }
             },
@@ -2977,9 +3126,9 @@ class MainActivity : ComponentActivity() {
         val ctx = this@MainActivity
         val scope = rememberCoroutineScope()
         val maxTreePhotos = 8
-        var mode by remember { mutableIntStateOf(0) }
+        var mode by rememberSaveable { mutableIntStateOf(0) }
         var treeCheckMode by remember { mutableIntStateOf(0) }
-        var activeSlot by remember { mutableIntStateOf(0) }
+        var activeSlot by rememberSaveable { mutableIntStateOf(0) }
         var userNote by remember { mutableStateOf("") }
 
         val bottlePhotos = remember { mutableStateListOf<Bitmap?>(null, null, null) }
@@ -2998,15 +3147,15 @@ class MainActivity : ComponentActivity() {
         var correctionTreatment by remember { mutableStateOf("") }
         var correctionStatus by remember { mutableStateOf("") }
         var logRefresh by remember { mutableIntStateOf(0) }
-        var captureUri by remember { mutableStateOf<Uri?>(null) }
-        var captureFile by remember { mutableStateOf<File?>(null) }
+        var captureUriString by rememberSaveable { mutableStateOf<String?>(null) }
+        var captureFilePath by rememberSaveable { mutableStateOf<String?>(null) }
         var showClearHistoryConfirm by remember { mutableStateOf(false) }
         var historyStatus by remember { mutableStateOf("") }
         var historyStatusError by remember { mutableStateOf(false) }
 
         val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
-            val uri = captureUri
-            captureUri = null
+            val uri = captureUriString?.let { Uri.parse(it) }
+            captureUriString = null
             if (saved && uri != null) {
                 val decoded = decodeSampledBitmap(ctx, uri)
                 val bmp = decoded.bitmap
@@ -3021,28 +3170,28 @@ class MainActivity : ComponentActivity() {
                     aiError = decoded.error
                 }
             } else {
+                captureFilePath?.let { File(it).delete() }
                 aiError = tr(
                     "لم تُحفظ صورة من الكاميرا. أعد المحاولة وتأكد من السماح لتطبيق الكاميرا بالكتابة على الصورة.",
                     "The camera did not save a photo. Retry and allow the camera app to write the image."
                 )
             }
-            captureFile?.delete()
-            captureFile = null
+            captureFilePath = null
         }
 
         fun launchCameraCapture() {
             try {
-                val dir = File(ctx.cacheDir, "camera")
-                if (!dir.exists() && !dir.mkdirs()) throw IOException("تعذر إنشاء مجلد مؤقت للصورة")
+                val dir = File(ctx.filesDir, "camera_captures")
+                if (!dir.exists() && !dir.mkdirs()) throw IOException("تعذر إنشاء مجلد الصور الداخلي")
                 val file = File(dir, "capture_${System.currentTimeMillis()}.jpg")
                 val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
-                captureFile = file
-                captureUri = uri
+                captureFilePath = file.absolutePath
+                captureUriString = uri.toString()
                 cameraLauncher.launch(uri)
             } catch (e: Exception) {
-                captureFile?.delete()
-                captureFile = null
-                captureUri = null
+                captureFilePath?.let { File(it).delete() }
+                captureFilePath = null
+                captureUriString = null
                 aiError = tr(
                     "تعذر فتح الكاميرا: ${e.localizedMessage ?: e.javaClass.simpleName}. تحقق من تثبيت تطبيق كاميرا وجرّب المعرض.",
                     "Could not open the camera: ${e.localizedMessage ?: e.javaClass.simpleName}. Check that a camera app is installed or use the gallery."

@@ -3,6 +3,8 @@
 ## Architecture
 Single module `app`, package `com.agroplan`.
 - `app/src/main/java/com/agroplan/MainActivity.kt`: five-tab UI, prefs, locale, calculator, weather forecast, crop plans
+- `.../PlotNotebook.kt` and `.../PlotStore.kt`: versioned plot notebook, legacy preference migration, and plot-scoped farm preferences
+- `.../PlotComponents.kt`: bilingual empty state and plot create/switch/rename/delete UI
 - `.../Spray.kt`: top farm card, spray card, tier/DIY boxes, risk animations
 - `.../Calc.kt`: pure dose math and Arabic digits
 - `.../FollowUp.kt`: WorkManager follow-up, 14-day plan review, and weather alerts
@@ -16,7 +18,7 @@ Single module `app`, package `com.agroplan`.
 ## Build
 Workflow `.github/workflows/build-apk.yml`: keep the repo's copy; never re-add `setup-android@v3`.
 JDK 17, Gradle 8.7, AGP 8.5.2, Kotlin 2.0.20, compileSdk/targetSdk 34, minSdk 26.
-Deps: compose-bom 2024.09.00 (material3, material-icons-core), activity-compose 1.9.2, work-runtime-ktx 2.9.1, compose animation, AndroidX Core, ExifInterface. Permissions: CAMERA, POST_NOTIFICATIONS.
+Deps: compose-bom 2024.09.00 (material3, material-icons-core), activity-compose 1.9.2, work-runtime-ktx 2.9.1, compose animation, AndroidX Core, ExifInterface, JUnit 4.13.2 for local unit tests. Permissions: CAMERA, POST_NOTIFICATIONS.
 
 ## plans.json
 Array of `{id, ar, en, icon, varieties:["ar|en"], plan:[entry], extras:[entry + variety]}`.
@@ -26,8 +28,7 @@ Product: `{brandAr, brandEn, unit(ml|g), packSize, price, rate, basis(per100L|pe
 Ids: orange, mandarin, mango, banana. Data is NOT agronomist-reviewed.
 
 ## Prefs ("agro")
-`lang, area_f, area_k, tank_l, water_l, low_{crop}, young_{crop}, var_{crop}, done_{year}_{uid}, tier_{uid}, diy_{uid}`, and phone overrides `{rate|pack|price|basis}_{uid}_{tier|diyN}` (they win over plans.json); uid = `{crop}_{month}_{en}`. Don't rename `en` titles (breaks records).
-Unused since Phase 2 (not migrated): `plots_*, f_*, k_*, dose_*, pack_{uid}`.
+`lang`, AI settings/keys, notification preferences, and sync configuration remain app-wide. Farm records such as `custom_crops_v1`, `ledger_v1`, `scan_logs_v1`, crop plans, irrigation/farm inputs, task completion, PHI, spray/DIY selections and overrides, weather settings, and review state are stored under `plot_data_<plotId>_<key>` by `PlotStore`; callers continue using `Context.prefs()`. Existing unscoped farm records migrate to `legacy_farm` without deleting their values. New installs start with no plots or demo crops. Don't rename `en` titles (they are part of existing task keys).
 
 ## Features
 - [x] Arabic RTL / English, 4 crop blocks, varieties, mature/young, low budget, dark/light
@@ -38,6 +39,7 @@ Unused since Phase 2 (not migrated): `plots_*, f_*, k_*, dose_*, pack_{uid}`.
 - [x] Phase 1: current-month timeline, full plan, card order Reason > Expected > Active
 - [x] Phase 2: persistent top card (feddan, qirat, tank L, water L/feddan; one area shared by all crops), tier mini-cards with expandable calculation, Ready-made/DIY toggle, before/after animations, "Calculated for" line
 - [x] Five Arabic bottom tabs for home, crops/plans, weather/spray, smart camera, and farm log
+- [x] Phase 2: clean zero-plot first run; bilingual plot notebook with isolated plot records and legacy farm-data migration
 - [x] Open-Meteo five-day forecast and hourly rain/wind/heat spray guidance for the configured Egyptian region
 - [x] Seasonal crop plans saved to home; 14-day plan snapshots/risk reviews; toggleable weather notifications
 - [x] Farm log and existing crop/tree plans retained
@@ -51,5 +53,5 @@ AI requests try online providers first; when unavailable, search learned cases a
 AI routing uses Gemini (`gemini-2.5-flash` / `gemini-2.5-flash-lite`) and OpenRouter `:free` models with automatic provider fallback. Do not add GitHub Models. The default weather region is 10th of Ramadan / Sharqia; no GPS location is used.
 
 ## Resume here
-1. Build and inspect the GitHub Actions APK workflow for the current changes; local Gradle/JDK/Android SDK are unavailable in the working environment.
+1. Run `gradle :app:compileDebugKotlin :app:testDebugUnitTest` with Gradle, JDK 17, and Android SDK installed; this checkout has no Gradle wrapper.
 2. Add the treatment comparison/approval flow and verified crop-specific spacing data only after suitable agronomic sources are available.

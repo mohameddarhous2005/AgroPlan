@@ -49,6 +49,21 @@ object AiRouter {
     private const val PREF_OR_CACHE_VISION = "ai_or_models_vision_cache"
     private const val PREF_OR_CACHE_TEXT_TS = "ai_or_models_text_ts"
     private const val PREF_OR_CACHE_VISION_TS = "ai_or_models_vision_ts"
+    private const val PREF_OR_CACHE_TEXT_KEY = "ai_or_models_text_key"
+    private const val PREF_OR_CACHE_VISION_KEY = "ai_or_models_vision_key"
+    private const val PREF_GEMINI_MODELS = "ai_gemini_models_cache"
+    private const val PREF_GEMINI_MODELS_TS = "ai_gemini_models_ts"
+    private const val PREF_GEMINI_MODELS_KEY = "ai_gemini_models_key"
+    private const val PREF_GEMINI_LABEL = "ai_gemini_key_label"
+    private const val PREF_OPENROUTER_LABEL = "ai_openrouter_key_label"
+    private const val LABELED_KEY_PREFIX = "ai_labeled_key_"
+    private const val MODEL_CACHE_TTL_MS = 60 * 60 * 1000L
+
+    private val geminiFreeModelPreference = listOf("gemini-2.5-flash", "gemini-2.5-flash-lite")
+    private val openRouterLastResortModels = listOf(
+        "meta-llama/llama-3.3-70b-instruct:free",
+        "qwen/qwen3-4b:free"
+    )
 
     enum class KeyState { OK, BUSY, EXPIRED, EMPTY }
 
@@ -73,27 +88,144 @@ object AiRouter {
         }
     }
 
-    fun getKey(ctx: Context, provider: String): String = when (provider) {
-        "gemini" -> ctx.prefs().getString(PREF_GEMINI, "") ?: ""
-        "openrouter" -> ctx.prefs().getString(PREF_OPENROUTER, "") ?: ""
-        else -> ""
-    }.trim()
+    fun detectProvider(key: String): String? = when {
+        key.trim().startsWith("AIza", ignoreCase = true) -> "gemini"
+        key.trim().startsWith("sk-or-", ignoreCase = true) -> "openrouter"
+        else -> null
+    }
 
-    fun saveKey(ctx: Context, provider: String, key: String) {
-        val k = when (provider) {
+    private fun labelPreference(provider: String): String = when (provider) {
+        "gemini" -> PREF_GEMINI_LABEL
+        else -> PREF_OPENROUTER_LABEL
+    }
+
+    private fun secretPrefs(ctx: Context) =
+        ctx.getSharedPreferences("ai_secrets", Context.MODE_PRIVATE)
+
+    fun getKeyLabel(ctx: Context, provider: String): String =
+        ctx.prefs().getString(labelPreference(provider), null)
+            ?.takeIf(String::isNotBlank)
+            ?: if (provider == "gemini") "Gemini" else "OpenRouter"
+
+    private fun labeledKeyPreference(provider: String, label: String): String {
+        val safeLabel = label.lowercase(Locale.ENGLISH)
+            .replace(Regex("[^\\p{L}\\p{N}]+"), "_")
+            .trim('_')
+            .take(40)
+            .ifBlank { provider }
+        return "$LABELED_KEY_PREFIX${provider}_$safeLabel"
+    }
+
+    fun getKey(ctx: Context, provider: String): String {
+        val legacyKey = when (provider) {
+            "gemini" -> PREF_GEMINI
+            "openrouter" -> PREF_OPENROUTER
+            else -> return ""
+        }
+        val name = labeledKeyPreference(provider, getKeyLabel(ctx, provider))
+        val secure = secretPrefs(ctx)
+        val named = secure.getString(name, null)
+        if (named != null) return named.trim()
+
+        val legacyPrefs = ctx.prefs()
+        val migrated = legacyPrefs.getString(name, null)
+            ?: legacyPrefs.getString(legacyKey, null)
+        if (migrated != null) {
+            secure.edit().putString(name, migrated).putString(legacyKey, migrated).apply()
+            legacyPrefs.edit().remove(name).remove(legacyKey).apply()
+            return migrated.trim()
+        }
+        return secure.getString(legacyKey, "").orEmpty().trim()
+    }
+
+    fun saveKey(ctx: Context, provider: String, key: String, label: String = provider) {
+        val detectedProvider = detectProvider(key)
+        val actualProvider = detectedProvider ?: provider
+        val legacyKey = when (actualProvider) {
             "gemini" -> PREF_GEMINI
             "openrouter" -> PREF_OPENROUTER
             else -> return
         }
-        val ed = ctx.prefs().edit().putString(k, key.trim())
-        when (provider) {
-            "gemini" -> ed.remove(PREF_GEMINI_MODEL)
+        val actualLabel = label.trim().ifBlank {
+            if (actualProvider == "gemini") "Gemini" else "OpenRouter"
+        }
+        val prefs = ctx.prefs()
+        val secure = secretPrefs(ctx)
+        val editor = secure.edit()
+        secure.all.keys
+            .filter { it.startsWith("$LABELED_KEY_PREFIX${actualProvider}_") }
+            .forEach { editor.remove(it) }
+        val modelEditor = prefs.edit()
+        prefs.all.keys
+            .filter { it.startsWith("$LABELED_KEY_PREFIX${actualProvider}_") }
+            .forEach { modelEditor.remove(it) }
+        modelEditor
+            .remove(legacyKey)
+            .putString(labelPreference(actualProvider), actualLabel)
+        editor
+            .putString(legacyKey, key.trim())
+            .putString(labeledKeyPreference(actualProvider, actualLabel), key.trim())
+        when (actualProvider) {
+            "gemini" -> {
+                modelEditor.remove(PREF_GEMINI_MODEL)
+                modelEditor.remove(PREF_GEMINI_MODELS)
+                modelEditor.remove(PREF_GEMINI_MODELS_TS)
+                modelEditor.remove(PREF_GEMINI_MODELS_KEY)
+            }
             "openrouter" -> {
-                ed.remove(PREF_OR_VISION_MODEL)
-                ed.remove(PREF_OR_TEXT_MODEL)
+                modelEditor.remove(PREF_OR_VISION_MODEL)
+                modelEditor.remove(PREF_OR_TEXT_MODEL)
+                modelEditor.remove(PREF_OR_CACHE_TEXT)
+                modelEditor.remove(PREF_OR_CACHE_VISION)
+                modelEditor.remove(PREF_OR_CACHE_TEXT_TS)
+                modelEditor.remove(PREF_OR_CACHE_VISION_TS)
+                modelEditor.remove(PREF_OR_CACHE_TEXT_KEY)
+                modelEditor.remove(PREF_OR_CACHE_VISION_KEY)
             }
         }
-        ed.apply()
+        editor.apply()
+        modelEditor.apply()
+    }
+
+    fun isSecretPreferenceKey(key: String): Boolean {
+        return ApiKeySanitizer.isSecretPreferenceKey(key)
+    }
+
+    fun sanitizeExportJson(ctx: Context, source: JSONObject): JSONObject {
+        val copy = JSONObject(source.toString())
+        val secrets = (ctx.prefs().all + secretPrefs(ctx).all)
+            .filterKeys(::isSecretPreferenceKey)
+            .values
+            .mapNotNull { it as? String }
+            .filter(String::isNotBlank)
+            .distinct()
+            .sortedByDescending { it.length }
+        sanitizeJsonValue(copy, secrets)
+        return copy
+    }
+
+    private fun sanitizeJsonValue(value: Any?, secrets: List<String>): Any? = when (value) {
+        is JSONObject -> {
+            val keys = value.keys().asSequence().toList()
+            keys.forEach { key ->
+                if (isSecretPreferenceKey(key)) {
+                    value.remove(key)
+                } else if (value.has(key)) {
+                    value.put(key, sanitizeJsonValue(value.opt(key), secrets))
+                }
+            }
+            value
+        }
+        is JSONArray -> {
+            for (index in 0 until value.length()) {
+                value.put(index, sanitizeJsonValue(value.opt(index), secrets))
+            }
+            value
+        }
+        is String -> {
+            ApiKeySanitizer.redact(value, secrets)
+        }
+        else -> value
     }
 
     fun getSelected(ctx: Context): String =
@@ -263,8 +395,12 @@ object AiRouter {
         base64List: List<String>
     ): AiResult {
         val cached = ctx.prefs().getString(PREF_GEMINI_MODEL, "")?.takeIf { it.isNotBlank() }
-        val allowedModels = listOf("gemini-2.5-flash", "gemini-2.5-flash-lite")
-        val initial = (listOfNotNull(cached?.takeIf { it in allowedModels }) + allowedModels).distinct()
+        val discovered = discoverGeminiFreeModels(ctx, key)
+        val initial = (
+            listOfNotNull(cached?.takeIf { it in geminiFreeModelPreference }) +
+                discovered +
+                geminiFreeModelPreference
+            ).distinct()
         var lastErr = "HTTP 503"
 
         for (model in initial) {
@@ -277,11 +413,7 @@ object AiRouter {
             if (code == 401 || code == 403 || code == -1 || code == -2) {
                 return AiResult(false, "", "gemini", lastErr)
             }
-            val lowerErr = errMsg.lowercase(Locale.ENGLISH)
-            val shouldRetry = code == 404 || code == 429 || code in 500..504 ||
-                lowerErr.contains("not found") ||
-                lowerErr.contains("high demand") ||
-                lowerErr.contains("overloaded")
+            val shouldRetry = code != 401 && code != 403 && code != -1 && code != -2
             if (!shouldRetry) {
                 return AiResult(false, "", "gemini", lastErr)
             }
@@ -367,31 +499,14 @@ object AiRouter {
         val cached = ctx.prefs().getString(cacheKey, "")
             ?.takeIf { it.isNotBlank() && it.endsWith(":free", ignoreCase = true) }
         val headers = mapOf("X-Title" to "AgroPlan")
-
         var lastErr = "لم يتم العثور على موديل مجاني متاح"
-        if (cached != null) {
-            val (ok, text, code, errMsg) = sendOpenAiCompatible(
-                url = "https://openrouter.ai/api/v1/chat/completions",
-                key = key,
-                model = cached,
-                prompt = prompt,
-                base64List = base64List,
-                extraHeaders = headers
-            )
-            if (ok) return AiResult(true, text, "openrouter ($cached)")
-            lastErr = "$cached → $errMsg"
-            if (code == 401 || code == 402 || code == 403 || code == -1 || code == -2) {
-                return AiResult(false, "", "openrouter", lastErr)
-            }
-        }
-
-        val discovered = discoverOpenRouterFreeModels(ctx, needsVision)
+        val discovered = discoverOpenRouterFreeModels(ctx, needsVision, key)
+        val fallback = (listOfNotNull(cached) + discovered + openRouterLastResortModels)
+            .distinct()
             .filter { it != cached }
-            .take(4)
-        val fallback = if (discovered.isNotEmpty()) discovered
-        else emptyList()
+            .take(16)
 
-        for (model in fallback) {
+        for (model in listOfNotNull(cached) + fallback) {
             val (ok, text, code, errMsg) = sendOpenAiCompatible(
                 url = "https://openrouter.ai/api/v1/chat/completions",
                 key = key,
@@ -405,25 +520,82 @@ object AiRouter {
                 return AiResult(true, text, "openrouter ($model)")
             }
             lastErr = "$model → $errMsg"
-            if (code == 401 || code == 402 || code == 403 || code == -1 || code == -2) break
+            if (code == 401 || code == 403 || code == -1 || code == -2) break
         }
         ctx.prefs().edit().remove(cacheKey).apply()
         return AiResult(false, "", "openrouter", lastErr)
     }
 
-    private fun discoverOpenRouterFreeModels(ctx: Context, needsVision: Boolean): List<String> {
+    private fun discoverGeminiFreeModels(
+        ctx: Context,
+        key: String,
+        forceRefresh: Boolean = false
+    ): List<String> {
+        val prefs = ctx.prefs()
+        val savedHash = prefs.getString(PREF_GEMINI_MODELS_KEY, "")
+        val cachedAt = prefs.getLong(PREF_GEMINI_MODELS_TS, 0L)
+        val cached = prefs.getString(PREF_GEMINI_MODELS, "").orEmpty()
+        if (!forceRefresh && savedHash == key.hashCode().toString() && cached.isNotBlank() &&
+            System.currentTimeMillis() - cachedAt < MODEL_CACHE_TTL_MS
+        ) {
+            return cached.split("|").filter(String::isNotBlank)
+        }
+
+        return try {
+            val (code, raw) = getJson(
+                "https://generativelanguage.googleapis.com/v1beta/models",
+                mapOf("x-goog-api-key" to key)
+            )
+            if (code !in 200..299) return emptyList()
+            val models = JSONObject(raw).optJSONArray("models") ?: return emptyList()
+            val available = mutableSetOf<String>()
+            for (index in 0 until models.length()) {
+                val model = models.optJSONObject(index) ?: continue
+                val name = model.optString("name").substringAfterLast('/')
+                val methods = model.optJSONArray("supportedGenerationMethods") ?: continue
+                if ((0 until methods.length()).any { methods.optString(it) == "generateContent" }) {
+                    available.add(name)
+                }
+            }
+            val freeModels = geminiFreeModelPreference.filter { it in available }
+            prefs.edit()
+                .putString(PREF_GEMINI_MODELS, freeModels.joinToString("|"))
+                .putLong(PREF_GEMINI_MODELS_TS, System.currentTimeMillis())
+                .putString(PREF_GEMINI_MODELS_KEY, key.hashCode().toString())
+                .apply()
+            freeModels
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun discoverOpenRouterFreeModels(
+        ctx: Context,
+        needsVision: Boolean,
+        key: String,
+        forceRefresh: Boolean = false
+    ): List<String> {
         val cacheKey = if (needsVision) PREF_OR_CACHE_VISION else PREF_OR_CACHE_TEXT
         val tsKey = if (needsVision) PREF_OR_CACHE_VISION_TS else PREF_OR_CACHE_TEXT_TS
+        val keyHashKey = if (needsVision) PREF_OR_CACHE_VISION_KEY else PREF_OR_CACHE_TEXT_KEY
         val p = ctx.prefs()
         val cachedTs = p.getLong(tsKey, 0L)
         val cachedStr = p.getString(cacheKey, "") ?: ""
-        if (cachedStr.isNotBlank() && System.currentTimeMillis() - cachedTs < TimeUnit.HOURS.toMillis(24)) {
+        if (!forceRefresh && p.getString(keyHashKey, "") == key.hashCode().toString() &&
+            cachedStr.isNotBlank() && System.currentTimeMillis() - cachedTs < MODEL_CACHE_TTL_MS
+        ) {
             val list = cachedStr.split("|").filter { it.endsWith(":free", ignoreCase = true) }
             if (list.isNotEmpty()) return list
         }
 
         return try {
-            val (code, raw) = getJson("https://openrouter.ai/api/v1/models")
+            val auth = mapOf("Authorization" to "Bearer ${key.trim()}")
+            var (code, raw) = getJson("https://openrouter.ai/api/v1/models/user", auth)
+            if (code == 404 || code == 405) {
+                val response = getJson("https://openrouter.ai/api/v1/models", auth)
+                code = response.first
+                raw = response.second
+            }
             if (code !in 200..299) return emptyList()
             val data = JSONObject(raw).optJSONArray("data") ?: return emptyList()
             val list = mutableListOf<String>()
@@ -471,6 +643,7 @@ object AiRouter {
                 p.edit()
                     .putString(cacheKey, sorted.joinToString("|"))
                     .putLong(tsKey, System.currentTimeMillis())
+                    .putString(keyHashKey, key.hashCode().toString())
                     .apply()
             }
             sorted
@@ -635,6 +808,7 @@ object AiRouter {
                         "https://openrouter.ai/api/v1/auth/key",
                         mapOf("Authorization" to "Bearer ${key.trim()}")
                     )
+                    if (code in 200..299) discoverOpenRouterFreeModels(ctx, false, key, forceRefresh = true)
                     classifyKeyCode(provider, code, body)
                 }
                 "gemini" -> {
@@ -642,23 +816,25 @@ object AiRouter {
                         "https://generativelanguage.googleapis.com/v1beta/models",
                         mapOf("x-goog-api-key" to key)
                     )
+                    if (code in 200..299) discoverGeminiFreeModels(ctx, key, forceRefresh = true)
                     classifyKeyCode(provider, code, body)
                 }
-                else -> KeyHealth(provider, KeyState.EXPIRED, "🔴 خطأ", "مزود غير معروف")
+                else -> KeyHealth(provider, KeyState.EXPIRED, "❌ خطأ", "مزود غير معروف")
             }
         } catch (_: UnknownHostException) {
-            KeyHealth(provider, KeyState.BUSY, "🟡 مفيش نت", "تأكد من الاتصال")
+            KeyHealth(provider, KeyState.BUSY, "⚠️ مفيش نت", "تأكد من الاتصال")
         } catch (_: SocketTimeoutException) {
-            KeyHealth(provider, KeyState.BUSY, "🟡 مشغول", "انتهت مهلة الاتصال")
+            KeyHealth(provider, KeyState.BUSY, "⚠️ مشغول", "انتهت مهلة الاتصال")
         } catch (e: Exception) {
-            KeyHealth(provider, KeyState.BUSY, "🟡 خطأ مؤقت", e.message?.take(60) ?: "تعذر الفحص")
+            KeyHealth(provider, KeyState.BUSY, "⚠️ خطأ مؤقت", e.message?.take(60) ?: "تعذر الفحص")
         }
     }
 
     private fun classifyKeyCode(provider: String, code: Int, body: String): KeyHealth = when {
-        code in 200..299 -> KeyHealth(provider, KeyState.OK, "🟢 شغال", "المفتاح سليم ومتصل")
-        code == 429 || code in 500..504 -> KeyHealth(provider, KeyState.BUSY, "🟡 مشغول", "ضغط أو حد مؤقت ($code)")
-        code == 401 || code == 402 || code == 403 -> KeyHealth(provider, KeyState.EXPIRED, "🔴 منتهي/مرفوض", "راجع المفتاح أو الصلاحية ($code)")
-        else -> KeyHealth(provider, KeyState.BUSY, "🟡 رد غير متوقع", body.replace(Regex("\\s+"), " ").take(60))
+        code in 200..299 -> KeyHealth(provider, KeyState.OK, "✅ شغال", "المفتاح سليم ومتصل")
+        code == 402 || code == 429 -> KeyHealth(provider, KeyState.BUSY, "⚠️ حد الاستخدام", "وصلت للحصة أو حد الطلبات ($code)")
+        code in 500..504 -> KeyHealth(provider, KeyState.BUSY, "⚠️ مشغول", "ضغط مؤقت ($code)")
+        code == 400 || code == 401 || code == 403 -> KeyHealth(provider, KeyState.EXPIRED, "❌ غير صالح/منتهي", "راجع المفتاح أو الصلاحية ($code)")
+        else -> KeyHealth(provider, KeyState.BUSY, "⚠️ رد غير متوقع", body.replace(Regex("\\s+"), " ").take(60))
     }
 }

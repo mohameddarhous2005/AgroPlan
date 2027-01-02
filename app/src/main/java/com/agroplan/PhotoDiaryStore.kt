@@ -11,6 +11,7 @@ import java.util.UUID
 
 data class PhotoDiaryEntry(
     val id: String,
+    val plotId: String,
     val crop: String,
     val note: String,
     val photoPath: String,
@@ -22,12 +23,16 @@ object PhotoDiaryStore {
     private const val DIRECTORY = "field_diary"
 
     fun entries(context: Context): List<PhotoDiaryEntry> {
+        val activePlotId = PlotStore.activePlotId(context).orEmpty()
         val raw = context.prefs().getString(PREF_KEY, "[]") ?: "[]"
         val array = JSONArray(raw)
         return (0 until array.length()).mapNotNull { index ->
             val row = array.optJSONObject(index) ?: return@mapNotNull null
+            val plotId = row.optString("plotId", activePlotId).ifBlank { activePlotId }
+            if (plotId != activePlotId) return@mapNotNull null
             PhotoDiaryEntry(
                 id = row.optString("id"),
+                plotId = plotId,
                 crop = row.optString("crop"),
                 note = row.optString("note"),
                 photoPath = row.optString("photoPath"),
@@ -38,7 +43,8 @@ object PhotoDiaryStore {
 
     fun add(context: Context, crop: String, note: String, bitmap: Bitmap): PhotoDiaryEntry {
         require(crop.isNotBlank()) { "Crop or tree name is required" }
-        val directory = File(context.filesDir, DIRECTORY)
+        val plotId = PlotStore.activePlotId(context) ?: "unassigned"
+        val directory = File(context.filesDir, "$DIRECTORY/$plotId")
         if (!directory.exists() && !directory.mkdirs()) throw IOException("Could not create photo diary directory")
         val id = UUID.randomUUID().toString()
         val file = File(directory, "diary_$id.jpg")
@@ -64,7 +70,14 @@ object PhotoDiaryStore {
             if (file.exists() && !file.delete()) e.addSuppressed(IOException("Could not remove incomplete diary image"))
             throw e
         }
-        val entry = PhotoDiaryEntry(id, crop.trim(), note.trim(), file.absolutePath, System.currentTimeMillis())
+        val entry = PhotoDiaryEntry(
+            id = id,
+            plotId = plotId,
+            crop = crop.trim(),
+            note = note.trim(),
+            photoPath = file.absolutePath,
+            createdAt = System.currentTimeMillis()
+        )
         val updated = entries(context).toMutableList().apply { add(entry) }
         save(context, updated)
         return entry
@@ -73,7 +86,11 @@ object PhotoDiaryStore {
     fun delete(context: Context, id: String) {
         val current = entries(context)
         val entry = current.firstOrNull { it.id == id } ?: return
-        val directory = File(context.filesDir, DIRECTORY).canonicalFile
+        val plotId = PlotStore.activePlotId(context)
+        val directory = File(
+            context.filesDir,
+            if (plotId == "legacy_farm") DIRECTORY else "$DIRECTORY/${plotId ?: "unassigned"}"
+        ).canonicalFile
         val file = File(entry.photoPath).canonicalFile
         if (file.parentFile != directory || !file.name.startsWith("diary_") || file.extension != "jpg") {
             throw IOException("Photo diary path failed the safety check")
@@ -88,6 +105,7 @@ object PhotoDiaryStore {
             array.put(
                 JSONObject()
                     .put("id", entry.id)
+                    .put("plotId", entry.plotId)
                     .put("crop", entry.crop)
                     .put("note", entry.note)
                     .put("photoPath", entry.photoPath)

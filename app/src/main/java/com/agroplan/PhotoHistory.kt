@@ -13,11 +13,31 @@ object PhotoHistory {
     private const val PREF_KEY = "scan_logs_v1"
     private val retentionMs = TimeUnit.DAYS.toMillis(7)
 
-    fun load(context: Context): JSONArray =
-        JSONArray(context.prefs().getString(PREF_KEY, "[]") ?: "[]")
+    fun load(context: Context): JSONArray {
+        val activePlotId = PlotStore.activePlotId(context).orEmpty()
+        val stored = JSONArray(context.prefs().getString(PREF_KEY, "[]") ?: "[]")
+        return JSONArray().apply {
+            for (index in 0 until stored.length()) {
+                val row = stored.optJSONObject(index) ?: continue
+                val rowPlotId = row.optString("plotId")
+                if (rowPlotId.isBlank() || rowPlotId == activePlotId) {
+                    put(JSONObject(row.toString()).put("plotId", activePlotId))
+                }
+            }
+        }
+    }
 
     fun save(context: Context, logs: JSONArray) {
-        context.prefs().edit().putString(PREF_KEY, logs.toString()).apply()
+        val activePlotId = PlotStore.activePlotId(context).orEmpty()
+        val isolated = JSONArray()
+        for (index in 0 until logs.length()) {
+            val row = logs.optJSONObject(index) ?: continue
+            val rowPlotId = row.optString("plotId", activePlotId)
+            if (rowPlotId.isBlank() || rowPlotId == activePlotId) {
+                isolated.put(JSONObject(row.toString()).put("plotId", activePlotId))
+            }
+        }
+        context.prefs().edit().putString(PREF_KEY, isolated.toString()).apply()
     }
 
     fun expireOldPhotos(context: Context): PhotoCleanupResult {
@@ -49,21 +69,14 @@ object PhotoHistory {
 
     fun clear(context: Context): PhotoHistoryClearResult {
         val original = load(context)
-        val directory = File(context.filesDir, "ai_scan_logs")
         val failedPaths = mutableSetOf<String>()
         var failures = 0
-        if (directory.exists()) {
-            val files = directory.listFiles()
-            if (files == null) {
-                return PhotoHistoryClearResult(0, 1)
-            } else {
-                files.filter { it.isFile && it.name.startsWith("scan_") && it.extension == "jpg" }
-                    .forEach { file ->
-                        if (!file.delete()) {
-                            failures++
-                            failedPaths.add(file.canonicalPath)
-                        }
-                    }
+        original.objects().forEach { entry ->
+            val path = entry.optString("photoPath")
+            val file = if (path.isBlank()) null else safePhotoFile(context, path)
+            if (file != null && file.exists() && !file.delete()) {
+                failures++
+                failedPaths.add(file.canonicalPath)
             }
         }
         val remaining = JSONArray()
@@ -87,8 +100,14 @@ object PhotoHistory {
     }
 
     private fun safePhotoFile(context: Context, path: String): File? {
-        val directory = File(context.filesDir, "ai_scan_logs").canonicalFile
         val file = File(path).canonicalFile
-        return file.takeIf { it.parentFile == directory && it.name.startsWith("scan_") && it.extension == "jpg" }
+        val root = File(context.filesDir, "ai_scan_logs").canonicalFile
+        val plotId = PlotStore.activePlotId(context)
+        val expectedDirectory = File(root, plotId ?: "unassigned").canonicalFile
+        val validParent = file.parentFile == expectedDirectory ||
+            (file.parentFile == root && plotId == "legacy_farm")
+        return file.takeIf {
+            validParent && it.name.startsWith("scan_") && it.extension == "jpg"
+        }
     }
 }

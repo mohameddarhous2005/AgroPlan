@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -146,15 +147,15 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
 
     var followPhoto by remember(key) { mutableStateOf<Bitmap?>(null) }
     var followCameraError by remember(key) { mutableStateOf("") }
-    var followCaptureUri by remember(key) { mutableStateOf<Uri?>(null) }
-    var followCaptureFile by remember(key) { mutableStateOf<File?>(null) }
+    var followCaptureUriString by rememberSaveable(key) { mutableStateOf<String?>(null) }
+    var followCaptureFilePath by rememberSaveable(key) { mutableStateOf<String?>(null) }
     var extraDisease by remember(extraDiseaseKey) { mutableStateOf(prefs.getString(extraDiseaseKey, "") ?: "") }
     var extraTreat by remember(extraTreatKey) { mutableStateOf(prefs.getString(extraTreatKey, "") ?: "") }
     var showFollowBox by remember { mutableStateOf(false) }
 
     val followCamera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
-        val uri = followCaptureUri
-        followCaptureUri = null
+        val uri = followCaptureUriString?.let { Uri.parse(it) }
+        followCaptureUriString = null
         if (saved && uri != null) {
             val decoded = decodeSampledBitmap(ctx, uri)
             if (decoded.bitmap != null) {
@@ -164,24 +165,24 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                 followCameraError = decoded.error
             }
         } else {
+            followCaptureFilePath?.let { File(it).delete() }
             followCameraError = tr("لم تُحفظ الصورة من الكاميرا؛ أعد المحاولة أو اختر صورة أخرى.", "The camera did not save the photo; retry or choose another image.")
         }
-        followCaptureFile?.delete()
-        followCaptureFile = null
+        followCaptureFilePath = null
     }
     fun captureFollowPhoto() {
         try {
-            val dir = File(ctx.cacheDir, "camera")
-            if (!dir.exists() && !dir.mkdirs()) throw IOException("تعذر إنشاء مجلد مؤقت للصورة")
+            val dir = File(ctx.filesDir, "followup_captures")
+            if (!dir.exists() && !dir.mkdirs()) throw IOException("تعذر إنشاء مجلد الصور الداخلي")
             val file = File(dir, "follow_${System.currentTimeMillis()}.jpg")
             val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
-            followCaptureFile = file
-            followCaptureUri = uri
+            followCaptureFilePath = file.absolutePath
+            followCaptureUriString = uri.toString()
             followCamera.launch(uri)
         } catch (e: Exception) {
-            followCaptureFile?.delete()
-            followCaptureFile = null
-            followCaptureUri = null
+            followCaptureFilePath?.let { File(it).delete() }
+            followCaptureFilePath = null
+            followCaptureUriString = null
             followCameraError = tr(
                 "تعذر فتح الكاميرا: ${e.localizedMessage ?: e.javaClass.simpleName}.",
                 "Could not open the camera: ${e.localizedMessage ?: e.javaClass.simpleName}."

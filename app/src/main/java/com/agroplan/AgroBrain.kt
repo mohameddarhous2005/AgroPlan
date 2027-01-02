@@ -106,7 +106,7 @@ object AgroBrain {
         saveRootUnlocked(ctx, root)
     }
 
-    fun exportJson(ctx: Context): String = loadRoot(ctx).toString(2)
+    fun exportJson(ctx: Context): String = AiRouter.sanitizeExportJson(ctx, loadRoot(ctx)).toString(2)
 
     fun getDriveUri(ctx: Context): String = ctx.prefs().getString(PREF_DRIVE_URI, "") ?: ""
     fun saveDriveUri(ctx: Context, uriStr: String) = ctx.prefs().edit().putString(PREF_DRIVE_URI, uriStr).apply()
@@ -269,15 +269,19 @@ object AgroBrain {
     }
 
     fun saveCropAdvice(ctx: Context, cropId: String, text: String) {
+        val plotId = PlotStore.activePlotId(ctx)
+        val scopedCropId = if (plotId == null || plotId == "legacy_farm") cropId else "$plotId|$cropId"
         updateRoot(ctx) { root ->
             val map = root.optJSONObject("cropAdvice") ?: JSONObject()
-            map.put(cropId, JSONObject().put("text", text.trim()).put("ts", System.currentTimeMillis()))
+            map.put(scopedCropId, JSONObject().put("text", text.trim()).put("ts", System.currentTimeMillis()))
             root.put("cropAdvice", map)
         }
     }
 
     fun getCropAdvice(ctx: Context, cropId: String): Pair<String, Long>? {
-        val obj = loadRoot(ctx).optJSONObject("cropAdvice")?.optJSONObject(cropId) ?: return null
+        val plotId = PlotStore.activePlotId(ctx)
+        val scopedCropId = if (plotId == null || plotId == "legacy_farm") cropId else "$plotId|$cropId"
+        val obj = loadRoot(ctx).optJSONObject("cropAdvice")?.optJSONObject(scopedCropId) ?: return null
         val t = obj.optString("text", "")
         return if (t.isBlank()) null else t to obj.optLong("ts", 0L)
     }
