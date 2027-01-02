@@ -5,6 +5,7 @@ Single module `app`, package `com.agroplan`.
 - `app/src/main/java/com/agroplan/MainActivity.kt`: five-tab UI, prefs, locale, calculator, weather forecast, crop plans
 - `.../PlotNotebook.kt` and `.../PlotStore.kt`: versioned plot notebook, legacy preference migration, and plot-scoped farm preferences
 - `.../PlotComponents.kt`: bilingual empty state and plot create/switch/rename/delete UI
+- `.../UiSettings.kt`: persisted performance, power-saver, and theme settings with a live Compose visual profile
 - `.../Spray.kt`: top farm card, spray card, tier/DIY boxes, risk animations
 - `.../Calc.kt`: pure dose math and Arabic digits
 - `.../FollowUp.kt`: WorkManager follow-up, 14-day plan review, and weather alerts
@@ -28,7 +29,7 @@ Product: `{brandAr, brandEn, unit(ml|g), packSize, price, rate, basis(per100L|pe
 Ids: orange, mandarin, mango, banana. Data is NOT agronomist-reviewed.
 
 ## Prefs ("agro")
-`lang`, AI settings/keys, notification preferences, and sync configuration remain app-wide. Farm records such as `custom_crops_v1`, `ledger_v1`, `scan_logs_v1`, crop plans, irrigation/farm inputs, task completion, PHI, spray/DIY selections and overrides, weather settings, and review state are stored under `plot_data_<plotId>_<key>` by `PlotStore`; callers continue using `Context.prefs()`. Existing unscoped farm records migrate to `legacy_farm` without deleting their values. New installs start with no plots or demo crops. Don't rename `en` titles (they are part of existing task keys).
+`lang`, AI settings/keys, notification preferences, sync configuration, `ui_performance_mode`, `ui_power_saver`, and `ui_theme_mode` remain app-wide. Farm records such as `custom_crops_v1`, `ledger_v1`, `scan_logs_v1`, crop plans, irrigation/farm inputs, task completion, PHI, spray/DIY selections and overrides, weather settings, and review state are stored under `plot_data_<plotId>_<key>` by `PlotStore`; callers continue using `Context.prefs()`. Existing unscoped farm records migrate to `legacy_farm` without deleting their values. New installs start with no plots or demo crops. Don't rename `en` titles (they are part of existing task keys).
 
 ## Features
 - [x] Arabic RTL / English, 4 crop blocks, varieties, mature/young, low budget, dark/light
@@ -40,8 +41,9 @@ Ids: orange, mandarin, mango, banana. Data is NOT agronomist-reviewed.
 - [x] Phase 2: persistent top card (feddan, qirat, tank L, water L/feddan; one area shared by all crops), tier mini-cards with expandable calculation, Ready-made/DIY toggle, before/after animations, "Calculated for" line
 - [x] Five Arabic bottom tabs for home, crops/plans, weather/spray, smart camera, and farm log
 - [x] Phase 2: clean zero-plot first run; bilingual plot notebook with isolated plot records and legacy farm-data migration
+- [x] Phase 3: live Ultra/Balanced/Lite and Power Saver controls; system/dark-glow/high-contrast-light themes
 - [x] Open-Meteo five-day forecast and hourly rain/wind/heat spray guidance for the configured Egyptian region
-- [x] Seasonal crop plans saved to home; 14-day plan snapshots/risk reviews; toggleable weather notifications
+- [x] Seasonal crop plans saved to home; power-aware 14/30-day plan reviews and 6/12-hour weather checks; toggleable notifications
 - [x] Farm log and existing crop/tree plans retained
 - [ ] Treatment proposal comparison card with explicit user approval before replacing an existing treatment
 - [ ] Verified crop-specific planting spacing/depth guidance; current plans direct users to seed labels/local extension advice

@@ -699,31 +699,31 @@ private fun formatEntryDate(ts: Long): String {
 }
 
 private val AgroDarkColors = darkColorScheme(
-    primary = Color(0xFF34D399),
-    onPrimary = Color(0xFF06281A),
-    secondary = Color(0xFF4ADE80),
-    background = Color(0xFF0B120E),
-    onBackground = Color(0xFFE6F0EA),
-    surface = Color(0xFF131E18),
-    onSurface = Color(0xFFE6F0EA),
-    surfaceVariant = Color(0xFF1B2B22),
-    onSurfaceVariant = Color(0xFFA7B8AE),
+    primary = Color(0xFF5AF0A2),
+    onPrimary = Color(0xFF042516),
+    secondary = Color(0xFF80FFB5),
+    background = Color(0xFF08110C),
+    onBackground = Color(0xFFF2FFF6),
+    surface = Color(0xFF101C15),
+    onSurface = Color(0xFFF2FFF6),
+    surfaceVariant = Color(0xFF1A2A20),
+    onSurfaceVariant = Color(0xFFC0D2C6),
     error = Color(0xFFF87171),
-    outline = Color(0xFF283A30)
+    outline = Color(0xFF526B5B)
 )
 
 private val AgroLightColors = lightColorScheme(
-    primary = Color(0xFF1B5E3F),
+    primary = Color(0xFF075B32),
     onPrimary = Color.White,
-    secondary = Color(0xFF16A34A),
-    background = Color(0xFFF3F6F1),
-    onBackground = Color(0xFF102017),
+    secondary = Color(0xFF087A3D),
+    background = Color(0xFFFFFFFF),
+    onBackground = Color(0xFF101810),
     surface = Color.White,
-    onSurface = Color(0xFF102017),
-    surfaceVariant = Color(0xFFE7EFE9),
-    onSurfaceVariant = Color(0xFF465B4F),
-    error = Color(0xFFC93B3B),
-    outline = Color(0xFFC8D8CE)
+    onSurface = Color(0xFF101810),
+    surfaceVariant = Color(0xFFF1F5F1),
+    onSurfaceVariant = Color(0xFF293A30),
+    error = Color(0xFFB3261E),
+    outline = Color(0xFF65766B)
 )
 
 class MainActivity : ComponentActivity() {
@@ -765,8 +765,27 @@ class MainActivity : ComponentActivity() {
             .map { CropPlanLibrary.attachSpacing(this, it) }
         PlotStore.migrateLegacyCatalog(this, baseCrops)
         setContent {
-            val scheme = if (isSystemInDarkTheme()) AgroDarkColors else AgroLightColors
-            MaterialTheme(colorScheme = scheme) { App() }
+            val repository = remember { uiSettingsRepository() }
+            var uiSettings by remember { mutableStateOf(repository.load()) }
+            val scheme = if (uiSettings.themeMode.isDark(isSystemInDarkTheme())) {
+                AgroDarkColors
+            } else {
+                AgroLightColors
+            }
+            CompositionLocalProvider(LocalUiSettings provides uiSettings) {
+                MaterialTheme(colorScheme = scheme) {
+                    App(
+                        uiSettings = uiSettings,
+                        onUiSettingsChange = { updated ->
+                            val oldPowerSaver = uiSettings.powerSaver
+                            uiSettings = repository.save(updated)
+                            if (oldPowerSaver != updated.powerSaver) {
+                                refreshPowerAwareSchedules(this@MainActivity)
+                            }
+                        }
+                    )
+                }
+            }
         }
     }
 
@@ -1185,6 +1204,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     fun CommandHero(crops: List<JSONObject>, regionId: String, onRegionChange: (Region) -> Unit, ledgerVersion: Int) {
         val ar = lang() == "ar"
+        val visualProfile = LocalUiSettings.current.visualProfile()
         val region = regions.firstOrNull { it.id == regionId } ?: regions.first()
         var temp by remember(crops) { mutableStateOf(prefs().getString("w_temp", "")!!) }
         var wind by remember(crops) { mutableStateOf(prefs().getString("w_wind", "")!!) }
@@ -1205,9 +1225,17 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val pulse by rememberInfiniteTransition(label = "live").animateFloat(
-            0.35f, 1f, infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "alpha"
-        )
+        val pulse by if (visualProfile.heavyEffectsEnabled && visualProfile.animationsEnabled) {
+            rememberInfiniteTransition(label = "live").animateFloat(
+                0.35f,
+                1f,
+                infiniteRepeatable(
+                    tween(visualProfile.durationMillis(1100).coerceAtLeast(1), easing = FastOutSlowInEasing),
+                    RepeatMode.Reverse
+                ),
+                label = "alpha"
+            )
+        } else rememberUpdatedState(1f)
 
         val month = today.get(Calendar.MONTH) + 1
         val year = today.get(Calendar.YEAR)
@@ -1771,6 +1799,8 @@ class MainActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun SettingsSheet(
+        uiSettings: UiSettings,
+        onUiSettingsChange: (UiSettings) -> Unit,
         brainVersion: Int,
         onAiSettings: () -> Unit,
         onBrain: () -> Unit,
@@ -1806,6 +1836,82 @@ class MainActivity : ComponentActivity() {
                 )
 
                 OutlinedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(tr("المظهر", "Theme"), fontWeight = FontWeight.Bold)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ThemeMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = uiSettings.themeMode == mode,
+                                    onClick = { onUiSettingsChange(uiSettings.copy(themeMode = mode)) },
+                                    label = {
+                                        Text(
+                                            when (mode) {
+                                                ThemeMode.SYSTEM -> tr("النظام", "System")
+                                                ThemeMode.DARK_GLOWING -> tr("داكن", "Dark glow")
+                                                ThemeMode.HIGH_CONTRAST_LIGHT -> tr("فاتح واضح", "High contrast")
+                                            },
+                                            maxLines = 1,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                        Text(tr("المظهر يتغير فوراً دون إعادة تشغيل.", "Theme changes apply immediately."), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+
+                OutlinedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(tr("الأداء والحركة", "Performance and motion"), fontWeight = FontWeight.Bold)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            PerformanceMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = uiSettings.performanceMode == mode,
+                                    onClick = { onUiSettingsChange(uiSettings.copy(performanceMode = mode)) },
+                                    label = {
+                                        Text(
+                                            mode.storedValue.replaceFirstChar { it.uppercase() },
+                                            maxLines = 1,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                        Text(
+                            when (uiSettings.performanceMode) {
+                                PerformanceMode.ULTRA -> tr("حركة وتأثيرات كاملة.", "Full animations and visual effects.")
+                                PerformanceMode.BALANCED -> tr("حركة معتدلة للأجهزة المتوسطة.", "Moderate motion for mid-range devices.")
+                                PerformanceMode.LITE -> tr("حركة وتأثيرات أقل للاستجابة القصوى.", "Minimal motion for maximum responsiveness.")
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(tr("توفير الطاقة", "Power Saver"), fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    tr("تقليل المؤثرات وإبطاء الفحوصات بالخلفية.", "Reduce effects and background check frequency."),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = uiSettings.powerSaver,
+                                onCheckedChange = { onUiSettingsChange(uiSettings.copy(powerSaver = it)) }
+                            )
+                        }
+                    }
+                }
+
+                OutlinedCard(Modifier.fillMaxWidth()) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1827,10 +1933,20 @@ class MainActivity : ComponentActivity() {
 
                 OutlinedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(tr("مراجعة خطة المخاطر كل ١٤ يوماً", "14-day crop-risk review"), fontWeight = FontWeight.Bold)
+                        val reviewInterval = uiSettings.visualProfile().planReviewIntervalDays
+                        Text(
+                            tr(
+                                "مراجعة خطة المخاطر كل ${digits(reviewInterval.toString(), true)} يوماً",
+                                "$reviewInterval-day crop-risk review"
+                            ),
+                            fontWeight = FontWeight.Bold
+                        )
                         Text(
                             if (lastPlanReview > 0L) tr("آخر تحديث: ${AgroBrain.formatTime(lastPlanReview)}", "Last update: ${AgroBrain.formatTime(lastPlanReview)}")
-                            else tr("أول مراجعة آلية مجدولة بعد ١٤ يوماً.", "First automatic review is scheduled in 14 days."),
+                            else tr(
+                                "أول مراجعة آلية مجدولة بعد ${digits(reviewInterval.toString(), true)} يوماً.",
+                                "First automatic review is scheduled in $reviewInterval days."
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1887,7 +2003,10 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    fun App() {
+    fun App(
+        uiSettings: UiSettings,
+        onUiSettingsChange: (UiSettings) -> Unit
+    ) {
         var plotsVersion by remember { mutableIntStateOf(0) }
         var customVersion by remember { mutableIntStateOf(0) }
         var activePlotId by rememberSaveable { mutableStateOf(PlotStore.activePlotId(this@MainActivity)) }
@@ -1957,7 +2076,10 @@ class MainActivity : ComponentActivity() {
             val fifteenDays = TimeUnit.DAYS.toMillis(15)
             val hasAnyKey = AiRouter.getKey(this@MainActivity, "openrouter").isNotBlank() ||
                 AiRouter.getKey(this@MainActivity, "gemini").isNotBlank()
-            if (hasAnyKey && System.currentTimeMillis() - lastCheck > fifteenDays) {
+            if (!uiSettingsRepository().load().powerSaver &&
+                hasAnyKey &&
+                System.currentTimeMillis() - lastCheck > fifteenDays
+            ) {
                 val month = today.get(Calendar.MONTH) + 1
                 val temp = prefs().getString("w_temp", "") ?: ""
                 val prompt = "أنت مستشار وقاية نبات في مصر. الشهر الحالي: $month، الحرارة: ${temp}°C. " +
@@ -2034,6 +2156,8 @@ class MainActivity : ComponentActivity() {
         }
         if (showSettings) {
             SettingsSheet(
+                uiSettings = uiSettings,
+                onUiSettingsChange = onUiSettingsChange,
                 brainVersion = brainVersion,
                 onAiSettings = { showAiSettings = true },
                 onBrain = { showBrain = true },

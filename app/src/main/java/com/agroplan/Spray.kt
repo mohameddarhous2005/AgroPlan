@@ -122,6 +122,7 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
     fun tr(a: String, e: String) = if (ar) a else e
     val ctx = LocalContext.current
     val prefs = ctx.prefs()
+    val visualProfile = LocalUiSettings.current.visualProfile()
     val ai = t.getString("activeIngredient")
     val name = t.getString(if (ar) "ar" else "en")
     val uid = "${crop}_${t.getInt("month")}_${t.getString("en")}"
@@ -265,11 +266,13 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                     }
                 }
 
-                val arrowScale by animateFloatAsState(
-                    targetValue = if (showHowTo) 1.2f else 1f,
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-                    label = "fruitBounce"
-                )
+                val arrowScale by if (visualProfile.animationsEnabled) {
+                    animateFloatAsState(
+                        targetValue = if (showHowTo) 1.2f else 1f,
+                        animationSpec = tween(visualProfile.durationMillis(350).coerceAtLeast(1)),
+                        label = "fruitBounce"
+                    )
+                } else rememberUpdatedState(if (showHowTo) 1.2f else 1f)
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
@@ -289,8 +292,14 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                 }
                 AnimatedVisibility(
                     visible = showHowTo,
-                    enter = expandVertically(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(),
-                    exit = shrinkVertically() + fadeOut()
+                    enter = if (visualProfile.animationsEnabled) {
+                        expandVertically(tween(visualProfile.durationMillis(300).coerceAtLeast(1))) +
+                            fadeIn(tween(visualProfile.durationMillis(300).coerceAtLeast(1)))
+                    } else androidx.compose.animation.EnterTransition.None,
+                    exit = if (visualProfile.animationsEnabled) {
+                        shrinkVertically(tween(visualProfile.durationMillis(220).coerceAtLeast(1))) +
+                            fadeOut(tween(visualProfile.durationMillis(220).coerceAtLeast(1)))
+                    } else androidx.compose.animation.ExitTransition.None
                 ) {
                     PrepGuideBox(tool, target, ar)
                 }
@@ -410,7 +419,17 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                         color = Color(0xFFD97706)
                     )
                 }
-                AnimatedVisibility(showFollowBox) {
+                AnimatedVisibility(
+                    visible = showFollowBox,
+                    enter = if (visualProfile.animationsEnabled) {
+                        expandVertically(tween(visualProfile.durationMillis(280).coerceAtLeast(1))) +
+                            fadeIn(tween(visualProfile.durationMillis(280).coerceAtLeast(1)))
+                    } else androidx.compose.animation.EnterTransition.None,
+                    exit = if (visualProfile.animationsEnabled) {
+                        shrinkVertically(tween(visualProfile.durationMillis(200).coerceAtLeast(1))) +
+                            fadeOut(tween(visualProfile.durationMillis(200).coerceAtLeast(1)))
+                    } else androidx.compose.animation.ExitTransition.None
+                ) {
                     OutlinedCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Box(
@@ -493,9 +512,17 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
 @Composable
 private fun PrepGuideBox(tool: String, target: String, ar: Boolean) {
     fun tr(a: String, e: String) = if (ar) a else e
-    val phase by rememberInfiniteTransition(label = "prep").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(2200, easing = LinearEasing)), label = "p"
-    )
+    val visualProfile = LocalUiSettings.current.visualProfile()
+    val phase by if (visualProfile.visualEffectsEnabled && visualProfile.animationsEnabled) {
+        rememberInfiniteTransition(label = "prep").animateFloat(
+            0f,
+            1f,
+            infiniteRepeatable(
+                tween(visualProfile.durationMillis(2200).coerceAtLeast(1), easing = LinearEasing)
+            ),
+            label = "p"
+        )
+    } else rememberUpdatedState(0.5f)
     Column(
         Modifier.fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
@@ -533,6 +560,7 @@ private fun StepRow(num: Int, title: String, desc: String, phase: Float) {
 private fun Products(uid: String, name: String, ai: String, t: JSONObject, farm: Farm, ar: Boolean, low: Boolean) {
     fun tr(a: String, e: String) = if (ar) a else e
     val prefs = LocalContext.current.prefs()
+    val visualProfile = LocalUiSettings.current.visualProfile()
     var diy by remember(uid) { mutableStateOf(prefs.getBoolean("diy_$uid", false)) }
     var chosen by remember(uid) { mutableStateOf(prefs.getString("tier_$uid", null)) }
     var open by remember(uid) { mutableStateOf(true) }
@@ -584,7 +612,17 @@ private fun Products(uid: String, name: String, ai: String, t: JSONObject, farm:
             }
         }
     }
-    AnimatedVisibility(open) {
+    AnimatedVisibility(
+        visible = open,
+        enter = if (visualProfile.animationsEnabled) {
+            expandVertically(tween(visualProfile.durationMillis(280).coerceAtLeast(1))) +
+                fadeIn(tween(visualProfile.durationMillis(280).coerceAtLeast(1)))
+        } else androidx.compose.animation.EnterTransition.None,
+        exit = if (visualProfile.animationsEnabled) {
+            shrinkVertically(tween(visualProfile.durationMillis(200).coerceAtLeast(1))) +
+                fadeOut(tween(visualProfile.durationMillis(200).coerceAtLeast(1)))
+        } else androidx.compose.animation.ExitTransition.None
+    ) {
         tiers.optJSONObject(current)?.let { key(current) { ProductBox("${uid}_$current", name, ai, it, farm, ar) } }
     }
 }
@@ -687,8 +725,17 @@ private fun ProductBox(slot: String, name: String, ai: String, p: JSONObject, fa
 /** Before Done: the risk. After Done: clean fruit or held blossoms. */
 @Composable
 private fun RiskArt(risk: String, crop: String, done: Boolean) {
-    val phase by rememberInfiniteTransition(label = "risk").animateFloat(0f, 1f,
-        infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "phase")
+    val visualProfile = LocalUiSettings.current.visualProfile()
+    val phase by if (visualProfile.visualEffectsEnabled && visualProfile.animationsEnabled) {
+        rememberInfiniteTransition(label = "risk").animateFloat(
+            0f,
+            1f,
+            infiniteRepeatable(
+                tween(visualProfile.durationMillis(2600).coerceAtLeast(1), easing = LinearEasing)
+            ),
+            label = "phase"
+        )
+    } else rememberUpdatedState(0.25f)
     Canvas(Modifier.fillMaxWidth().height(110.dp)) {
         val c = Offset(size.width / 2, size.height / 2)
         if (risk == "blossom") blossoms(phase, done) else fruit(crop, c, risk, phase, done)

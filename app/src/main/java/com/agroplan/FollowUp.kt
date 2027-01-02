@@ -19,9 +19,7 @@ import java.util.concurrent.TimeUnit
 
 const val ACTION_FOLLOW_DONE = "com.agroplan.ACTION_FOLLOW_DONE"
 const val ACTION_FOLLOW_SKIP = "com.agroplan.ACTION_FOLLOW_SKIP"
-private const val PLAN_REVIEW_DELAY_DAYS = 14L
 private const val PLAN_REVIEW_KEY = "agro_plan_review"
-private const val WEATHER_CHECK_INTERVAL_HOURS = 6L
 private const val PHOTO_CLEANUP_WORK_NAME = "agro_photo_history_cleanup"
 
 fun schedulePhotoHistoryCleanup(context: Context) {
@@ -65,9 +63,10 @@ fun schedulePlanReview(ctx: Context) {
 private fun schedulePlanReviewForPlot(ctx: Context, plotId: String) {
     val prefs = ctx.prefs()
     val now = System.currentTimeMillis()
+    val intervalDays = ctx.uiSettingsRepository().load().visualProfile().planReviewIntervalDays
     var dueAt = prefs.getLong("plan_review_due_at", 0L)
     if (dueAt == 0L) {
-        dueAt = now + TimeUnit.DAYS.toMillis(PLAN_REVIEW_DELAY_DAYS)
+        dueAt = now + TimeUnit.DAYS.toMillis(intervalDays)
         prefs.edit().putLong("plan_review_due_at", dueAt).apply()
     }
     val cycle = prefs.getInt("plan_review_cycle", 0)
@@ -95,9 +94,10 @@ fun scheduleWeatherAlerts(ctx: Context) {
 private fun scheduleWeatherAlertsForPlot(ctx: Context, plotId: String) {
     val prefs = ctx.prefs()
     val now = System.currentTimeMillis()
+    val intervalHours = ctx.uiSettingsRepository().load().visualProfile().weatherPollingIntervalHours
     var dueAt = prefs.getLong("weather_alert_due_at", 0L)
     if (dueAt == 0L) {
-        dueAt = now + TimeUnit.HOURS.toMillis(WEATHER_CHECK_INTERVAL_HOURS)
+        dueAt = now + TimeUnit.HOURS.toMillis(intervalHours)
         prefs.edit().putLong("weather_alert_due_at", dueAt).apply()
     }
     val cycle = prefs.getInt("weather_alert_cycle", 0)
@@ -113,6 +113,34 @@ private fun scheduleWeatherAlertsForPlot(ctx: Context, plotId: String) {
         ExistingWorkPolicy.KEEP,
         request
     )
+}
+
+fun refreshPowerAwareSchedules(context: Context) {
+    val manager = WorkManager.getInstance(context)
+    val profile = context.uiSettingsRepository().load().visualProfile()
+    val now = System.currentTimeMillis()
+    PlotStore.load(context).plots.forEach { plot ->
+        val plotContext = PlotStore.inPlot(context, plot.id) ?: return@forEach
+        val preferences = plotContext.prefs()
+        val planCycle = preferences.getInt("plan_review_cycle", 0)
+        val weatherCycle = preferences.getInt("weather_alert_cycle", 0)
+        manager.cancelUniqueWork("$PLAN_REVIEW_KEY-${plot.id}-$planCycle")
+        manager.cancelUniqueWork("agro_weather_alert-${plot.id}-$weatherCycle")
+        preferences.edit()
+            .putLong(
+                "plan_review_due_at",
+                now + TimeUnit.DAYS.toMillis(profile.planReviewIntervalDays)
+            )
+            .putInt("plan_review_cycle", planCycle + 1)
+            .putLong(
+                "weather_alert_due_at",
+                now + TimeUnit.HOURS.toMillis(profile.weatherPollingIntervalHours)
+            )
+            .putInt("weather_alert_cycle", weatherCycle + 1)
+            .apply()
+        schedulePlanReviewForPlot(plotContext, plot.id)
+        scheduleWeatherAlertsForPlot(plotContext, plot.id)
+    }
 }
 
 class PhotoHistoryCleanupWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
@@ -307,7 +335,8 @@ class PlanReviewWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
     }
 
     private fun scheduleNextReview(ctx: Context) {
-        val dueAt = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(PLAN_REVIEW_DELAY_DAYS)
+        val dueAt = System.currentTimeMillis() +
+            TimeUnit.DAYS.toMillis(ctx.uiSettingsRepository().load().visualProfile().planReviewIntervalDays)
         ctx.prefs().edit()
             .putLong("plan_review_due_at", dueAt)
             .putInt("plan_review_cycle", ctx.prefs().getInt("plan_review_cycle", 0) + 1)
@@ -358,7 +387,8 @@ class WeatherAlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
     }
 
     private fun scheduleNextWeatherCheck(ctx: Context) {
-        val dueAt = System.currentTimeMillis() + TimeUnit.HOURS.toMillis(WEATHER_CHECK_INTERVAL_HOURS)
+        val dueAt = System.currentTimeMillis() +
+            TimeUnit.HOURS.toMillis(ctx.uiSettingsRepository().load().visualProfile().weatherPollingIntervalHours)
         ctx.prefs().edit()
             .putLong("weather_alert_due_at", dueAt)
             .putInt("weather_alert_cycle", ctx.prefs().getInt("weather_alert_cycle", 0) + 1)
