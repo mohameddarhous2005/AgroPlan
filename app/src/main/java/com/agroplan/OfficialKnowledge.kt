@@ -587,7 +587,7 @@ object PlantingWizardLogic {
             state.varietyAreas.all { it.isFinite() && it > 0.0 } &&
             state.areaFeddan != null &&
             kotlin.math.abs(state.varietyAreas.sum() - state.areaFeddan) <= 0.01
-        6 -> SuitabilityLogic.evaluate(cropId, state).status == SuitabilityStatus.SUITABLE ||
+        6 -> PlantingGuidanceLogic.evaluate(cropId, state).status == SuitabilityStatus.SUITABLE ||
             state.suitabilityOverrideConfirmed
         else -> false
     }

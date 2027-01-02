@@ -23,6 +23,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -534,7 +535,7 @@ private fun SuitabilityVerdictCard(
     onShowAlternatives: () -> Unit,
     onOverrideChange: (Boolean) -> Unit
 ) {
-    val result = SuitabilityLogic.evaluate(cropId, state)
+    val result = PlantingGuidanceLogic.evaluate(cropId, state)
     val color = when (result.status) {
         SuitabilityStatus.SUITABLE -> MaterialTheme.colorScheme.primary
         SuitabilityStatus.CONDITIONALLY_SUITABLE -> MaterialTheme.colorScheme.tertiary
