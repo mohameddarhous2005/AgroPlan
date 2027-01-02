@@ -442,6 +442,7 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                             fontWeight = FontWeight.Bold,
                             color = if (safe) Color(0xFF1B5E3F) else Color(0xFFC93B3B)
                         )
+                        AgroGlossaryInfo(AgroGlossary.PHI)
                         NumField(
                             value = phiDaysText,
                             label = tr("أيام الأمان من ملصق العبوة", "PHI days from product label"),

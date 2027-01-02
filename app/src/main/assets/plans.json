@@ -5,6 +5,7 @@
     "en": "Orange",
     "icon": "🍊",
     "varieties": [],
+    "careCategories": ["irrigation", "nutrition", "operations", "spray"],
     "plan": [
       {
         "month": 1,
@@ -414,6 +415,7 @@
       "صيني|Sini",
       "كلمنتينا|Clementina"
     ],
+    "careCategories": ["irrigation", "nutrition", "operations", "spray"],
     "plan": [
       {
         "month": 1,
@@ -881,6 +883,7 @@
       "زبدة|Zebda",
       "سكري|Sukkari"
     ],
+    "careCategories": ["irrigation", "nutrition", "operations", "spray"],
     "plan": [
       {
         "month": 2,
@@ -1174,6 +1177,7 @@
     "en": "Banana",
     "icon": "🍌",
     "varieties": [],
+    "careCategories": ["irrigation", "nutrition", "operations", "spray"],
     "plan": [
       {
         "month": 3,

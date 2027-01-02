@@ -4356,6 +4356,7 @@ class MainActivity : ComponentActivity() {
                                                                 "Pre-harvest interval: unavailable in an approved local reference; check the product label."),
                                                             style = MaterialTheme.typography.labelSmall
                                                         )
+                                                        AgroGlossaryInfo(AgroGlossary.PHI)
                                                         TextButton(onClick = { expanded = !expanded }) {
                                                             Text(tr("تفاصيل السلامة ${if (expanded) "▲" else "▼"}", "Safety details ${if (expanded) "▲" else "▼"}"))
                                                         }
@@ -5763,16 +5764,44 @@ class MainActivity : ComponentActivity() {
         if (showPlantingWizard) {
             val initialWizard = plantingWizard.copy(areaFeddan = plantingWizard.areaFeddan ?: farm.area)
             PlantingWizardDialog(
+                cropId = id,
                 cropName = if (ar) cAr else cEn,
                 initial = initialWizard,
+                location = ctx.farmLocationOrLegacy(),
                 arabic = ar,
                 onDraftChanged = { state ->
                     plantingWizard = state
                     PlantingWizardLogic.save(ctx, id, state)
                 },
+                onCustomVarietyAdded = { variety ->
+                    scope.launch {
+                        val prompt = if (ar) {
+                            "أعد مسودة قصيرة غير علاجية لصنف $variety من محصول $cAr. استخدم الموقع التقريبي ${ctx.farmLocationOrLegacy().aiRegionalContext(true)}. " +
+                                "لا تخترع مسافات أو مواعيد أو معاملات؛ اذكر معلومة فقط مع رابط مصدر رسمي واضح، وإلا قل إن المعلومة غير متاحة. " +
+                                "لا تذكر مبيداً أو دواءً أو جرعة أو فترة أمان."
+                        } else {
+                            "Draft a short non-treatment lookup note for $variety, crop $cEn, using ${ctx.farmLocationOrLegacy().aiRegionalContext(false)}. " +
+                                "Do not invent spacing, timing, or treatments. Include a claim only with a clear official source URL; otherwise say the information is unavailable. " +
+                                "Do not mention pesticides, medicines, dosage, or PHI."
+                        }
+                        val response = AiRouter.askText(ctx, prompt)
+                        val draft = if (response.ok) PlantingGuidanceLogic.safeCustomVarietyNote(response.text) else null
+                        val note = draft?.let {
+                            tr("مسودة غير موثقة — لم يتم مطابقة المصدر: $it", "Unverified draft — source not matched: $it")
+                        } ?: tr(
+                            "لم يتوفر ملخص آمن قابل للتحقق؛ اسأل المشتل أو الإرشاد الزراعي.",
+                            "No safe, verifiable note was available; ask a nursery or extension officer."
+                        )
+                        val saved = PlantingWizardLogic.load(ctx, id)
+                        val updated = saved.copy(customVarietyNotes = saved.customVarietyNotes + (variety to note))
+                        PlantingWizardLogic.save(ctx, id, updated)
+                        plantingWizard = updated
+                    }
+                },
                 onFinish = { state ->
-                    plantingWizard = state.copy(progress = (0 until PlantingWizardLogic.STEP_COUNT).toSet())
-                    PlantingWizardLogic.save(ctx, id, plantingWizard)
+                    val completed = state.copy(progress = (0 until PlantingWizardLogic.STEP_COUNT).toSet())
+                    plantingWizard = completed
+                    PlantingWizardLogic.save(ctx, id, completed)
                     cropMode = "planting"
                     save("crop_mode_$id", "planting")
                     showPlantingWizard = false
@@ -5933,9 +5962,14 @@ class MainActivity : ComponentActivity() {
                                     else -> ""
                                 },
                                 when (plantingWizard.salinity) {
-                                    "untested" -> tr("لم يُحلل", "Not tested")
+                                    "unknown", "untested" -> tr("غير معروف / لا يوجد تحليل", "Unknown / not tested")
                                     "suspected" -> tr("اشتباه ملوحة", "Suspected salinity")
                                     "no_visible_signs" -> tr("لا توجد علامات ظاهرة", "No visible signs")
+                                    else -> ""
+                                },
+                                when (plantingWizard.salinitySeverity) {
+                                    "moderate" -> tr("تحليل: ملوحة متوسطة", "Lab: moderate salinity")
+                                    "high" -> tr("تحليل: ملوحة عالية", "Lab: high salinity")
                                     else -> ""
                                 },
                                 when (plantingWizard.waterSource) {
@@ -5945,10 +5979,17 @@ class MainActivity : ComponentActivity() {
                                     "unknown" -> tr("غير معروف", "Unknown")
                                     else -> ""
                                 },
-                                plantingWizard.plantingDate
+                                plantingWizard.plantingMonth?.let { PlantingMonthCatalog.monthName(it, ar) }
+                                    ?: plantingWizard.plantingDate
                             ).filter(String::isNotBlank).joinToString(" • "),
                             style = MaterialTheme.typography.bodySmall
                         )
+                        if (PlantingGuidanceLogic.hasLabResult(plantingWizard)) {
+                            Text(
+                                "EC ${plantingWizard.salinityEc.ifBlank { "—" }} • TDS ${plantingWizard.salinityTds.ifBlank { "—" }} • pH ${plantingWizard.salinityPh}",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
                         plantingWizard.varieties.forEachIndexed { index, variety ->
                             val areas = plantingWizard.varietyAreas.takeIf {
                                 it.size == plantingWizard.varieties.size
@@ -5957,7 +5998,7 @@ class MainActivity : ComponentActivity() {
                                 plantingWizard.varieties.size
                             )
                             Text(
-                                "${index + 1}. $variety — ${fmt(areas[index], ar, 2)} ${tr("فدان", "feddan")}",
+                                "${index + 1}. ${displayVarietyName(id, variety, ar)} — ${fmt(areas[index], ar, 2)} ${tr("فدان", "feddan")}",
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
@@ -6207,24 +6248,15 @@ class MainActivity : ComponentActivity() {
             Text(tr("تعديل الخطة السنوية (12 شهر)", "Edit annual plan (12 months)"))
         }
 
-        if (list.isEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    tr("\u2705 لا يوجد رش مطلوب لهذا الشهر", "\u2705 No spray needed this month"),
-                    Modifier.padding(16.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-        }
-
         list.forEach { key(id, it.optString("en")) { SprayCard(id, c.getString("icon"), it, farm, ar, low) } }
+        MonthlyCarePanel(
+            cropId = id,
+            month = month,
+            arabic = ar,
+            savedTasks = list.map { it.optString(if (ar) "ar" else "en") }.filter(String::isNotBlank),
+            salinitySeverity = plantingWizard.salinitySeverity,
+            salinityConcern = plantingWizard.salinity
+        )
 
         OutlinedButton(
             onClick = { full = !full },
@@ -6263,7 +6295,11 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                             if (items.isEmpty()) {
-                                Text(tr("لا يوجد رش", "No spray needed"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    tr("لا يوجد رش وقائي روتيني — ركّز على الري والتسميد والخدمة.", "No routine preventive spray — focus on irrigation, nutrition, and field service."),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             } else {
                                 items.forEach {
                                     val isDone = prefs().getBoolean("done_${today.get(Calendar.YEAR)}_${id}_${m}_${it.optString("en")}", false)
@@ -6271,6 +6307,14 @@ class MainActivity : ComponentActivity() {
                                     Text("\u2022 ${it.optString(lang())} $mark", style = MaterialTheme.typography.bodySmall)
                                 }
                             }
+                            MonthlyCarePanel(
+                                cropId = id,
+                                month = m,
+                                arabic = ar,
+                                savedTasks = items.map { it.optString(if (ar) "ar" else "en") }.filter(String::isNotBlank),
+                                salinitySeverity = plantingWizard.salinitySeverity,
+                                salinityConcern = plantingWizard.salinity
+                            )
                         }
                     }
                 }

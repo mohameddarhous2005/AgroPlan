@@ -554,27 +554,41 @@ data class PlantingWizardState(
     val soilType: String = "",
     val drainage: String = "",
     val salinity: String = "",
+    val salinityEc: String = "",
+    val salinityTds: String = "",
+    val salinityPh: String = "",
+    val salinitySeverity: String = "unknown",
+    val regionalEstimate: String = "not_requested",
+    val salinityResponsibilityConfirmed: Boolean = false,
     val waterSource: String = "",
     val plantingDate: String = "",
+    val plantingMonth: Int? = null,
     val varieties: List<String> = emptyList(),
     val varietyAreas: List<Double> = emptyList(),
+    val customVarietyNotes: Map<String, String> = emptyMap(),
+    val suitabilityOverrideConfirmed: Boolean = false,
     val progress: Set<Int> = emptySet()
 )
 
 object PlantingWizardLogic {
-    const val STEP_COUNT = 6
+    const val STEP_COUNT = 7
 
-    fun canAdvance(state: PlantingWizardState): Boolean = when (state.step) {
+    fun canAdvance(state: PlantingWizardState, cropId: String = ""): Boolean = when (state.step) {
         0 -> state.areaFeddan != null && state.areaFeddan > 0
         1 -> state.soilType.isNotBlank()
         2 -> state.drainage.isNotBlank()
-        3 -> state.salinity.isNotBlank()
+        3 -> state.salinity.isNotBlank() &&
+            (!PlantingGuidanceLogic.requiresLabTest(cropId) ||
+                PlantingGuidanceLogic.hasLabResult(state) ||
+                state.salinityResponsibilityConfirmed)
         4 -> state.waterSource.isNotBlank()
-        5 -> state.plantingDate.isNotBlank() && state.varieties.isNotEmpty() &&
+        5 -> state.plantingMonth?.let { it in 1..12 } == true && state.varieties.isNotEmpty() &&
             state.varietyAreas.size == state.varieties.size &&
             state.varietyAreas.all { it.isFinite() && it > 0.0 } &&
             state.areaFeddan != null &&
             kotlin.math.abs(state.varietyAreas.sum() - state.areaFeddan) <= 0.01
+        6 -> SuitabilityLogic.evaluate(cropId, state).status == SuitabilityStatus.SUITABLE ||
+            state.suitabilityOverrideConfirmed
         else -> false
     }
 
@@ -587,8 +601,46 @@ object PlantingWizardLogic {
         }
     }
 
+    fun adjustAreaShare(totalArea: Double, currentAreas: List<Double>, index: Int, share: Float): List<Double> {
+        require(totalArea.isFinite() && totalArea > 0)
+        require(currentAreas.isNotEmpty() && index in currentAreas.indices)
+        if (currentAreas.size == 1) return listOf(totalArea)
+        val minimumShare = 0.01
+        val maximumShare = 1.0 - minimumShare * (currentAreas.size - 1)
+        val targetShare = share.toDouble().coerceIn(minimumShare, maximumShare)
+        val remainder = (1.0 - targetShare).coerceAtLeast(0.0)
+        val otherIndices = currentAreas.indices.filter { it != index }
+        val oldOtherTotal = otherIndices.sumOf { currentAreas[it].coerceAtLeast(0.0) }
+        val output = currentAreas.indices.map { item ->
+            when {
+                item == index -> totalArea * targetShare
+                oldOtherTotal > 0.0 -> totalArea * remainder *
+                    currentAreas[item].coerceAtLeast(0.0) / oldOtherTotal
+                else -> totalArea * remainder / otherIndices.size
+            }
+        }.toMutableList()
+        output[output.lastIndex] = totalArea - output.dropLast(1).sum()
+        return output
+    }
+
+    fun addVariety(state: PlantingWizardState, name: String): PlantingWizardState {
+        val cleanName = name.trim().take(80)
+        if (cleanName.isBlank() || state.varieties.any { it.equals(cleanName, ignoreCase = true) } ||
+            state.varieties.size >= 20
+        ) return state
+        val varieties = state.varieties + cleanName
+        val areas = state.areaFeddan?.takeIf { it > 0.0 }
+            ?.let { allocateArea(it, varieties.size) }.orEmpty()
+        return state.copy(varieties = varieties, varietyAreas = areas)
+    }
+
     fun save(context: Context, cropId: String, state: PlantingWizardState) {
         require(cropId.matches(Regex("[A-Za-z0-9_-]{1,80}")))
+        val notes = JSONObject().apply {
+            state.customVarietyNotes.forEach { (name, note) ->
+                put(name.take(80), note.take(1200))
+            }
+        }
         context.prefs().edit().putString(
             "plant_wizard_$cropId",
             JSONObject()
@@ -597,10 +649,19 @@ object PlantingWizardLogic {
                 .put("soilType", state.soilType)
                 .put("drainage", state.drainage)
                 .put("salinity", state.salinity)
+                .put("salinityEc", state.salinityEc)
+                .put("salinityTds", state.salinityTds)
+                .put("salinityPh", state.salinityPh)
+                .put("salinitySeverity", state.salinitySeverity)
+                .put("regionalEstimate", state.regionalEstimate)
+                .put("salinityResponsibilityConfirmed", state.salinityResponsibilityConfirmed)
                 .put("waterSource", state.waterSource)
                 .put("plantingDate", state.plantingDate)
+                .put("plantingMonth", state.plantingMonth ?: JSONObject.NULL)
                 .put("varieties", JSONArray(state.varieties))
                 .put("varietyAreas", JSONArray(state.varietyAreas))
+                .put("customVarietyNotes", notes)
+                .put("suitabilityOverrideConfirmed", state.suitabilityOverrideConfirmed)
                 .put("progress", JSONArray(state.progress.sorted()))
                 .toString()
         ).apply()
@@ -609,10 +670,12 @@ object PlantingWizardLogic {
     fun load(context: Context, cropId: String): PlantingWizardState {
         val raw = context.prefs().getString("plant_wizard_$cropId", null) ?: return PlantingWizardState()
         val row = JSONObject(raw)
+        val legacyPlantingDate = row.optString("plantingDate")
         val area = row.optDouble("areaFeddan", Double.NaN).takeIf { it.isFinite() }
         val varieties = row.optJSONArray("varieties") ?: JSONArray()
         val areas = row.optJSONArray("varietyAreas") ?: JSONArray()
         val progress = row.optJSONArray("progress") ?: JSONArray()
+        val notes = row.optJSONObject("customVarietyNotes") ?: JSONObject()
         val varietyNames = (0 until varieties.length())
             .mapNotNull { varieties.optString(it).takeIf(String::isNotBlank) }
         val savedAreas = (0 until areas.length()).mapNotNull { index ->
@@ -624,11 +687,22 @@ object PlantingWizardLogic {
             soilType = row.optString("soilType"),
             drainage = row.optString("drainage"),
             salinity = row.optString("salinity"),
+            salinityEc = row.optString("salinityEc"),
+            salinityTds = row.optString("salinityTds"),
+            salinityPh = row.optString("salinityPh"),
+            salinitySeverity = row.optString("salinitySeverity", "unknown"),
+            regionalEstimate = row.optString("regionalEstimate", "not_requested"),
+            salinityResponsibilityConfirmed = row.optBoolean("salinityResponsibilityConfirmed", false),
             waterSource = row.optString("waterSource"),
-            plantingDate = row.optString("plantingDate"),
+            plantingDate = legacyPlantingDate,
+            plantingMonth = row.optInt("plantingMonth", -1).takeIf { it in 1..12 }
+                ?: PlantingMonthCatalog.parseLegacyMonth(legacyPlantingDate),
             varieties = varietyNames,
-            varietyAreas = if (savedAreas.size == varietyNames.size) savedAreas
+            varietyAreas = if (varietyNames.isEmpty()) emptyList()
+            else if (savedAreas.size == varietyNames.size) savedAreas
             else area?.takeIf { it > 0 }?.let { allocateArea(it, varietyNames.size.coerceIn(1, 20)) }.orEmpty(),
+            customVarietyNotes = notes.keys().asSequence().associateWith { notes.optString(it).take(1200) },
+            suitabilityOverrideConfirmed = row.optBoolean("suitabilityOverrideConfirmed", false),
             progress = (0 until progress.length()).mapNotNull { progress.optInt(it, -1).takeIf { value -> value >= 0 } }.toSet()
         )
     }
