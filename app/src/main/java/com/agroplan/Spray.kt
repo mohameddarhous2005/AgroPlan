@@ -609,7 +609,7 @@ private fun Products(uid: String, name: String, ai: String, t: JSONObject, farm:
     var diy by remember(uid) { mutableStateOf(prefs.getBoolean("diy_$uid", false)) }
     var chosen by remember(uid) { mutableStateOf(prefs.getString("tier_$uid", null)) }
     var open by remember(uid) { mutableStateOf(true) }
-    val tiers = t.optJSONObject("tiers")
+    val availableTiers = t.optJSONObject("tiers")
     if (t.optBoolean("treatmentUnverified", false)) {
         Text(
             tr(
@@ -619,7 +619,7 @@ private fun Products(uid: String, name: String, ai: String, t: JSONObject, farm:
             color = Color(0xFFD97706),
             style = MaterialTheme.typography.labelSmall
         )
-        val labelProduct = tiers?.optJSONObject("label") ?: return
+        val labelProduct = availableTiers?.optJSONObject("label") ?: return
         key("${uid}_label") {
             ProductBox("${uid}_label", name, ai, labelProduct, farm, ar)
         }
@@ -641,7 +641,7 @@ private fun Products(uid: String, name: String, ai: String, t: JSONObject, farm:
         parts.forEachIndexed { i, p -> ProductBox("${uid}_diy$i", name, ai, p, farm, ar) }
         return
     }
-    val tiers = tiers ?: return
+    val tiers = availableTiers ?: return
     val current = chosen ?: if (low) "budget" else "mid"
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("best" to tr("أفضل", "Best"), "mid" to tr("متوسط", "Mid"), "budget" to tr("اقتصادي", "Budget")).forEach { (id, label) ->

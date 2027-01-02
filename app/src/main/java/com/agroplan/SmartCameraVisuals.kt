@@ -335,7 +335,7 @@ fun cropFindingRegionFromFile(path: String, finding: DiagnosisFinding): Bitmap? 
             Rect(left, top, left + side, top + side)
         }
         var sample = 1
-        while (side / sample > 640) sample *= 2
+        while (max(rect.width(), rect.height()) / sample > 640) sample *= 2
         val decoder = BitmapRegionDecoder.newInstance(path, false) ?: return null
         val cropped = try {
             decoder.decodeRegion(rect, BitmapFactory.Options().apply { inSampleSize = sample })
