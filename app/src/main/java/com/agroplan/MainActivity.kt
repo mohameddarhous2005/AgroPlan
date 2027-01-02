@@ -3724,7 +3724,11 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxWidth(),
                             onClick = { runVisionAnalysis() }
                         ) {
-                            Text(if (aiBusy) tr("جارٍ تحليل الصور...", "Analyzing...") else tr("\u2728 تحليل ذكي (${photosToSend.size} صور)", "\u2728 Analyze (${photosToSend.size})"))
+                            Text(
+                                if (aiBusy) tr("جارٍ تحليل الصور...", "Analyzing...")
+                                else tr("\u2728 تحليل ذكي (${photosToSend.size} صور)", "\u2728 Analyze (${photosToSend.size})"),
+                                style = MaterialTheme.typography.titleLarge.copy(fontFamily = AgroReadexPro)
+                            )
                         }
 
                         AiExternalShareRow(
@@ -3765,8 +3769,15 @@ class MainActivity : ComponentActivity() {
                         if (aiAnswer.isNotBlank()) {
                             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1B5E3F).copy(alpha = 0.14f))) {
                                 Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(tr("النتيجة (عبر $aiProvider) • سجل الصور لمدة 7 أيام:", "Result ($aiProvider) • photos kept for 7 days:"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-                                    Text(aiAnswer, style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        tr("النتيجة (عبر $aiProvider) • سجل الصور لمدة 7 أيام:", "Result ($aiProvider) • photos kept for 7 days:"),
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = AgroReadexPro)
+                                    )
+                                    Text(
+                                        aiAnswer,
+                                        style = MaterialTheme.typography.bodyLarge.copy(fontFamily = AgroReadexPro)
+                                    )
                                     structuredDiagnosis?.let { diagnosis ->
                                         val findings = diagnosis.findings
                                         if (mode == 0) {
@@ -3834,7 +3845,11 @@ class MainActivity : ComponentActivity() {
                                                     )
                                                 ) {
                                                     Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                        Text("${index + 1}. ${finding.label}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                                                        Text(
+                                                            "${index + 1}. ${finding.label}",
+                                                            fontWeight = FontWeight.Bold,
+                                                            style = MaterialTheme.typography.titleSmall.copy(fontFamily = AgroReadexPro)
+                                                        )
                                                         if (finding.x != null && finding.y != null) {
                                                             val originalPath = treePhotoPaths.firstOrNull()?.takeIf(String::isNotBlank)
                                                             val crop = remember(originalPath, photosToSend.firstOrNull(), finding.x, finding.y) {

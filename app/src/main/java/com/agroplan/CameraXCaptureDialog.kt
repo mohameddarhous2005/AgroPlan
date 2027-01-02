@@ -253,7 +253,7 @@ fun CameraXCaptureDialog(
                             else -> "قرّب شوية"
                         },
                         color = Color.White,
-                        style = MaterialTheme.typography.titleLarge
+                        style = MaterialTheme.typography.headlineSmall.copy(fontFamily = AgroReadexPro)
                     )
                     IconButton(enabled = !captureBusy, onClick = onDismiss) {
                         Icon(Icons.Default.Close, contentDescription = "إغلاق الكاميرا", tint = Color.White)
@@ -262,7 +262,8 @@ fun CameraXCaptureDialog(
                 Text(
                     if (outputMegapixels > 0f) "أعلى دقة JPEG متاحة: ${"%.1f".format(outputMegapixels)} MP"
                     else "جارٍ اختيار أعلى دقة متاحة",
-                    color = Color.White
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = AgroReadexPro)
                 )
                 if (cameraError.isNotBlank()) Text(cameraError, color = Color(0xFFFFB4AB))
             }
@@ -279,8 +280,9 @@ fun CameraXCaptureDialog(
                         outputFile.parentFile?.let { if (!it.exists()) it.mkdirs() }
                         outputFile.delete()
                         if (!sharpFrame) {
-                        cameraError = "الصورة غير ثابتة أو غير واضحة؛ ثبّت إيدك وقرّب شوية ثم حاول تاني."
-                        return@Button
+                            captureBusy = false
+                            cameraError = "الصورة غير ثابتة أو غير واضحة؛ ثبّت إيدك وقرّب شوية ثم حاول تاني."
+                            return@Button
                         }
                         val options = ImageCapture.OutputFileOptions.Builder(outputFile).build()
                         capture.takePicture(

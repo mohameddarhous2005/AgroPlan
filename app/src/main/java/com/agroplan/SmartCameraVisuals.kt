@@ -187,6 +187,7 @@ fun FindingImageOverlay(
                         finding.label,
                         modifier = Modifier.size(width = 116.dp, height = 28.dp),
                         color = Color.White,
+                        style = androidx.compose.material3.MaterialTheme.typography.labelLarge.copy(fontFamily = AgroReadexPro),
                         maxLines = 1
                     )
                 }
@@ -286,7 +287,7 @@ fun CameraAnalysisDialog(
                     statuses[statusIndex],
                     modifier = Modifier.background(Color.Transparent).fillMaxWidth(),
                     color = Color.White,
-                    style = androidx.compose.material3.MaterialTheme.typography.titleLarge
+                    style = androidx.compose.material3.MaterialTheme.typography.headlineSmall.copy(fontFamily = AgroReadexPro)
                 )
             }
         }

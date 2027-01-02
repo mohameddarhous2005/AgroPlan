@@ -35,7 +35,7 @@ Ids: orange, mandarin, mango, banana. Data is NOT agronomist-reviewed.
 - [x] Arabic RTL / English, 4 crop blocks, varieties, mature/young, low budget, dark/light
 - [x] Online AI diagnosis/consultation learning; offline learned-case then disease-library fallback
 - [x] AI key auto-detection and health checks for Gemini, OpenRouter, OpenAI, Anthropic, Groq, Hugging Face, and custom OpenAI-compatible endpoints, with provider/model fallback
-- [x] CameraX fullscreen capture with best available JPEG resolution, guarded HDR/Night extensions, focus/zoom, Arabic hints, and saveable private-image paths
+- [x] CameraX fullscreen capture with best available JPEG resolution, guarded HDR/Night extensions, focus/zoom, Arabic hints, saveable private-image paths, and bundled Readex Pro typography (SIL OFL license in assets)
 - [x] Two-stage camera analysis, EXIF-aware original-image crops and non-mirrored LTR overlays; uncertain diagnoses cannot supply treatments or dosages
 - [x] Follow-up notification after 7 days; mango warning on mandarin
 - [x] Phase 1: current-month timeline, full plan, card order Reason > Expected > Active
