@@ -298,7 +298,11 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(icon, modifier = Modifier.scale(arrowScale))
+                            AgroGlyph(
+                                agroGlyphTypeFromLegacy(icon),
+                                modifier = Modifier.scale(arrowScale),
+                                iconSize = 28.dp
+                            )
                             Text(tr("طريقة التحضير والرش (خطوة بخطوة)", "How to mix & spray (step-by-step)"), fontWeight = FontWeight.Bold)
                         }
                         Icon(if (showHowTo) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, contentDescription = null)

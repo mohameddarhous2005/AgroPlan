@@ -3,6 +3,7 @@ package com.agroplan
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.staticCompositionLocalOf
+import java.time.LocalDate
 import kotlin.math.roundToInt
 
 enum class PerformanceMode(val storedValue: String) {
@@ -33,15 +34,76 @@ enum class ThemeMode(val storedValue: String) {
     }
 }
 
+enum class VisualExperienceMode(val storedValue: String) {
+    STANDARD("standard"),
+    FOUR_SEASONS("four_seasons"),
+    LIVE_SKY("live_sky"),
+    AERIAL_FARM("aerial_farm"),
+    NEON_GARDEN("neon_garden"),
+    WARM_HARVEST("warm_harvest");
+
+    companion object {
+        fun fromStoredValue(value: String?): VisualExperienceMode =
+            entries.firstOrNull { it.storedValue == value } ?: STANDARD
+    }
+}
+
+enum class SeasonPreview(val storedValue: String) {
+    AUTO("auto"),
+    SPRING("spring"),
+    SUMMER("summer"),
+    AUTUMN("autumn"),
+    WINTER("winter");
+
+    companion object {
+        fun fromStoredValue(value: String?): SeasonPreview =
+            entries.firstOrNull { it.storedValue == value } ?: AUTO
+    }
+}
+
+enum class FarmSeason { SPRING, SUMMER, AUTUMN, WINTER }
+
+object FarmSeasonLogic {
+    fun season(date: LocalDate, latitude: Double, preview: SeasonPreview): FarmSeason {
+        when (preview) {
+            SeasonPreview.SPRING -> return FarmSeason.SPRING
+            SeasonPreview.SUMMER -> return FarmSeason.SUMMER
+            SeasonPreview.AUTUMN -> return FarmSeason.AUTUMN
+            SeasonPreview.WINTER -> return FarmSeason.WINTER
+            SeasonPreview.AUTO -> Unit
+        }
+        val northernSeason = when (date.monthValue) {
+            3, 4, 5 -> FarmSeason.SPRING
+            6, 7, 8 -> FarmSeason.SUMMER
+            9, 10, 11 -> FarmSeason.AUTUMN
+            else -> FarmSeason.WINTER
+        }
+        if (latitude >= 0.0) return northernSeason
+        return when (northernSeason) {
+            FarmSeason.SPRING -> FarmSeason.AUTUMN
+            FarmSeason.SUMMER -> FarmSeason.WINTER
+            FarmSeason.AUTUMN -> FarmSeason.SPRING
+            FarmSeason.WINTER -> FarmSeason.SUMMER
+        }
+    }
+}
+
 data class UiSettings(
     val performanceMode: PerformanceMode = PerformanceMode.BALANCED,
     val powerSaver: Boolean = false,
-    val themeMode: ThemeMode = ThemeMode.SYSTEM
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val experienceMode: VisualExperienceMode = VisualExperienceMode.STANDARD,
+    val seasonPreview: SeasonPreview = SeasonPreview.AUTO
 ) {
     fun visualProfile(): UiVisualProfile = UiVisualProfile(
-        animationsEnabled = performanceMode != PerformanceMode.LITE,
-        visualEffectsEnabled = performanceMode != PerformanceMode.LITE && !powerSaver,
-        heavyEffectsEnabled = performanceMode == PerformanceMode.ULTRA && !powerSaver,
+        animationsEnabled = performanceMode != PerformanceMode.LITE && !powerSaver,
+        visualEffectsEnabled = experienceMode != VisualExperienceMode.STANDARD &&
+            performanceMode != PerformanceMode.LITE && !powerSaver,
+        heavyEffectsEnabled = experienceMode in setOf(
+            VisualExperienceMode.FOUR_SEASONS,
+            VisualExperienceMode.LIVE_SKY,
+            VisualExperienceMode.NEON_GARDEN
+        ) && performanceMode == PerformanceMode.ULTRA && !powerSaver,
         animationDurationScale = when (performanceMode) {
             PerformanceMode.ULTRA -> 1f
             PerformanceMode.BALANCED -> 0.72f
@@ -76,13 +138,17 @@ internal class UiSettingsRepository(private val storage: UiSettingsStorage) {
     fun load(): UiSettings = UiSettings(
         performanceMode = PerformanceMode.fromStoredValue(storage.getString(KEY_PERFORMANCE_MODE)),
         powerSaver = storage.getBoolean(KEY_POWER_SAVER, false),
-        themeMode = ThemeMode.fromStoredValue(storage.getString(KEY_THEME_MODE))
+        themeMode = ThemeMode.fromStoredValue(storage.getString(KEY_THEME_MODE)),
+        experienceMode = VisualExperienceMode.fromStoredValue(storage.getString(KEY_EXPERIENCE_MODE)),
+        seasonPreview = SeasonPreview.fromStoredValue(storage.getString(KEY_SEASON_PREVIEW))
     )
 
     fun save(settings: UiSettings): UiSettings {
         storage.putString(KEY_PERFORMANCE_MODE, settings.performanceMode.storedValue)
         storage.putBoolean(KEY_POWER_SAVER, settings.powerSaver)
         storage.putString(KEY_THEME_MODE, settings.themeMode.storedValue)
+        storage.putString(KEY_EXPERIENCE_MODE, settings.experienceMode.storedValue)
+        storage.putString(KEY_SEASON_PREVIEW, settings.seasonPreview.storedValue)
         return settings
     }
 
@@ -93,6 +159,8 @@ internal class UiSettingsRepository(private val storage: UiSettingsStorage) {
         const val KEY_PERFORMANCE_MODE = "ui_performance_mode"
         const val KEY_POWER_SAVER = "ui_power_saver"
         const val KEY_THEME_MODE = "ui_theme_mode"
+        const val KEY_EXPERIENCE_MODE = "ui_experience_mode"
+        const val KEY_SEASON_PREVIEW = "ui_season_preview"
     }
 }
 

@@ -369,27 +369,27 @@ class WeatherAlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
         else PlotStore.inPlot(applicationContext, plotId) ?: return Result.success()
         return try {
             if (ctx.prefs().getBoolean("notifications_enabled", true)) {
-                val region = regionForId(ctx.prefs().getString("region_id", "sharqia") ?: "sharqia")
-                val forecast = withContext(Dispatchers.IO) { fetchWeatherForecast(region) }
+                val location = ctx.farmLocationOrLegacy()
+                val forecast = withContext(Dispatchers.IO) { fetchWeatherForecast(location) }
                 val day = forecast.days.first()
                 val ar = ctx.lang() == "ar"
                 val message = when {
                     day.high >= 38.0 -> if (ar) {
-                        "موجة حر في ${region.ar}: احمِ الشتلات والأشجار الصغيرة، وتجنب الرش وقت الذروة."
+                        "موجة حر في ${location.name}: احمِ الشتلات والأشجار الصغيرة، وتجنب الرش وقت الذروة."
                     } else {
-                        "Heat alert in ${region.en}: protect young plants and trees; avoid spraying in peak heat."
+                        "Heat alert near ${location.name}: protect young plants and trees; avoid spraying in peak heat."
                     }
                     day.low <= 4.0 -> if (ar) {
-                        "احتمال صقيع في ${region.ar}: احمِ الشتلات والأشجار الصغيرة وأجّل الرش."
+                        "احتمال صقيع في ${location.name}: احمِ الشتلات والأشجار الصغيرة وأجّل الرش."
                     } else {
-                        "Frost risk in ${region.en}: protect young plants and trees and postpone spraying."
+                        "Frost risk near ${location.name}: protect young plants and trees and postpone spraying."
                     }
                     else -> ""
                 }
                 if (message.isNotBlank()) {
                     sendSevereWeatherNotification(
                         ctx,
-                        "${region.id}_${day.date}",
+                        "farm_${location.latitude}_${location.longitude}_${day.date}",
                         if (ar) "تنبيه طقس للمزرعة" else "Farm weather alert",
                         message
                     )

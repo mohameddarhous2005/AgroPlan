@@ -38,7 +38,7 @@ fun EmptyPlotsState(arabic: Boolean, onAddPlot: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("🌱", style = MaterialTheme.typography.displayMedium)
+        AgroGlyph(AgroGlyphType.CROP, iconSize = 58.dp)
         Text(
             if (arabic) "لسه ما أضفتش أرض للمزرعة" else "No farm plots added yet",
             style = MaterialTheme.typography.titleLarge,
@@ -50,7 +50,7 @@ fun EmptyPlotsState(arabic: Boolean, onAddPlot: () -> Unit) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        FloatingActionButton(onClick = onAddPlot, shape = RoundedCornerShape(18.dp)) {
+        FloatingActionButton(onClick = onAddPlot, shape = experienceCardShape(18.dp)) {
             Icon(Icons.Default.Add, contentDescription = if (arabic) "إضافة أول أرض" else "Add first plot")
         }
     }
@@ -66,6 +66,7 @@ fun PlotSwitcher(
     val active = plots.firstOrNull { it.id == activePlotId } ?: return
     Card(
         modifier = Modifier.fillMaxWidth(),
+        shape = experienceCardShape(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
     ) {
         Row(
@@ -73,6 +74,7 @@ fun PlotSwitcher(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
+            AgroGlyph(AgroGlyphType.LOCATION, iconSize = 30.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(if (arabic) "الأرض الحالية" else "Current plot", style = MaterialTheme.typography.labelSmall)
                 Text(active.displayName(arabic), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)

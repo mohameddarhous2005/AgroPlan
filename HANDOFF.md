@@ -6,6 +6,9 @@ Single module `app`, package `com.agroplan`.
 - `.../PlotNotebook.kt` and `.../PlotStore.kt`: versioned plot notebook, legacy preference migration, and plot-scoped farm preferences
 - `.../PlotComponents.kt`: bilingual empty state and plot create/switch/rename/delete UI
 - `.../UiSettings.kt`: persisted performance, power-saver, and theme settings with a live Compose visual profile
+- `.../AgroVisuals.kt`: shared locally drawn animated farm glyphs, wordmark, adaptive six-mode palettes/shapes, and seasonal scenes
+- `.../FarmLocation.kt` / `.../FarmLocationPickerDialog.kt`: validated plot-scoped coordinates, OpenStreetMap/Leaflet picker, Nominatim search, and tap-triggered GPS
+- `.../AppLanguage.kt` / `.../AppTour.kt`: per-app Arabic/English locale selection and persistent tour navigation state
 - `.../Spray.kt`: top farm card, spray card, tier/DIY boxes, risk animations
 - `.../Calc.kt`: pure dose math and Arabic digits
 - `.../FollowUp.kt`: WorkManager follow-up, power-aware plan review/weather polling, and official-feed refresh
@@ -23,7 +26,7 @@ Single module `app`, package `com.agroplan`.
 ## Build
 Workflow `.github/workflows/build-apk.yml`: keep the repo's copy; never re-add `setup-android@v3`.
 JDK 17, Gradle 8.7, AGP 8.5.2, Kotlin 2.0.20, compileSdk/targetSdk 34, minSdk 26.
-Deps: compose-bom 2024.09.00 (material3, material-icons-core), activity-compose 1.9.2, work-runtime-ktx 2.9.1, compose animation, AndroidX Core, ExifInterface, CameraX 1.4.2, lifecycle-runtime-compose 2.8.6, JUnit 4.13.2 for local unit tests. Permissions: CAMERA, POST_NOTIFICATIONS.
+Deps: compose-bom 2024.09.00 (material3, material-icons-core), activity-compose 1.9.2, work-runtime-ktx 2.9.1, compose animation, AndroidX Core, ExifInterface, CameraX 1.4.2, lifecycle-runtime-compose 2.8.6, JUnit 4.13.2 for local unit tests. Permissions: CAMERA, POST_NOTIFICATIONS, and coarse/fine location requested only when the user taps GPS.
 
 ## plans.json
 Array of `{id, ar, en, icon, varieties:["ar|en"], plan:[entry], extras:[entry + variety]}`.
@@ -47,7 +50,7 @@ Ids: orange, mandarin, mango, banana. Data is NOT agronomist-reviewed.
 - [x] Five Arabic bottom tabs for home, crops/plans, weather/spray, smart camera, and farm log
 - [x] Phase 2: clean zero-plot first run; bilingual plot notebook with isolated plot records and legacy farm-data migration
 - [x] Phase 3: live Ultra/Balanced/Lite and Power Saver controls; system/dark-glow/high-contrast-light themes
-- [x] Open-Meteo five-day forecast and hourly rain/wind/heat spray guidance for the configured Egyptian region
+- [x] Open-Meteo five-day forecast and hourly rain/wind/heat spray guidance for each plot's saved global coordinates and forecast-local timezone
 - [x] Seasonal crop plans saved to home; power-aware 14/30-day plan reviews and 6/12-hour weather checks; toggleable notifications
 - [x] Farm log and existing crop/tree plans retained
 - [x] Phase 4: crop-specific plan entries restored from the bundled plan history; unreviewed active ingredients are labeled as such, while placeholder products/doses/prices are stripped and calculations require product-label inputs
@@ -60,11 +63,15 @@ Ids: orange, mandarin, mango, banana. Data is NOT agronomist-reviewed.
 - [x] Phase 5: per-plot learning from field/spray outcomes; unverified treatment details are excluded from AI context and legacy AI treatment proposals cannot be approved
 - [x] Phase 5: structured market and spray cards; AI output fields containing medicine, pesticide, dosage, or PHI language are withheld
 - [x] Phase 5: persisted six-step planting wizard with editable custom varieties and area allocations; spacing and seedling counts are not invented
+- [x] Phase 6: per-plot validated global location with interactive OSM map pin, Nominatim place search, optional GPS, legacy Egypt-coordinate fallback, and worldwide forecast/worker context
+- [x] Phase 6: adaptive launcher icon, localized app label/per-app Arabic-English locale, Readex Pro wordmark, reusable custom glyphs, and LTR weather metrics
+- [x] Phase 6: six persistently switchable visual experiences, hemisphere-aware seasonal scenes/manual previews, immediate motion transitions, and Power Saver motion/background override
+- [x] Phase 6: first-run tour is shown without plots or demo data; spotlight targets real sections and persists Back/Next/Skip-section/Finish state
 
 ## Rules
 AI requests try online providers first; when unavailable, search learned cases and then the bundled disease library. Never invent mixes, doses, prices or PHI. Output only changed files; update this file after each phase.
 
-AI routing uses Gemini (`gemini-2.5-flash` / `gemini-2.5-flash-lite`) and OpenRouter `:free` models with automatic provider fallback. Do not add GitHub Models. The default weather region is 10th of Ramadan / Sharqia; no GPS location is used.
+AI routing uses Gemini (`gemini-2.5-flash` / `gemini-2.5-flash-lite`) and OpenRouter `:free` models with automatic provider fallback. Do not add GitHub Models. New plots retain the existing 10th of Ramadan / Sharqia coordinates until a user searches, taps the map, or opts into GPS.
 
 ## Phase 4 audit and safety decisions
 - Phase 1 signing configuration and CI keystore setup were present. The API-key sanitizer was extended for all newly supported providers and remains applied to local backup/Drive export paths. Camera images are copied into private storage; Smart Camera capture paths and image-path lists now survive recreation/process restoration.
@@ -83,6 +90,16 @@ AI routing uses Gemini (`gemini-2.5-flash` / `gemini-2.5-flash-lite`) and OpenRo
 - Imported "official" alerts are demoted to manual/unverified reports; locally saved official alerts additionally require a registered source identity, official HTTPS host, and a verification timestamp.
 - Added a six-step per-plot planting wizard for area, soil, drainage, salinity, water source, date, varieties, and manual area allocations. Its arithmetic allocation is not a planting-density recommendation; verified spacing/depth remains unavailable until an eligible reviewed source is supplied.
 - Added focused tests for trusted HTTPS host checks, active-plot feed filtering, treatment provenance, recommendation/spray-card filtering, custom area allocations, plot-scoped Phase 5 preference keys, alert source/import gating, and safe legacy learning migration. The checkout has no Gradle wrapper or installed Gradle command; use the GitHub workflow's Gradle 8.7 test/build steps to validate.
+
+## Phase 6 QA checklist
+- Confirm fresh install has no plots or crop demo data; dismiss the tour, add a plot, and verify its name and location are saved independently from a second plot.
+- Select a worldwide map location, search a place, and test GPS only after tapping its action; deny the permission and confirm map/search remain available. Check old saved `region_id` values still fall back to the matching Egyptian coordinates.
+- Confirm the home forecast and scheduled weather worker use saved coordinates, and spray windows use the forecast's local timezone.
+- Cycle all six visual modes, seasons/hemisphere previews, Ultra/Balanced/Lite, Power Saver, and all three themes without recreating the activity; confirm Power Saver stops motion and still retains settings/data.
+- Test Arabic/English app names and per-app language settings on Android 13+, then verify RTL text and left-to-right weather values.
+- Start the tour with zero plots, navigate Back/Next/Skip section through each spotlight, finish, relaunch, and verify completion persists; replay it from Settings.
+- Verify adaptive launcher icon on Android 8+, high-contrast light and dark/glow readability, and map/forecast fallback when offline.
+- Unit tests cover location validation/storage/fallback, hemisphere seasons and manual preview, locale tags, tour state, and existing UI preference persistence. This checkout does not include `gradlew` and no system Gradle executable is available; CI is the build/test authority.
 
 ## Resume here
 1. Use the latest GitHub Actions run to confirm `:app:testDebugUnitTest` and `:app:assembleDebug`; local Gradle is unavailable in this checkout.

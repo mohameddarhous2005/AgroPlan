@@ -89,6 +89,7 @@ object PlotNotebookMigration {
     private val metadataOnlyKeys = setOf(
         "photo_history_cleanup_error",
         "region_id",
+        FarmLocation.PREFERENCE_KEY,
         "w_temp",
         "w_wind",
         "w_rain",

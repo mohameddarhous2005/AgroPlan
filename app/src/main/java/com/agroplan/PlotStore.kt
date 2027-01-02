@@ -32,6 +32,7 @@ internal fun isPlotScopedPreference(key: String): Boolean =
         "weather_notices_v1",
         "photo_history_cleanup_error",
         "region_id",
+        FarmLocation.PREFERENCE_KEY,
         "w_temp",
         "w_wind",
         "w_rain"
@@ -148,7 +149,8 @@ object PlotStore {
         val plot = notebook.create(nameAr, nameEn)
         if (wasEmpty) {
             val oldSettings = preferences.all.filterKeys {
-                it == "region_id" || it == "w_temp" || it == "w_wind" ||
+                it == "region_id" || it == FarmLocation.PREFERENCE_KEY ||
+                    it == "w_temp" || it == "w_wind" ||
                     it == "w_rain" || it.startsWith("weather_alert_")
             }
             val editor = preferences.edit()

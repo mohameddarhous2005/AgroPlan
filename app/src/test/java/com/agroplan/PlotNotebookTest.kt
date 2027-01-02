@@ -21,6 +21,7 @@ class PlotNotebookTest {
         val emptyLegacyData = mapOf(
             "custom_crops_v1" to "[]",
             "region_id" to "sharqia",
+            FarmLocation.PREFERENCE_KEY to FarmLocation.defaultEgypt().toJson(),
             "plan_review_due_at" to 123L
         )
         val savedLegacyData = mapOf("custom_crops_v1" to """[{"id":"old_crop"}]""")

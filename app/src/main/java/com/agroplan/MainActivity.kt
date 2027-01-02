@@ -2,6 +2,7 @@ package com.agroplan
 
 import android.Manifest
 import android.app.Activity
+import android.app.LocaleManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,6 +13,7 @@ import android.graphics.Matrix
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.LocaleList
 import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -22,7 +24,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.IntentSenderRequest
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -43,17 +45,29 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import com.google.android.gms.auth.api.identity.Identity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -73,7 +87,14 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
-fun Context.lang() = prefs().getString("lang", "ar")!!
+fun Context.lang(): String {
+    val systemAppLanguage = if (Build.VERSION.SDK_INT >= 33) {
+        getSystemService(LocaleManager::class.java).applicationLocales.toLanguageTags()
+    } else ""
+    val preferredLanguage = systemAppLanguage.takeIf { it.isNotBlank() }
+        ?: prefs().getString("lang", "ar")
+    return AppLanguage.fromTag(preferredLanguage).tag
+}
 fun Context.localized(): Context {
     val c = Configuration(resources.configuration)
     c.setLocale(Locale(lang())); c.setLayoutDirection(Locale(lang()))
@@ -191,16 +212,24 @@ data class ForecastDay(
     val avgHumidity: Double
 )
 
-data class WeatherForecast(val days: List<ForecastDay>, val hours: List<ForecastHour>)
+data class WeatherForecast(
+    val days: List<ForecastDay>,
+    val hours: List<ForecastHour>,
+    val timeZone: String = "Africa/Cairo"
+)
 
 fun regionForId(id: String): Region = regions.firstOrNull { it.id == id } ?: regions.first()
 
 fun fetchWeatherForecast(region: Region): WeatherForecast {
+    return fetchWeatherForecast(region.toFarmLocation())
+}
+
+fun fetchWeatherForecast(location: FarmLocation): WeatherForecast {
     val url = URL(
-        "https://api.open-meteo.com/v1/forecast?latitude=${region.lat}&longitude=${region.lon}" +
+        "https://api.open-meteo.com/v1/forecast?latitude=${location.latitude}&longitude=${location.longitude}" +
             "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
             "&hourly=precipitation_probability,wind_speed_10m,relative_humidity_2m,temperature_2m" +
-            "&forecast_days=5&timezone=Africa%2FCairo"
+            "&forecast_days=5&timezone=auto"
     )
     val connection = (url.openConnection() as HttpURLConnection).apply {
         requestMethod = "GET"
@@ -246,14 +275,19 @@ fun fetchWeatherForecast(region: Region): WeatherForecast {
         )
     }
     if (days.size != 5 || hours.isEmpty()) throw IOException("Forecast response is missing daily or hourly values")
-    return WeatherForecast(days, hours)
+    return WeatherForecast(days, hours, response.optString("timezone", "UTC").ifBlank { "UTC" })
 }
 
-private fun sprayWindowMessage(hours: List<ForecastHour>, ar: Boolean, forecastDate: String? = null): String {
-    val cairoNow = java.time.ZonedDateTime.now(java.time.ZoneId.of("Africa/Cairo"))
-    val today = cairoNow.toLocalDate().toString()
+private fun sprayWindowMessage(
+    hours: List<ForecastHour>,
+    ar: Boolean,
+    forecastDate: String? = null,
+    timeZone: String = "Africa/Cairo"
+): String {
+    val localNow = java.time.ZonedDateTime.now(java.time.ZoneId.of(timeZone))
+    val today = localNow.toLocalDate().toString()
     val targetDate = forecastDate ?: today
-    val firstHour = if (targetDate == today) cairoNow.hour else 0
+    val firstHour = if (targetDate == today) localNow.hour else 0
     val remaining = hours.filter { it.date == targetDate && it.hour >= firstHour }.sortedBy { it.hour }
     if (remaining.isEmpty()) {
         return if (ar) "لا تتوفر ساعات متبقية لليوم؛ راجع توقعات الغد." else "No remaining forecast hours today; check tomorrow's forecast."
@@ -778,6 +812,7 @@ class MainActivity : ComponentActivity() {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         } else true
         PlotStore.initialize(this)
+        initializePerAppLocale()
         cleanupOldScanLogs()
         prefs().edit().remove("ai_key_github").remove("ai_github_model").apply()
         schedulePlanReview(this)
@@ -796,20 +831,38 @@ class MainActivity : ComponentActivity() {
             } else {
                 AgroLightColors
             }
+
             CompositionLocalProvider(LocalUiSettings provides uiSettings) {
-                MaterialTheme(colorScheme = scheme) {
-                    App(
-                        uiSettings = uiSettings,
-                        onUiSettingsChange = { updated ->
-                            val oldPowerSaver = uiSettings.powerSaver
-                            uiSettings = repository.save(updated)
-                            if (oldPowerSaver != updated.powerSaver) {
-                                refreshPowerAwareSchedules(this@MainActivity)
+                MaterialTheme(
+                    colorScheme = scheme,
+                    shapes = experienceShapes(uiSettings.experienceMode)
+                ) {
+                    CompositionLocalProvider(
+                        androidx.compose.material3.LocalTextStyle provides MaterialTheme.typography.bodyLarge.copy(
+                            fontFamily = FontFamily(Font(R.font.readex_pro_regular))
+                        )
+                    ) {
+                        App(
+                            uiSettings = uiSettings,
+                            onUiSettingsChange = { updated ->
+                                val oldPowerSaver = uiSettings.powerSaver
+                                uiSettings = repository.save(updated)
+                                if (oldPowerSaver != updated.powerSaver) {
+                                    refreshPowerAwareSchedules(this@MainActivity)
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             }
+        }
+    }
+
+    private fun initializePerAppLocale() {
+        if (Build.VERSION.SDK_INT < 33) return
+        val manager = getSystemService(LocaleManager::class.java)
+        if (manager.applicationLocales.isEmpty) {
+            manager.applicationLocales = LocaleList.forLanguageTags(lang())
         }
     }
 
@@ -965,7 +1018,7 @@ class MainActivity : ComponentActivity() {
         return buildString {
             appendLine(if (ar) "تقرير AgroPlan للمزرعة" else "AgroPlan farm report")
             appendLine(if (ar) "تاريخ التقرير: ${AgroBrain.formatTime(System.currentTimeMillis())}" else "Report date: ${AgroBrain.formatTime(System.currentTimeMillis())}")
-            appendLine(if (ar) "الموقع: ${regionForId(prefs().getString("region_id", "sharqia") ?: "sharqia").ar}" else "Region: ${regionForId(prefs().getString("region_id", "sharqia") ?: "sharqia").en}")
+            appendLine(if (ar) "الموقع: ${farmLocation.name}" else "Location: ${farmLocation.name}")
             appendLine()
             appendLine(if (ar) "المحاصيل والأشجار المسجلة (${crops.size})" else "Registered crops and trees (${crops.size})")
             crops.forEach { crop -> appendLine("• ${crop.optString(if (ar) "ar" else "en")}") }
@@ -1114,7 +1167,8 @@ class MainActivity : ComponentActivity() {
         options: List<Pair<String, String>>,
         selectedKey: String,
         onSelect: (String) -> Unit,
-        modifier: Modifier = Modifier
+        modifier: Modifier = Modifier,
+        iconForKey: (String) -> String? = { null }
     ) {
         var expanded by remember { mutableStateOf(false) }
         val selectedLabel = options.firstOrNull { it.first == selectedKey }?.second ?: label
@@ -1130,6 +1184,9 @@ class MainActivity : ComponentActivity() {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    iconForKey(selectedKey)?.let { icon ->
+                        AgroGlyph(agroGlyphTypeFromLegacy(icon), iconSize = 24.dp)
+                    }
                     Text(
                         selectedLabel,
                         style = MaterialTheme.typography.labelMedium,
@@ -1145,11 +1202,14 @@ class MainActivity : ComponentActivity() {
                 options.forEach { (key, text) ->
                     DropdownMenuItem(
                         text = {
-                            Text(
-                                text,
-                                fontWeight = if (key == selectedKey) FontWeight.Bold else FontWeight.Normal,
-                                color = if (key == selectedKey) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                iconForKey(key)?.let { icon -> AgroGlyph(agroGlyphTypeFromLegacy(icon), iconSize = 24.dp) }
+                                Text(
+                                    text,
+                                    fontWeight = if (key == selectedKey) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (key == selectedKey) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         },
                         onClick = {
                             onSelect(key)
@@ -1239,19 +1299,43 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    fun CommandHero(crops: List<JSONObject>, regionId: String, onRegionChange: (Region) -> Unit, ledgerVersion: Int) {
+    fun CommandHero(crops: List<JSONObject>, location: FarmLocation, onLocationChange: (FarmLocation) -> Unit, ledgerVersion: Int) {
         val ar = lang() == "ar"
         val visualProfile = LocalUiSettings.current.visualProfile()
-        val region = regions.firstOrNull { it.id == regionId } ?: regions.first()
+        val activeUiSettings = LocalUiSettings.current
+        val experienceMode = if (activeUiSettings.powerSaver) {
+            VisualExperienceMode.STANDARD
+        } else activeUiSettings.experienceMode
+        val currentSeason = FarmSeasonLogic.season(java.time.LocalDate.now(), location.latitude, SeasonPreview.AUTO)
+        val heroColors = when (experienceMode) {
+            VisualExperienceMode.STANDARD -> listOf(Color(0xFF0A241A), Color(0xFF1B5E3F))
+            VisualExperienceMode.FOUR_SEASONS -> when (currentSeason) {
+                FarmSeason.SPRING -> listOf(Color(0xFF243A2D), Color(0xFF75615A))
+                FarmSeason.SUMMER -> listOf(Color(0xFF0A342B), Color(0xFF24745B))
+                FarmSeason.AUTUMN -> listOf(Color(0xFF49311F), Color(0xFF9A5C31))
+                FarmSeason.WINTER -> listOf(Color(0xFF283C4C), Color(0xFF56717D))
+            }
+            VisualExperienceMode.LIVE_SKY -> {
+                val isDark = LocalUiSettings.current.themeMode.isDark(isSystemInDarkTheme())
+                when {
+                    isDark && java.time.LocalTime.now().hour !in 6..19 -> listOf(Color(0xFF1D2744), Color(0xFF39506F))
+                    isDark -> listOf(Color(0xFF2A5360), Color(0xFF325A45))
+                    else -> listOf(Color(0xFF588AA1), Color(0xFF6E9B78))
+                }
+            }
+            VisualExperienceMode.AERIAL_FARM -> listOf(Color(0xFF315A3B), Color(0xFF658B48))
+            VisualExperienceMode.NEON_GARDEN -> listOf(Color(0xFF071A1B), Color(0xFF16483E))
+            VisualExperienceMode.WARM_HARVEST -> listOf(Color(0xFF593A28), Color(0xFFAB6B3E))
+        }
         var temp by remember(crops) { mutableStateOf(prefs().getString("w_temp", "")!!) }
         var wind by remember(crops) { mutableStateOf(prefs().getString("w_wind", "")!!) }
         var rain by remember(crops) { mutableStateOf(prefs().getString("w_rain", "")!!) }
-        var showRegionPicker by remember { mutableStateOf(false) }
+        var showLocationPicker by remember { mutableStateOf(false) }
 
-        LaunchedEffect(region.id) {
+        LaunchedEffect(location.latitude, location.longitude) {
             withContext(Dispatchers.IO) {
                 try {
-                    val json = JSONObject(URL("https://api.open-meteo.com/v1/forecast?latitude=${region.lat}&longitude=${region.lon}&current=temperature_2m,wind_speed_10m,precipitation").readText())
+                    val json = JSONObject(URL("https://api.open-meteo.com/v1/forecast?latitude=${location.latitude}&longitude=${location.longitude}&current=temperature_2m,wind_speed_10m,precipitation&timezone=auto").readText())
                     val cur = json.getJSONObject("current")
                     val t = cur.getDouble("temperature_2m").toInt().toString()
                     val w = cur.getDouble("wind_speed_10m").toInt().toString()
@@ -1298,38 +1382,23 @@ class MainActivity : ComponentActivity() {
             sum
         }
 
-        if (showRegionPicker) {
-            AlertDialog(
-                onDismissRequest = { showRegionPicker = false },
-                title = { Text(tr("اختر منطقة الأرض للطقس", "Select farm region for weather")) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        regions.forEach { r ->
-                            Surface(
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    onRegionChange(r)
-                                    showRegionPicker = false
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (r.id == region.id) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent
-                            ) {
-                                Text(tr(r.ar, r.en), Modifier.padding(12.dp), fontWeight = if (r.id == region.id) FontWeight.Bold else FontWeight.Normal)
-                            }
-                        }
-                    }
-                },
-                confirmButton = { TextButton({ showRegionPicker = false }) { Text(tr("إغلاق", "Close")) } }
+        if (showLocationPicker) {
+            FarmLocationPickerDialog(
+                initialLocation = location,
+                arabic = ar,
+                onSelect = onLocationChange,
+                onDismiss = { showLocationPicker = false }
             )
         }
 
         Box(
             Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(26.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF0A241A), Color(0xFF133B2A), Color(0xFF1B5E3F))))
-                .border(1.dp, Color(0xFF4ADE80).copy(alpha = 0.35f), RoundedCornerShape(26.dp))
+                .clip(experienceCardShape(26.dp))
+                .background(Brush.linearGradient(heroColors))
+                .border(1.dp, Color(0xFF4ADE80).copy(alpha = 0.35f), experienceCardShape(26.dp))
                 .padding(18.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1347,14 +1416,23 @@ class MainActivity : ComponentActivity() {
                     Surface(
                         color = Color.White.copy(alpha = 0.12f),
                         shape = RoundedCornerShape(50),
-                        modifier = Modifier.clickable { showRegionPicker = true }
+                        modifier = Modifier.clickable { showLocationPicker = true }
                     ) {
-                        Text(
-                            "\uD83D\uDCCD " + tr(region.ar, region.en),
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
+                        Row(
+                            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            AgroGlyph(AgroGlyphType.LOCATION, iconSize = 18.dp)
+                            Text(
+                                location.name,
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 170.dp)
+                            )
+                        }
                     }
                 }
 
@@ -1393,11 +1471,13 @@ class MainActivity : ComponentActivity() {
                             style = MaterialTheme.typography.bodyMedium
                         )
                         if (temp.isNotBlank()) {
-                            Text(
-                                "${digits(temp, ar)}\u00b0C | ${digits(wind, ar)} km/h",
-                                color = Color(0xFFD1FAE5),
-                                style = MaterialTheme.typography.labelMedium
-                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Text(
+                                    "${digits(temp, ar)}\u00b0C | ${digits(wind, ar)} km/h",
+                                    color = Color(0xFFD1FAE5),
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
                         }
                     }
                 }
@@ -1412,37 +1492,41 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun WeatherForecastCard(regionId: String, crops: List<JSONObject>, onRegionChange: (Region) -> Unit) {
+    private fun WeatherForecastCard(
+        location: FarmLocation,
+        crops: List<JSONObject>,
+        onLocationChange: (FarmLocation) -> Unit,
+        modifier: Modifier = Modifier
+    ) {
         val ctx = this@MainActivity
         val ar = lang() == "ar"
-        val region = regions.firstOrNull { it.id == regionId } ?: regions.first()
-        var forecast by remember(region.id) { mutableStateOf<WeatherForecast?>(null) }
-        var error by remember(region.id) { mutableStateOf("") }
-        var loading by remember(region.id) { mutableStateOf(false) }
-        var refresh by remember(region.id) { mutableIntStateOf(0) }
-        var showRegionPicker by remember { mutableStateOf(false) }
+        var forecast by remember(location.latitude, location.longitude) { mutableStateOf<WeatherForecast?>(null) }
+        var error by remember(location.latitude, location.longitude) { mutableStateOf("") }
+        var loading by remember(location.latitude, location.longitude) { mutableStateOf(false) }
+        var refresh by remember(location.latitude, location.longitude) { mutableIntStateOf(0) }
+        var showLocationPicker by remember { mutableStateOf(false) }
 
-        LaunchedEffect(region.id, refresh) {
+        LaunchedEffect(location.latitude, location.longitude, refresh) {
             loading = true
             error = ""
             try {
-                val loaded = withContext(Dispatchers.IO) { fetchWeatherForecast(region) }
+                val loaded = withContext(Dispatchers.IO) { fetchWeatherForecast(location) }
                 forecast = loaded
                 val day = loaded.days.first()
                 val arBody = when {
-                    day.high >= 38.0 -> "موجة حر في ${region.ar}: احمِ الشتلات وتجنب الرش وقت الذروة."
-                    day.low <= 4.0 -> "احتمال صقيع في ${region.ar}: احمِ الشتلات والأشجار الصغيرة وأجّل الرش."
+                    day.high >= 38.0 -> "موجة حر في ${location.name}: احمِ الشتلات وتجنب الرش وقت الذروة."
+                    day.low <= 4.0 -> "احتمال صقيع في ${location.name}: احمِ الشتلات والأشجار الصغيرة وأجّل الرش."
                     else -> ""
                 }
                 val enBody = when {
-                    day.high >= 38.0 -> "Heat alert in ${region.en}: protect young plants and avoid spraying in peak heat."
-                    day.low <= 4.0 -> "Frost risk in ${region.en}: protect young plants and postpone spraying."
+                    day.high >= 38.0 -> "Heat alert near ${location.name}: protect young plants and avoid spraying in peak heat."
+                    day.low <= 4.0 -> "Frost risk near ${location.name}: protect young plants and postpone spraying."
                     else -> ""
                 }
                 if (arBody.isNotBlank()) {
                     sendSevereWeatherNotification(
                         ctx,
-                        "${region.id}_${day.date}",
+                        "farm_${location.latitude}_${location.longitude}_${day.date}",
                         tr("تنبيه طقس للمزرعة", "Farm weather alert"),
                         tr(arBody, enBody)
                     )
@@ -1458,40 +1542,25 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        if (showRegionPicker) {
-            AlertDialog(
-                onDismissRequest = { showRegionPicker = false },
-                title = { Text(tr("اختر موقع المزرعة", "Choose farm location")) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        regions.forEach { item ->
-                            Surface(
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    onRegionChange(item)
-                                    showRegionPicker = false
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (item.id == region.id) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface
-                            ) {
-                                Text(tr(item.ar, item.en), Modifier.padding(12.dp))
-                            }
-                        }
-                    }
-                },
-                confirmButton = { TextButton(onClick = { showRegionPicker = false }) { Text(tr("إغلاق", "Close")) } }
+        if (showLocationPicker) {
+            FarmLocationPickerDialog(
+                initialLocation = location,
+                arabic = ar,
+                onSelect = onLocationChange,
+                onDismiss = { showLocationPicker = false }
             )
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedCard(Modifier.fillMaxWidth()) {
                 Row(
-                    Modifier.fillMaxWidth().clickable { showRegionPicker = true }.padding(14.dp),
+                    Modifier.fillMaxWidth().clickable { showLocationPicker = true }.padding(14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(tr("توقعات ٥ أيام", "5-day forecast"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(tr(region.ar, region.en), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(location.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text(tr("تغيير الموقع", "Change location"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                 }
@@ -1608,11 +1677,12 @@ class MainActivity : ComponentActivity() {
         subtitle: String,
         bgColor: Color,
         borderColor: Color,
+        modifier: Modifier = Modifier,
         onClick: () -> Unit
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-            shape = RoundedCornerShape(20.dp),
+            modifier = modifier.fillMaxWidth().clickable(onClick = onClick),
+            shape = experienceCardShape(20.dp),
             color = bgColor,
             border = BorderStroke(1.dp, borderColor)
         ) {
@@ -1622,10 +1692,10 @@ class MainActivity : ComponentActivity() {
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Box(
-                    Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.08f)),
+                    Modifier.size(44.dp).clip(experienceCardShape(14.dp)).background(Color.White.copy(alpha = 0.08f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(icon, style = MaterialTheme.typography.headlineSmall)
+                    AgroGlyph(agroGlyphTypeFromLegacy(icon), iconSize = 32.dp)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
@@ -1639,7 +1709,7 @@ class MainActivity : ComponentActivity() {
     private fun DockButton(icon: String, label: String, modifier: Modifier, onClick: () -> Unit) {
         Surface(
             modifier = modifier.clickable(onClick = onClick),
-            shape = RoundedCornerShape(20.dp),
+            shape = experienceCardShape(20.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 2.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -1649,7 +1719,7 @@ class MainActivity : ComponentActivity() {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(icon, style = MaterialTheme.typography.headlineSmall)
+                AgroGlyph(agroGlyphTypeFromLegacy(icon), iconSize = 34.dp)
                 Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -1718,7 +1788,10 @@ class MainActivity : ComponentActivity() {
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("${item.icon} ${item.ar}", fontWeight = FontWeight.SemiBold)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        AgroGlyph(agroGlyphTypeFromLegacy(item.icon), iconSize = 28.dp)
+                                        Text(item.ar, fontWeight = FontWeight.SemiBold)
+                                    }
                                     Text(item.en, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
@@ -1726,7 +1799,13 @@ class MainActivity : ComponentActivity() {
                     }
                     Text(tr("اختر أيقونة:", "Pick an icon:"), style = MaterialTheme.typography.labelMedium)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        icons.forEach { ic -> FilterChip(icon == ic, { icon = ic }, { Text(ic) }) }
+                        icons.forEach { ic ->
+                            FilterChip(
+                                selected = icon == ic,
+                                onClick = { icon = ic },
+                                label = { AgroGlyph(agroGlyphTypeFromLegacy(ic), iconSize = 24.dp) }
+                            )
+                        }
                     }
                     if (err.isNotBlank()) Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                 }
@@ -1763,74 +1842,108 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun OnboardingDialog(onSwitchTab: (Int) -> Unit, onFinish: () -> Unit) {
-        var step by remember { mutableIntStateOf(0) }
-        val steps = listOf(
-            Triple(
-                "\uD83C\uDF3F",
-                tr("أهلاً بك في مزرعتي (AgroPlan)", "Welcome to AgroPlan"),
-                tr("ده دليلك السريع لأول فتح: هيعدّي معاك على كل تبويب عشان تعرف كل خانة بتعمل إيه. تقدر تضغط «تخطي» في أي وقت.",
-                    "Quick tour across every tab so you know where everything lives. Skip anytime.")
-            ) to 0,
-            Triple(
-                "\uD83C\uDFE0",
-                tr("1) تبويب «الرئيسية»", "1) Home"),
-                tr("ملخص المزرعة والمهام الحالية. استخدم الشريط السفلي للتنقل بين الأقسام.",
-                    "Farm overview and current tasks. Use the bottom bar to move between sections.")
-            ) to 0,
-            Triple(
-                "\uD83C\uDF31",
-                tr("2) تبويب «المحاصيل والخطط»", "2) Crops & Plans"),
-                tr("أضف المحاصيل الشتوية والصيفية والأشجار، وافتح بطاقة أي محصول لمراجعة خطة المتابعة.",
-                    "Add seasonal crops and trees, then open a crop card to review its care plan.")
-            ) to 1,
-            Triple(
-                "\uD83C\uDF24",
-                tr("3) تبويب «الطقس والرش»", "3) Weather & Spray"),
-                tr("توقعات خمسة أيام وساعات اليوم لتحديد نافذة رش آمنة أو التحذير من المطر والرياح والحر.",
-                    "Five-day and hourly forecasts help find a safe spray window or warn about rain, wind, and heat.")
-            ) to 2,
-            Triple(
-                "\uD83D\uDCF7",
-                tr("4) تبويب «الكاميرا الذكية»", "4) Smart Camera"),
-                tr("صوّر النبات أو العبوة. التشخيصات الناجحة تُحفظ في الذاكرة المحلية وتبقى الصور مؤقتة.",
-                    "Capture a plant or product. Successful diagnoses are learned locally; photos are temporary.")
-            ) to 3,
-            Triple(
-                "\uD83D\uDCCB",
-                tr("5) تبويب «سجل المزرعة»", "5) Farm Log"),
-                tr("افتح سجل الرش والمشتريات ودفتر المصروفات والمهام.",
-                    "Open spray records, shopping, farm expenses, and tasks.")
-            ) to 4,
-            Triple(
-                "\u2699\ufe0f",
-                tr("6) زرار الإعدادات (الترس فوق)", "6) Settings"),
-                tr("إعدادات الذكاء الاصطناعي، ذاكرة الحالات الأوفلاين، النسخ الاحتياطي، التنبيهات واللغة.",
-                    "AI providers, offline memory, backup, notifications, and language.")
-            ) to 0
-        )
-        val (cur, targetTab) = steps[step]
-        LaunchedEffect(step) { onSwitchTab(targetTab) }
-
-        AlertDialog(
+    private fun OnboardingDialog(
+        stepIndex: Int,
+        targetRect: Rect?,
+        onSwitchTab: (Int) -> Unit,
+        onStepChange: (Int) -> Unit,
+        onFinish: () -> Unit
+    ) {
+        val step = agroPlanTourSteps.getOrElse(stepIndex) { agroPlanTourSteps.first() }
+        val ar = lang() == "ar"
+        LaunchedEffect(stepIndex) {
+            val tab = when (step.target) {
+                TourTarget.HOME, TourTarget.SETTINGS, TourTarget.NONE -> 0
+                TourTarget.CROPS -> 1
+                TourTarget.WEATHER -> 2
+                TourTarget.CAMERA -> 3
+                TourTarget.FARM_LOG -> 4
+            }
+            onSwitchTab(tab)
+        }
+        androidx.compose.ui.window.Dialog(
             onDismissRequest = onFinish,
-            title = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("${cur.first} ${cur.second}", fontWeight = FontWeight.Bold)
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                Modifier.fillMaxSize().graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+            ) {
+                Canvas(Modifier.fillMaxSize()) {
+                    drawRect(Color.Black.copy(alpha = 0.70f))
+                    targetRect?.let { rect ->
+                        drawRoundRect(
+                            color = Color.Transparent,
+                            topLeft = Offset(rect.left, rect.top),
+                            size = Size(rect.width, rect.height),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(22.dp.toPx()),
+                            blendMode = BlendMode.Clear
+                        )
+                    }
+                }
+                Column(
+                    Modifier.align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(18.dp)
+                        .clip(experienceCardShape(26.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AgroGlyph(
+                            if (step.target == TourTarget.NONE) AgroGlyphType.CROP else when (step.target) {
+                                TourTarget.HOME -> AgroGlyphType.HOME
+                                TourTarget.CROPS -> AgroGlyphType.CROP
+                                TourTarget.WEATHER -> AgroGlyphType.WEATHER
+                                TourTarget.CAMERA -> AgroGlyphType.CAMERA
+                                TourTarget.FARM_LOG -> AgroGlyphType.RECORDS
+                                TourTarget.SETTINGS -> AgroGlyphType.SETTINGS
+                                TourTarget.NONE -> AgroGlyphType.CROP
+                            },
+                            iconSize = 40.dp
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(if (ar) step.titleAr else step.titleEn, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                tr("الخطوة ${digits((stepIndex + 1).toString(), true)} من ${digits(agroPlanTourSteps.size.toString(), true)}",
+                                    "Step ${stepIndex + 1} of ${agroPlanTourSteps.size}"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                     LinearProgressIndicator(
-                        progress = { (step + 1).toFloat() / steps.size.toFloat() },
+                        progress = { (stepIndex + 1).toFloat() / agroPlanTourSteps.size },
                         modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(4.dp))
                     )
-                }
-            },
-            text = { Text(cur.third, style = MaterialTheme.typography.bodyMedium) },
-            dismissButton = { TextButton(onClick = onFinish) { Text(tr("تخطي الشرح", "Skip")) } },
-            confirmButton = {
-                Button(onClick = { if (step < steps.lastIndex) step++ else onFinish() }) {
-                    Text(if (step < steps.lastIndex) tr("التالي ←", "Next") else tr("ابدأ الاستخدام", "Get Started"))
+                    Text(if (ar) step.bodyAr else step.bodyEn, style = MaterialTheme.typography.bodyMedium)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = {
+                            val result = TourProgress(stepIndex).skipSection(agroPlanTourSteps)
+                            if (result.finished) onFinish() else onStepChange(result.index)
+                        }) { Text(tr("تخطي القسم", "Skip section")) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(
+                                enabled = stepIndex > 0,
+                                onClick = { onStepChange(TourProgress(stepIndex).back().index) }
+                            ) { Text(tr("رجوع", "Back")) }
+                            Button(onClick = {
+                                val result = TourProgress(stepIndex).next(agroPlanTourSteps.size)
+                                if (result.finished) onFinish() else onStepChange(result.index)
+                            }) {
+                                Text(if (stepIndex == agroPlanTourSteps.lastIndex) tr("ابدأ الاستخدام", "Finish") else tr("التالي", "Next"))
+                            }
+                        }
+                    }
                 }
             }
-        )
+        }
     }
 
     @OptIn(ExperimentalMaterial3Api::class)
@@ -1868,11 +1981,14 @@ class MainActivity : ComponentActivity() {
                 Modifier.padding(20.dp).padding(bottom = 24.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    tr("\u2699\ufe0f الإعدادات والأدوات", "\u2699\ufe0f Settings & Tools"),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AgroGlyph(AgroGlyphType.SETTINGS, iconSize = 34.dp)
+                    Text(
+                        tr("الإعدادات والأدوات", "Settings & Tools"),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
 
                 OutlinedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1898,6 +2014,63 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         Text(tr("المظهر يتغير فوراً دون إعادة تشغيل.", "Theme changes apply immediately."), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+
+                OutlinedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(tr("تجربة العرض", "Visual experience"), fontWeight = FontWeight.Bold)
+                        val modes = VisualExperienceMode.entries
+                        modes.chunked(3).forEach { rowModes ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                rowModes.forEach { mode ->
+                                    val label = when (mode) {
+                                        VisualExperienceMode.STANDARD -> tr("عادي", "Standard")
+                                        VisualExperienceMode.FOUR_SEASONS -> tr("الفصول الأربعة", "Four seasons")
+                                        VisualExperienceMode.LIVE_SKY -> tr("السماء الحية", "Live sky")
+                                        VisualExperienceMode.AERIAL_FARM -> tr("مزرعة جوية", "Aerial farm")
+                                        VisualExperienceMode.NEON_GARDEN -> tr("حديقة مضيئة", "Neon garden")
+                                        VisualExperienceMode.WARM_HARVEST -> tr("حصاد دافئ", "Warm harvest")
+                                    }
+                                    FilterChip(
+                                        selected = uiSettings.experienceMode == mode,
+                                        onClick = { onUiSettingsChange(uiSettings.copy(experienceMode = mode)) },
+                                        label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                repeat(3 - rowModes.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                        Text(tr("معاينة الموسم", "Season preview"), fontWeight = FontWeight.SemiBold)
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            SeasonPreview.entries.forEach { preview ->
+                                FilterChip(
+                                    selected = uiSettings.seasonPreview == preview,
+                                    onClick = { onUiSettingsChange(uiSettings.copy(seasonPreview = preview)) },
+                                    label = {
+                                        Text(
+                                            when (preview) {
+                                                SeasonPreview.AUTO -> tr("تلقائي", "Auto")
+                                                SeasonPreview.SPRING -> tr("ربيع", "Spring")
+                                                SeasonPreview.SUMMER -> tr("صيف", "Summer")
+                                                SeasonPreview.AUTUMN -> tr("خريف", "Autumn")
+                                                SeasonPreview.WINTER -> tr("شتاء", "Winter")
+                                            },
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                        Text(
+                            tr("تُحسب الفصول تلقائياً حسب موقع الأرض ونصف الكرة؛ ويمكن اختيار فصل للمعاينة.", "Seasons follow each plot's hemisphere; choose one to preview."),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
 
@@ -2042,7 +2215,12 @@ class MainActivity : ComponentActivity() {
                     onClick = { onDismiss(); onReplayTour() },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp)
-                ) { Text(tr("\uD83C\uDF93 إعادة الجولة التعريفية بالتطبيق", "\uD83C\uDF93 Replay App Walkthrough")) }
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AgroGlyph(AgroGlyphType.CROP, iconSize = 24.dp)
+                        Text(tr("إعادة الجولة التعريفية بالتطبيق", "Replay App Walkthrough"))
+                    }
+                }
 
                 TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text(tr("إغلاق", "Close")) }
             }
@@ -2063,13 +2241,56 @@ class MainActivity : ComponentActivity() {
 
         var selected by rememberSaveable { mutableStateOf<String?>(null) }
         var homeTab by rememberSaveable { mutableIntStateOf(0) }
-        var regionId by remember(activePlotId) {
-            mutableStateOf(prefs().getString("region_id", "sharqia") ?: "sharqia")
+        var farmLocation by remember(activePlotId) {
+            mutableStateOf(farmLocationOrLegacy())
         }
+        val saveFarmLocation: (FarmLocation) -> Unit = { location ->
+            farmLocation = location
+            farmLocationRepository().save(location)
+        }
+        val activeSeason = FarmSeasonLogic.season(
+            java.time.LocalDate.now(),
+            farmLocation.latitude,
+            uiSettings.seasonPreview
+        )
+        val visualProfile = uiSettings.visualProfile()
+        val backgroundPhase by if (
+            visualProfile.animationsEnabled &&
+            uiSettings.experienceMode != VisualExperienceMode.STANDARD
+        ) {
+            rememberInfiniteTransition(label = "farm-background").animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    tween(9000, easing = LinearEasing),
+                    RepeatMode.Reverse
+                ),
+                label = "farm-background-phase"
+            )
+        } else rememberUpdatedState(0f)
+        val sceneHour = java.time.LocalTime.now().hour
+        val sceneIsNight = sceneHour !in 6..19
+        val sceneIsDarkTheme = uiSettings.themeMode.isDark(isSystemInDarkTheme())
+        val sceneBaseColor = MaterialTheme.colorScheme.background
 
         var showSettings by remember { mutableStateOf(false) }
         var showOnboarding by remember {
-            mutableStateOf(plots.isNotEmpty() && !prefs().getBoolean("onboarding_done_v2", false))
+            mutableStateOf(!prefs().getBoolean("onboarding_done_v2", false))
+        }
+        var tourStep by rememberSaveable {
+            mutableIntStateOf(prefs().getInt("onboarding_step_v3", 0).coerceIn(0, agroPlanTourSteps.lastIndex))
+        }
+        var tourTargetRect by remember { mutableStateOf<Rect?>(null) }
+        fun tourTargetModifier(target: TourTarget): Modifier {
+            if (!showOnboarding || agroPlanTourSteps.getOrNull(tourStep)?.target != target) return Modifier
+            return Modifier.onGloballyPositioned { coordinates ->
+                tourTargetRect = coordinates.boundsInWindow()
+            }
+        }
+        val saveTourStep: (Int) -> Unit = { index ->
+            tourStep = index.coerceIn(0, agroPlanTourSteps.lastIndex)
+            tourTargetRect = null
+            prefs().edit().putInt("onboarding_step_v3", tourStep).apply()
         }
         var showAddCrop by remember { mutableStateOf(false) }
         var showPlotNotebook by remember { mutableStateOf(false) }
@@ -2200,9 +2421,13 @@ class MainActivity : ComponentActivity() {
 
         if (showOnboarding) {
             OnboardingDialog(
+                stepIndex = tourStep,
+                targetRect = tourTargetRect,
                 onSwitchTab = { t -> selected = null; homeTab = t },
+                onStepChange = saveTourStep,
                 onFinish = {
                     prefs().edit().putBoolean("onboarding_done_v2", true).apply()
+                    prefs().edit().remove("onboarding_step_v3").apply()
                     homeTab = 0
                     showOnboarding = false
                 }
@@ -2238,9 +2463,14 @@ class MainActivity : ComponentActivity() {
                         testFollowUpNow(this@MainActivity)
                     }
                 },
-                onReplayTour = { showOnboarding = true },
+                onReplayTour = { saveTourStep(0); showOnboarding = true },
                 onToggleLang = {
-                    save("lang", if (lang() == "ar") "en" else "ar")
+                    val nextLanguage = if (lang() == "ar") "en" else "ar"
+                    save("lang", nextLanguage)
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        getSystemService(LocaleManager::class.java)
+                            .applicationLocales = LocaleList.forLanguageTags(nextLanguage)
+                    }
                     recreate()
                 },
                 onDismiss = { showSettings = false }
@@ -2314,6 +2544,17 @@ class MainActivity : ComponentActivity() {
         }
 
         Scaffold(
+            modifier = Modifier.fillMaxSize().drawBehind {
+                drawExperienceScene(
+                    if (uiSettings.powerSaver) VisualExperienceMode.STANDARD else uiSettings.experienceMode,
+                    activeSeason,
+                    backgroundPhase,
+                    sceneIsNight,
+                    sceneIsDarkTheme,
+                    sceneBaseColor
+                )
+            },
+            containerColor = Color.Transparent,
             bottomBar = {
                 if (crop == null) {
                     val destinations = listOf(
@@ -2323,13 +2564,35 @@ class MainActivity : ComponentActivity() {
                         Triple("\uD83D\uDCF7", tr("الكاميرا الذكية", "Smart camera"), 3),
                         Triple("\uD83D\uDCCB", tr("السجل", "Farm log"), 4)
                     )
-                    NavigationBar {
+                    val navigationColor = when (uiSettings.experienceMode) {
+                        VisualExperienceMode.STANDARD -> MaterialTheme.colorScheme.surface
+                        VisualExperienceMode.FOUR_SEASONS -> MaterialTheme.colorScheme.secondaryContainer
+                        VisualExperienceMode.LIVE_SKY -> if (sceneIsDarkTheme) Color(0xFF22334B) else Color(0xFFD9EEF0)
+                        VisualExperienceMode.AERIAL_FARM -> if (sceneIsDarkTheme) Color(0xFF26392D) else Color(0xFFDFEAD8)
+                        VisualExperienceMode.NEON_GARDEN -> if (sceneIsDarkTheme) Color(0xFF0A2422) else Color(0xFFCDEBE0)
+                        VisualExperienceMode.WARM_HARVEST -> if (sceneIsDarkTheme) Color(0xFF38291F) else Color(0xFFF5E2C7)
+                    }
+                    NavigationBar(
+                        containerColor = navigationColor.copy(alpha = .96f),
+                        tonalElevation = if (uiSettings.experienceMode == VisualExperienceMode.NEON_GARDEN) 8.dp else 2.dp
+                    ) {
                         destinations.forEach { (icon, label, index) ->
                             NavigationBarItem(
                                 selected = homeTab == index,
                                 onClick = { homeTab = index },
-                                icon = { Text(icon, style = MaterialTheme.typography.titleMedium) },
-                                label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) }
+                                icon = {
+                                    AgroGlyph(
+                                        agroGlyphTypeFromLegacy(icon),
+                                        iconSize = 28.dp,
+                                        selected = homeTab == index
+                                    )
+                                },
+                                label = { Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    indicatorColor = if (uiSettings.experienceMode == VisualExperienceMode.NEON_GARDEN) {
+                                        if (sceneIsDarkTheme) Color(0xFF285B50) else Color(0xFFB4D9C9)
+                                    } else MaterialTheme.colorScheme.secondaryContainer
+                                )
                             )
                         }
                     }
@@ -2337,7 +2600,7 @@ class MainActivity : ComponentActivity() {
             },
             topBar = {
                 TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                     title = {
                         val title = crop?.getString(lang()) ?: when (homeTab) {
                             1 -> tr("المحاصيل والخطط", "Crops & plans")
@@ -2346,7 +2609,21 @@ class MainActivity : ComponentActivity() {
                             4 -> tr("سجل المزرعة", "Farm log")
                             else -> stringResource(R.string.app)
                         }
-                        Text("\uD83C\uDF3F $title", fontWeight = FontWeight.Bold)
+                        if (crop == null && homeTab == 0) {
+                            AgroWordmark(arabic = lang() == "ar")
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                val glyph = when (homeTab) {
+                                    1 -> AgroGlyphType.CROP
+                                    2 -> AgroGlyphType.WEATHER
+                                    3 -> AgroGlyphType.CAMERA
+                                    4 -> AgroGlyphType.RECORDS
+                                    else -> AgroGlyphType.CROP
+                                }
+                                AgroGlyph(glyph, iconSize = 30.dp)
+                                Text(title, fontWeight = FontWeight.Bold)
+                            }
+                        }
                     },
                     navigationIcon = {
                         if (crop != null) {
@@ -2379,7 +2656,9 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             Surface(
-                                modifier = Modifier.padding(end = 8.dp).size(40.dp).clip(CircleShape).clickable { showSettings = true },
+                                modifier = Modifier.padding(end = 8.dp).size(40.dp).clip(CircleShape)
+                                    .then(tourTargetModifier(TourTarget.SETTINGS))
+                                    .clickable { showSettings = true },
                                 color = MaterialTheme.colorScheme.surface,
                                 shape = CircleShape,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -2416,18 +2695,33 @@ class MainActivity : ComponentActivity() {
                 Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (crop == null) {
-                    when (homeTab) {
+                AnimatedContent(
+                    targetState = homeTab to selected,
+                    transitionSpec = {
+                        if (visualProfile.animationsEnabled) {
+                            val duration = visualProfile.durationMillis(240).coerceAtLeast(1)
+                            (fadeIn(tween(duration)) + slideInHorizontally(
+                                animationSpec = tween(duration),
+                                initialOffsetX = { width -> if (lang() == "ar") width / 18 else -width / 18 }
+                            )) togetherWith fadeOut(tween(duration))
+                        } else EnterTransition.None togetherWith ExitTransition.None
+                    },
+                    label = "farm-section-transition"
+                ) { (visibleTab, visibleCropId) ->
+                    val visibleCrop = visibleCropId?.let { id -> crops.firstOrNull { it.optString("id") == id } }
+                    if (visibleCrop == null) {
+                    when (visibleTab) {
                         0 -> {
                             if (plots.isEmpty()) {
-                                EmptyPlotsState(lang() == "ar") { showPlotNotebook = true }
+                                Box(Modifier.fillMaxWidth().then(tourTargetModifier(TourTarget.HOME))) {
+                                    EmptyPlotsState(lang() == "ar") { showPlotNotebook = true }
+                                }
                             } else {
-                                PlotSwitcher(plots, activePlotId, lang() == "ar") { showPlotNotebook = true }
+                                Box(Modifier.fillMaxWidth().then(tourTargetModifier(TourTarget.HOME))) {
+                                    PlotSwitcher(plots, activePlotId, lang() == "ar") { showPlotNotebook = true }
+                                }
                                 NotificationGateCard()
-                                CommandHero(crops, regionId, { r ->
-                                    regionId = r.id
-                                    save("region_id", r.id)
-                                }, ledgerVersion)
+                                CommandHero(crops, farmLocation, saveFarmLocation, ledgerVersion)
                                 ActionBannerCard(
                                     icon = "\uD83C\uDF31",
                                     title = tr("المحاصيل والخطط", "Crops & plans"),
@@ -2445,7 +2739,9 @@ class MainActivity : ComponentActivity() {
 
                         1 -> {
                             if (plots.isEmpty()) {
-                                EmptyPlotsState(lang() == "ar") { showPlotNotebook = true }
+                                Box(Modifier.fillMaxWidth().then(tourTargetModifier(TourTarget.CROPS))) {
+                                    EmptyPlotsState(lang() == "ar") { showPlotNotebook = true }
+                                }
                             } else {
                                 PlotSwitcher(plots, activePlotId, lang() == "ar") { showPlotNotebook = true }
                                 ActionBannerCard(
@@ -2454,6 +2750,7 @@ class MainActivity : ComponentActivity() {
                                     subtitle = tr("اختر محصولاً لتسجيله في الأرض الحالية مع خطة تأسيس ومتابعة.", "Add a crop to the current plot with a planting and care plan."),
                                     bgColor = Color(0xFF1B5E3F).copy(alpha = 0.12f),
                                     borderColor = Color(0xFF3DA35D).copy(alpha = 0.35f),
+                                    modifier = tourTargetModifier(TourTarget.CROPS),
                                     onClick = { showSeasonal = true }
                                 )
                                 Row(
@@ -2480,15 +2777,23 @@ class MainActivity : ComponentActivity() {
                         }
 
                         2 -> {
-                            WeatherForecastCard(regionId, crops) { r ->
-                                regionId = r.id
-                                save("region_id", r.id)
-                            }
+                            if (plots.isEmpty()) {
+                                Box(Modifier.fillMaxWidth().then(tourTargetModifier(TourTarget.WEATHER))) {
+                                    EmptyPlotsState(lang() == "ar") { showPlotNotebook = true }
+                                }
+                            } else WeatherForecastCard(
+                                farmLocation,
+                                crops,
+                                saveFarmLocation,
+                                tourTargetModifier(TourTarget.WEATHER)
+                            )
                         }
 
                         3 -> {
                             if (plots.isEmpty()) {
-                                EmptyPlotsState(lang() == "ar") { showPlotNotebook = true }
+                                Box(Modifier.fillMaxWidth().then(tourTargetModifier(TourTarget.CAMERA))) {
+                                    EmptyPlotsState(lang() == "ar") { showPlotNotebook = true }
+                                }
                             } else {
                                 ActionBannerCard(
                                     icon = "\uD83D\uDCF7",
@@ -2496,6 +2801,7 @@ class MainActivity : ComponentActivity() {
                                     subtitle = tr("التقط صورة أو اختر صوراً، ثم احفظ التشخيص تلقائياً في ذاكرة التطبيق.", "Capture or select photos; successful diagnoses are saved to local memory."),
                                     bgColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
                                     borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                                    modifier = tourTargetModifier(TourTarget.CAMERA),
                                     onClick = { showScanner = true }
                                 )
                                 ActionBannerCard(
@@ -2511,10 +2817,12 @@ class MainActivity : ComponentActivity() {
 
                         4 -> {
                             if (plots.isEmpty()) {
-                                EmptyPlotsState(lang() == "ar") { showPlotNotebook = true }
+                                Box(Modifier.fillMaxWidth().then(tourTargetModifier(TourTarget.FARM_LOG))) {
+                                    EmptyPlotsState(lang() == "ar") { showPlotNotebook = true }
+                                }
                             } else {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                DockButton("\uD83D\uDED2", tr("المشتريات", "Shopping"), Modifier.weight(1f)) { showShop = true }
+                                DockButton("\uD83D\uDED2", tr("المشتريات", "Shopping"), Modifier.weight(1f).then(tourTargetModifier(TourTarget.FARM_LOG))) { showShop = true }
                                 DockButton("\uD83D\uDCCB", tr("سجل الرش", "Spray Log"), Modifier.weight(1f)) { showHistory = true }
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2547,15 +2855,16 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                } else {
-                    key(selected, brainVersion, focusedUpdateId) {
+                    } else {
+                    key(visibleCropId, brainVersion, focusedUpdateId) {
                         Detail(
-                            crop,
+                            visibleCrop,
                             focusedUpdateId = focusedUpdateId,
                             onUpdateHandled = { focusedUpdateId = "" },
                             onBrainUpdated = { brainVersion++ }
                         )
                     }
+                }
                 }
             }
         }
@@ -2850,7 +3159,8 @@ class MainActivity : ComponentActivity() {
                                 onClick = {
                                     busy = true; statusMsg = ""
                                     val temp = prefs().getString("w_temp", "") ?: ""
-                                    val prompt = "أنت مساعد لاستكشاف الحقل في مصر، لا مصدر رصد رسمي. الشهر: $month، الحرارة: ${temp}°C. " +
+                                    val locationContext = ctx.farmLocationOrLegacy().aiRegionalContext(true)
+                                    val prompt = "أنت مساعد لاستكشاف الحقل، لا مصدر رصد رسمي. $locationContext الشهر: $month، الحرارة: ${temp}°C. " +
                                         "اقترح حتى 4 موضوعات موسمية عامة يمكن للمزارع فحصها بصرياً. لا تدّعِ وجود تفشٍ حالي أو مؤكد، ولا تذكر مبيداً أو دواءً أو جرعة. " +
                                         "اكتب كل موضوع كسطر قصير مع علامة واضحة أنه احتمال يحتاج فحصاً ميدانياً."
                                     scope.launch {
@@ -3160,7 +3470,7 @@ class MainActivity : ComponentActivity() {
                     val wind = prefs().getString("w_wind", "") ?: ""
                     val month = today.get(Calendar.MONTH) + 1
                     AiExternalShareRow(
-                        promptText = "أنت مهندس زراعي مصري. شهر $month، حرارة ${temp}°C، رياح ${wind} كم/س. سؤالي عن المزرعة:"
+                        promptText = "أنت مهندس زراعي. ${farmLocationOrLegacy().aiRegionalContext(lang() == "ar")} شهر $month، حرارة ${temp}°C، رياح ${wind} كم/س. سؤالي عن المزرعة:"
                     )
                 }
             },
@@ -3232,8 +3542,9 @@ class MainActivity : ComponentActivity() {
                                 forecastBusy = true; forecastErr = ""
                                 val ledgerInfo = compactLedgerSummary()
                                 val learningInfo = FarmLearningStore.plotContext(ctx)
+                                val locationContext = ctx.farmLocationOrLegacy().aiRegionalContext(true)
                                 val bananaNote = if (beforeMarchOnly) "ملاحظة مهمة: الأرض هتتجهز لغرس الموز في مارس، فالأفضل ترشيحات سريعة تخلص قبل مارس." else ""
-                                val prompt = "أنت خبير اقتصاد زراعي مصري. التربة: طينية ومياه نيل (الشرقية/العاشر). أخطط للزراعة في شهر $forecastMonth. $bananaNote " +
+                                val prompt = "أنت خبير اقتصاد زراعي مصري. $locationContext التربة ومصدر المياه يحددهما المزارع؛ لا تفترض نوعاً غير مسجل. أخطط للزراعة في شهر $forecastMonth. $bananaNote " +
                                     "قيّم المحاصيل بناءً على شهر الحصاد المتوقع لكل محصول (وليس سعر اليوم) باستخدام: " +
                                     "1) حجم إقبال المزارعين ومبيعات البذور. 2) الفجوة الموسمية. 3) التخزين والتصدير. 4) تكلفة المدخلات. 5) مخاطر الطقس. " +
                                     (if (ledgerInfo.isNotBlank()) "سجل مبيعاتي/مصروفاتي الحقيقي: $ledgerInfo. " else "") +
@@ -3306,7 +3617,10 @@ class MainActivity : ComponentActivity() {
                             OutlinedCard(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text("${fc.icon} ${if (ar) fc.ar else fc.en}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            AgroGlyph(agroGlyphTypeFromLegacy(fc.icon), iconSize = 28.dp)
+                                            Text(if (ar) fc.ar else fc.en, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                        }
                                         Text(tr("~${digits(fc.days.toString(), ar)} يوم", "~${fc.days} d"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                                     }
                                     Text(
@@ -3366,7 +3680,8 @@ class MainActivity : ComponentActivity() {
                                             adviceBusyId = fc.id
                                             val temp = prefs().getString("w_temp", "") ?: ""
                                             val stageStr = if (startTs > 0L) "يوم $elapsed (${cropStage(elapsed, fc.days, true)})" else "تجهيز قبل الزراعة"
-                                            val prompt = "نصيحة مختصرة (3 سطور) لمحصول ${fc.ar} في مصر. الحالة: $stageStr. أرض طينية. شهر $currentMonth. حرارة: ${temp}°C."
+                                            val locationContext = ctx.farmLocationOrLegacy().aiRegionalContext(true)
+                                            val prompt = "نصيحة مختصرة (3 سطور) لمحصول ${fc.ar}. $locationContext الحالة: $stageStr. شهر $currentMonth. حرارة: ${temp}°C."
                                             scope.launch {
                                                 val res = AiRouter.askText(ctx, prompt)
                                                 adviceBusyId = null
@@ -3628,9 +3943,10 @@ class MainActivity : ComponentActivity() {
                 requestAr -> "أنت خبير أمراض نبات في مصر. مرفق ${requestPhotos.size} صور لنباتات أو أشجار. $noteSuffix وضح نوع النبات والأعراض والتشخيص المحتمل والعناية الآمنة."
                 else -> "You are an Egyptian plant-health expert. Inspect ${requestPhotos.size} crop or tree image(s). ${if (requestNote.isNotBlank()) "Farmer's note: $requestNote." else ""} Describe the plant, symptoms, likely diagnosis, and safe care."
             }
+            val regionalPrompt = "${prompt} ${ctx.farmLocationOrLegacy().aiRegionalContext(requestAr)}"
             val learnedPlotContext = FarmLearningStore.plotContext(ctx)
-            val promptWithHistory = if (learnedPlotContext.isBlank()) prompt else
-                "$prompt ${if (requestAr) "ملاحظات محلية مؤكدة من هذه الأرض للمقارنة فقط" else "Confirmed local observations from this plot for comparison only"}: $learnedPlotContext"
+            val promptWithHistory = if (learnedPlotContext.isBlank()) regionalPrompt else
+                "$regionalPrompt ${if (requestAr) "ملاحظات محلية مؤكدة من هذه الأرض للمقارنة فقط" else "Confirmed local observations from this plot for comparison only"}: $learnedPlotContext"
             scope.launch {
                 val focusedRegion = requestFocusPoint?.let { point ->
                     withContext(Dispatchers.IO) {
@@ -3880,7 +4196,7 @@ class MainActivity : ComponentActivity() {
                         }
 
                         AiExternalShareRow(
-                            promptText = "أنت خبير زراعي مصري. محتاج تشخيص وعلاج للمحصول ده." +
+                            promptText = "أنت خبير زراعي. ${ctx.farmLocationOrLegacy().aiRegionalContext(ar)} محتاج تشخيصاً آمناً للمحصول ده." +
                                 if (userNote.isNotBlank()) " ملاحظتي: $userNote" else ""
                         )
 
@@ -4271,10 +4587,10 @@ class MainActivity : ComponentActivity() {
                                 val result = AiRouter.askText(
                                     ctx,
                                     if (ctx.lang() == "ar") {
-                                        "أنت مساعد زراعي مصري. أجب بوضوح وباختصار عن سؤال المزارع التالي: $request. " +
+                                        "أنت مساعد زراعي. ${ctx.farmLocationOrLegacy().aiRegionalContext(true)} أجب بوضوح وباختصار عن سؤال المزارع التالي: $request. " +
                                             "لا تخترع جرعات مبيدات، وانصح بقراءة ملصق المنتج واستشارة مهندس زراعي عند الشك."
                                     } else {
-                                        "You are an Egyptian farm assistant. Answer clearly and briefly: $request. " +
+                                        "You are a farm assistant. ${ctx.farmLocationOrLegacy().aiRegionalContext(false)} Answer clearly and briefly: $request. " +
                                             "Do not invent pesticide doses; advise checking the product label and consulting a local agronomist when uncertain."
                                     }
                                 )
@@ -4661,7 +4977,7 @@ class MainActivity : ComponentActivity() {
 
         val cropOptions = remember(crops, ar) {
             listOf("all" to tr("كل المحاصيل", "All crops")) +
-                crops.map { it.getString("id") to "${it.getString("icon")} ${it.getString(lang())}" }
+                crops.map { it.getString("id") to it.getString(lang()) }
         }
         val yearOptions = remember(years, ar) {
             listOf("0" to tr("كل السنوات", "All yrs")) +
@@ -4686,9 +5002,10 @@ class MainActivity : ComponentActivity() {
                         )
                         FilterDropdownPill(
                             label = tr("اختر المحصول", "Select crop"),
-                            options = crops.map { it.getString("id") to "${it.getString("icon")} ${it.getString(lang())}" },
+                            options = crops.map { it.getString("id") to it.getString(lang()) },
                             selectedKey = selectedCrop,
-                            onSelect = { selectedCrop = it }
+                            onSelect = { selectedCrop = it },
+                            iconForKey = { id -> crops.firstOrNull { it.optString("id") == id }?.optString("icon") }
                         )
                         OutlinedTextField(
                             value = title,
@@ -4765,7 +5082,10 @@ class MainActivity : ComponentActivity() {
                                     filterCropId = cid; selectedCrop = cid; showAllCropsSummary = false
                                 }) {
                                     Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text("${c.getString("icon")} ${c.getString(lang())}", fontWeight = FontWeight.Bold)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            AgroGlyph(agroGlyphTypeFromLegacy(c.optString("icon")), iconSize = 28.dp)
+                                            Text(c.getString(lang()), fontWeight = FontWeight.Bold)
+                                        }
                                         Column(horizontalAlignment = Alignment.End) {
                                             Text(tr("صرف: ${fmt(ce, ar, 0)} | بيع: ${fmt(cr, ar, 0)}", "E:${fmt(ce, ar, 0)} S:${fmt(cr, ar, 0)}"), style = MaterialTheme.typography.labelSmall)
                                             Text(tr("صافي: ${fmt(cn, ar, 0)} ج", "Net: ${fmt(cn, ar, 0)}"), fontWeight = FontWeight.Bold, color = if (cn >= 0) Color(0xFF4ADE80) else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
@@ -4793,9 +5113,10 @@ class MainActivity : ComponentActivity() {
                         )
                         FilterDropdownPill(
                             label = tr("المحصول", "Crop"),
-                            options = crops.map { it.getString("id") to "${it.getString("icon")} ${it.getString(lang())}" },
+                            options = crops.map { it.getString("id") to it.getString(lang()) },
                             selectedKey = editCrop,
-                            onSelect = { editCrop = it }
+                            onSelect = { editCrop = it },
+                            iconForKey = { id -> crops.firstOrNull { it.optString("id") == id }?.optString("icon") }
                         )
                         OutlinedTextField(editTitle, { editTitle = it }, label = { Text(tr("البيان / الاسم", "Title")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(
@@ -4927,7 +5248,8 @@ class MainActivity : ComponentActivity() {
                             if (it != "all") selectedCrop = it
                             selectedForMerge.clear()
                         },
-                        modifier = Modifier.weight(1.3f)
+                        modifier = Modifier.weight(1.3f),
+                        iconForKey = { id -> crops.firstOrNull { it.optString("id") == id }?.optString("icon") }
                     )
                     FilterDropdownPill(
                         label = tr("السنة", "Year"),
@@ -5062,7 +5384,7 @@ class MainActivity : ComponentActivity() {
                                 Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(amtColor.copy(alpha = 0.14f)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(cropIcon, style = MaterialTheme.typography.titleMedium)
+                                AgroGlyph(agroGlyphTypeFromLegacy(cropIcon), iconSize = 28.dp)
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                 Text(e.optString("title"), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
@@ -5162,7 +5484,7 @@ class MainActivity : ComponentActivity() {
                             Icon(Icons.Default.Delete, null, tint = Color.White.copy(alpha = 0.85f))
                         }
                     }
-                    Text(c.getString("icon"), style = MaterialTheme.typography.displayMedium)
+                    AgroGlyph(agroGlyphTypeFromLegacy(c.getString("icon")), iconSize = 48.dp)
                 }
             }
             LinearProgressIndicator(
@@ -5798,7 +6120,8 @@ class MainActivity : ComponentActivity() {
                             it.proposedValue.ifBlank { it.reason }
                         }
                         val recentLearned = FarmLearningStore.promptContext(ctx, id)
-                        val prompt = "أنت خبير زراعي مصري. المحصول: $cAr. الشهر: $month. الجو الآن: حرارة ${temp}°C ورياح ${wind} كم/س. " +
+                        val locationContext = ctx.farmLocationOrLegacy().aiRegionalContext(true)
+                        val prompt = "أنت خبير زراعي. $locationContext المحصول: $cAr. الشهر: $month. الجو الآن: حرارة ${temp}°C ورياح ${wind} كم/س. " +
                             (if (newSymptom.isNotBlank()) "عرض جديد لاحظته: $newSymptom. " else "") +
                             (if (alertTitles.isNotBlank()) "تنبيهات شائعة: $alertTitles. " else "") +
                             (if (recentLearned.isNotBlank()) "نتائج متابعة سابقة مؤكدة لهذه الأرض: $recentLearned. " else "") +
@@ -6176,7 +6499,7 @@ class MainActivity : ComponentActivity() {
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(f).height(10.dp).background(Brush.horizontalGradient(listOf(Color(0xFF1B5E3F), Color(0xFF4ADE80))), RoundedCornerShape(5.dp)))
-                    Text(" $icon ", style = MaterialTheme.typography.titleLarge)
+                    AgroGlyph(agroGlyphTypeFromLegacy(icon), iconSize = 32.dp)
                     Box(Modifier.weight(1f - f).height(6.dp).background(Color.Gray.copy(alpha = 0.25f), RoundedCornerShape(3.dp)))
                 }
             }
