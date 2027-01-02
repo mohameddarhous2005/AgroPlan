@@ -18,7 +18,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -98,46 +100,6 @@ fun FarmCard(farm: Farm, cropName: String, ar: Boolean, onChange: (Farm) -> Unit
                         onClick = { onChange(farm.copy(tank = it)) },
                         label = { Text(digits(it, ar) + tr(" لتر", " L")) }
                     )
-                }
-            }
-            if (done) {
-                Text(
-                    tr("نتيجة المتابعة بعد الرش (اختيارية)", "Optional post-spray outcome"),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        "improved" to tr("تحسّن", "Improved"),
-                        "unchanged" to tr("مفيش تغيير", "Unchanged"),
-                        "worse" to tr("الأعراض زادت", "Worse")
-                    ).forEach { (value, label) ->
-                        FilterChip(
-                            selected = sprayOutcome == value,
-                            onClick = {
-                                sprayOutcome = value
-                                prefs.edit().putString(outcomeKey, value).apply()
-                                val temp = prefs.getString("w_temp", "").orEmpty()
-                                val wind = prefs.getString("w_wind", "").orEmpty()
-                                val weather = buildList {
-                                    if (temp.isNotBlank()) add("$temp°C")
-                                    if (wind.isNotBlank()) add("$wind كم/س")
-                                }.joinToString("، ")
-                                val verified = t.optString("verificationStatus") == KnowledgeVerification.OFFICIAL_VERIFIED.name
-                                FarmLearningStore.record(
-                                    context = ctx,
-                                    cropId = crop,
-                                    topic = name,
-                                    outcome = value,
-                                    weather = weather,
-                                    verifiedTreatment = ai,
-                                    sourceStatus = if (verified) KnowledgeVerification.OFFICIAL_VERIFIED
-                                    else KnowledgeVerification.PENDING_REVIEW
-                                )
-                            },
-                            label = { Text(label, maxLines = 1) }
-                        )
-                    }
                 }
             }
         }
@@ -489,6 +451,44 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
             }
 
             if (done) {
+                Text(
+                    tr("نتيجة المتابعة بعد الرش (اختيارية)", "Optional post-spray outcome"),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        "improved" to tr("تحسّن", "Improved"),
+                        "unchanged" to tr("مفيش تغيير", "Unchanged"),
+                        "worse" to tr("الأعراض زادت", "Worse")
+                    ).forEach { (value, label) ->
+                        FilterChip(
+                            selected = sprayOutcome == value,
+                            onClick = {
+                                sprayOutcome = value
+                                prefs.edit().putString(outcomeKey, value).apply()
+                                val temp = prefs.getString("w_temp", "").orEmpty()
+                                val wind = prefs.getString("w_wind", "").orEmpty()
+                                val weather = buildList {
+                                    if (temp.isNotBlank()) add("$temp°C")
+                                    if (wind.isNotBlank()) add("$wind كم/س")
+                                }.joinToString("، ")
+                                val verified = t.optString("verificationStatus") == KnowledgeVerification.OFFICIAL_VERIFIED.name
+                                FarmLearningStore.record(
+                                    context = ctx,
+                                    cropId = crop,
+                                    topic = name,
+                                    outcome = value,
+                                    weather = weather,
+                                    verifiedTreatment = ai,
+                                    sourceStatus = if (verified) KnowledgeVerification.OFFICIAL_VERIFIED
+                                    else KnowledgeVerification.PENDING_REVIEW
+                                )
+                            },
+                            label = { Text(label, maxLines = 1) }
+                        )
+                    }
+                }
                 OutlinedButton(
                     onClick = { showFollowBox = !showFollowBox },
                     modifier = Modifier.fillMaxWidth()

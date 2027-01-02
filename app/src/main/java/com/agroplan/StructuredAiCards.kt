@@ -109,7 +109,7 @@ object StructuredAiCardParser {
         } catch (_: Exception) {
             JSONObject()
         }
-        val lines = if (parsed.length() == 0) raw.lines().map(String::clean) else emptyList()
+        val lines = if (parsed.length() == 0) raw.lines().map { it.clean() } else emptyList()
         fun safe(value: String): String =
             value.lines().filterNot { unsafeTreatmentText.containsMatchIn(it) }
                 .joinToString(" ").clean().take(300)
