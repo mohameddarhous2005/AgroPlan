@@ -182,7 +182,7 @@ fun FarmLocationPickerDialog(
                         modifier = Modifier.weight(1f),
                         singleLine = true,
                         label = { Text(if (arabic) "ابحث عن مكان أو عنوان" else "Search a place or address") }
-                    }
+                    )
                     OutlinedButton(
                         enabled = query.isNotBlank() && !searching,
                         onClick = {

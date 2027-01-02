@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.LayoutDirection
 import com.google.android.gms.auth.api.identity.Identity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -1018,7 +1019,8 @@ class MainActivity : ComponentActivity() {
         return buildString {
             appendLine(if (ar) "تقرير AgroPlan للمزرعة" else "AgroPlan farm report")
             appendLine(if (ar) "تاريخ التقرير: ${AgroBrain.formatTime(System.currentTimeMillis())}" else "Report date: ${AgroBrain.formatTime(System.currentTimeMillis())}")
-            appendLine(if (ar) "الموقع: ${farmLocation.name}" else "Location: ${farmLocation.name}")
+            val reportLocation = farmLocationOrLegacy().name
+            appendLine(if (ar) "الموقع: $reportLocation" else "Location: $reportLocation")
             appendLine()
             appendLine(if (ar) "المحاصيل والأشجار المسجلة (${crops.size})" else "Registered crops and trees (${crops.size})")
             crops.forEach { crop -> appendLine("• ${crop.optString(if (ar) "ar" else "en")}") }
@@ -1398,7 +1400,7 @@ class MainActivity : ComponentActivity() {
                 .border(1.dp, Color(0xFF4ADE80).copy(alpha = 0.35f), experienceCardShape(26.dp))
                 .padding(18.dp)
         ) {
-            Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -4196,7 +4198,7 @@ class MainActivity : ComponentActivity() {
                         }
 
                         AiExternalShareRow(
-                            promptText = "أنت خبير زراعي. ${ctx.farmLocationOrLegacy().aiRegionalContext(ar)} محتاج تشخيصاً آمناً للمحصول ده." +
+                            promptText = "أنت خبير زراعي. ${ctx.farmLocationOrLegacy().aiRegionalContext(lang() == "ar")} محتاج تشخيصاً آمناً للمحصول ده." +
                                 if (userNote.isNotBlank()) " ملاحظتي: $userNote" else ""
                         )
 
