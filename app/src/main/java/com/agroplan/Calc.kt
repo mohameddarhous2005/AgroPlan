@@ -27,13 +27,15 @@ fun dose(
         rate <= 0 || area <= 0 -> null
         basis == "per100L" -> if (water > 0) rate * area * water / 100.0 else null
         basis == "per1L" -> if (water > 0) rate * area * water else null
-        else -> rate * area
+        basis == "perFeddan" -> rate * area
+        else -> null
     }
     val perTank = when {
         rate <= 0 || tank <= 0 -> null
         basis == "per100L" -> rate * tank / 100.0
         basis == "per1L" -> rate * tank
-        else -> if (water > 0) rate * tank / water else null
+        basis == "perFeddan" -> if (water > 0) rate * tank / water else null
+        else -> null
     }
     val tanks = if (area > 0 && water > 0 && tank > 0) (area * water) / tank else null
     val rem = if (tanks != null) tanks - floor(tanks) else 0.0

@@ -389,6 +389,22 @@ object AgroBrain {
         return findDiseaseMatch(ctx, crop, query, ar)
     }
 
+    fun findOfflineCameraAdvice(ctx: Context, crop: String, query: String, ar: Boolean): String? {
+        findLearnedMatch(ctx, crop, query)?.let { entry ->
+            return buildString {
+                append(if (ar) "أقرب حالة محفوظة (للمقارنة فقط)" else "Closest learned case (comparison only)")
+                append(": ${entry.crop} — ${entry.disease}")
+                if (entry.symptoms.isNotBlank()) append("\n${if (ar) "الأعراض المسجلة" else "Recorded symptoms"}: ${entry.symptoms}")
+                if (entry.visualSymptoms.isNotBlank()) append("\n${if (ar) "الأعراض المرئية" else "Visible symptoms"}: ${entry.visualSymptoms}")
+                append(
+                    if (ar) "\nلا تستخدم علاج الحالة المحفوظة؛ أكّد التشخيص ميدانياً."
+                    else "\nDo not reuse the saved case's treatment; confirm the diagnosis locally."
+                )
+            }
+        }
+        return findDiseaseMatch(ctx, crop, query, ar)
+    }
+
     private fun findLearnedMatch(ctx: Context, crop: String, query: String): BrainEntry? {
         val cropNames = cropNames(crop)
         val queryTokens = normalizeAr(query).split(" ").filter { it.length >= 2 }.toSet()

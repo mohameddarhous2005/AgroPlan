@@ -124,6 +124,8 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
     val prefs = ctx.prefs()
     val visualProfile = LocalUiSettings.current.visualProfile()
     val ai = t.getString("activeIngredient")
+    val labelCalculator = t.optBoolean("labelCalculator", false)
+    val treatmentTask = ai.isNotBlank() || labelCalculator
     val name = t.getString(if (ar) "ar" else "en")
     val uid = "${crop}_${t.getInt("month")}_${t.getString("en")}"
     val year = Calendar.getInstance().get(Calendar.YEAR)
@@ -139,7 +141,7 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
     var done by remember(key) { mutableStateOf(prefs.getBoolean(key, false)) }
     var skipped by remember(skipKey) { mutableStateOf(prefs.getBoolean(skipKey, false)) }
     var phiStart by remember(phiStartKey) { mutableStateOf(prefs.getLong(phiStartKey, 0L)) }
-    var phiDaysText by remember(phiDaysKey) { mutableStateOf(prefs.getString(phiDaysKey, "14") ?: "14") }
+    var phiDaysText by remember(phiDaysKey) { mutableStateOf(prefs.getString(phiDaysKey, "") ?: "") }
     var showWhy by remember { mutableStateOf(false) }
     var showHowTo by remember { mutableStateOf(false) }
 
@@ -216,7 +218,15 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                 Text(tr("يعني إيه الكلام ده ببساطة؟ \uD83C\uDF3F", "What does this mean simply? \uD83C\uDF3F"),
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 RiskArt(t.optString("risk", "pest"), crop, done)
-                Text(friendlyWhy(t, ar), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    if (labelCalculator) {
+                        tr(
+                            "تابع الآفة أو الخدمة المسجلة، ولا تستخدم مبيداً قبل مراجعة ملصق المنتج ومهندس زراعي محلي.",
+                            "Scout for the listed pest or task; do not apply a pesticide without checking its label and a local agronomist."
+                        )
+                    } else friendlyWhy(t, ar),
+                    style = MaterialTheme.typography.bodyLarge
+                )
                 val expected = t.getString(if (ar) "expectedAr" else "expectedEn")
                 if (expected.isNotEmpty()) {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f))) {
@@ -323,12 +333,38 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
 
             val expected = t.getString(if (ar) "expectedAr" else "expectedEn")
             if (expected.isNotEmpty()) Text(tr("النتيجة المتوقعة: ", "Expected result: ") + expected)
-            if (ai.isNotEmpty()) {
-                Text(tr("المادة الفعالة: ", "Active ingredient: ") + ai, color = MaterialTheme.colorScheme.primary)
+            if (treatmentTask) {
+                if (ai.isNotBlank()) {
+                    Text(
+                        tr(
+                            if (t.optBoolean("treatmentUnverified", false)) "المادة المذكورة في الخطة (غير مراجعة): " else "المادة الفعالة: ",
+                            if (t.optBoolean("treatmentUnverified", false)) "Historical plan ingredient (unverified): " else "Active ingredient: "
+                        ) + ai,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                } else {
+                    Text(
+                        tr(
+                            "لا توجد مادة أو جرعة مراجَعة لهذا البند. أدخل بيانات المنتج والجرعة من الملصق فقط.",
+                            "No reviewed product or rate is available. Enter product and dosage details from its label only."
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
                 if (t.getString("irrigation") == "after")
                     Text("\uD83D\uDCA7 " + tr("رش بعد الري والأرض رطبة", "Spray after irrigation, on moist soil"))
                 if (crop == "mandarin") Text(stringResource(R.string.unsafe), color = Color(0xFFC93B3B))
-                Products(uid, name, ai, t, farm, ar, low)
+                if (labelCalculator && ai.isBlank()) {
+                    val labelProduct = remember(uid) {
+                        JSONObject()
+                            .put("unit", "ml")
+                            .put("placeholder", true)
+                    }
+                    ProductBox("${uid}_label", name, "", labelProduct, farm, ar)
+                } else {
+                    Products(uid, name, ai, t, farm, ar, low)
+                }
 
                 OutlinedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -370,11 +406,12 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                 )
             }
 
-            if (done && ai.isNotEmpty() && phiStart > 0L) {
+            if (done && treatmentTask && phiStart > 0L) {
                 val phiDays = phiDaysText.num().toLong().coerceAtLeast(0L)
                 val elapsed = TimeUnit.MILLISECONDS.toDays((System.currentTimeMillis() - phiStart).coerceAtLeast(0L))
                 val remaining = (phiDays - elapsed).coerceAtLeast(0L)
-                val safe = remaining == 0L
+                val hasLabelPhi = phiDaysText.isNotBlank() && phiDays > 0L
+                val safe = hasLabelPhi && remaining == 0L
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
@@ -383,15 +420,23 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                 ) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            if (safe) tr("\u2705 عدّت فترة الأمان — آمن للجمع دلوقتي", "\u2705 PHI complete — safe to harvest")
-                            else tr("\u23f3 فترة الأمان (PHI): فاضل ${digits(remaining.toString(), ar)} يوم قبل الجمع",
-                                "\u23f3 Pre-harvest interval: $remaining day(s) left"),
+                            when {
+                                !hasLabelPhi -> tr(
+                                    "\u26a0 أدخل فترة الأمان كما هي على ملصق المنتج قبل تحديد موعد الجمع.",
+                                    "\u26a0 Enter the product-label PHI before deciding when to harvest."
+                                )
+                                safe -> tr("\u2705 اكتملت فترة الأمان المسجلة على الملصق", "\u2705 Product-label PHI elapsed")
+                                else -> tr(
+                                    "\u23f3 فترة الأمان (PHI): فاضل ${digits(remaining.toString(), ar)} يوم قبل الجمع",
+                                    "\u23f3 Pre-harvest interval: $remaining day(s) left"
+                                )
+                            },
                             fontWeight = FontWeight.Bold,
                             color = if (safe) Color(0xFF1B5E3F) else Color(0xFFC93B3B)
                         )
                         NumField(
                             value = phiDaysText,
-                            label = tr("أيام الأمان على العبوة (عدّلها)", "Label PHI days (editable)"),
+                            label = tr("أيام الأمان من ملصق العبوة", "PHI days from product label"),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             phiDaysText = it
@@ -564,6 +609,22 @@ private fun Products(uid: String, name: String, ai: String, t: JSONObject, farm:
     var diy by remember(uid) { mutableStateOf(prefs.getBoolean("diy_$uid", false)) }
     var chosen by remember(uid) { mutableStateOf(prefs.getString("tier_$uid", null)) }
     var open by remember(uid) { mutableStateOf(true) }
+    val tiers = t.optJSONObject("tiers")
+    if (t.optBoolean("treatmentUnverified", false)) {
+        Text(
+            tr(
+                "المادة المذكورة مستعادة من خطة قديمة وغير مراجعة؛ لا تستخدمها قبل مراجعة ملصق منتج مسجل ومهندس زراعي محلي.",
+                "The ingredient is restored from an old, unverified plan; do not use it before checking a registered product label with a local agronomist."
+            ),
+            color = Color(0xFFD97706),
+            style = MaterialTheme.typography.labelSmall
+        )
+        val labelProduct = tiers?.optJSONObject("label") ?: return
+        key("${uid}_label") {
+            ProductBox("${uid}_label", name, ai, labelProduct, farm, ar)
+        }
+        return
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(false to tr("جاهز", "Ready-made"), true to tr("تحضير يدوي", "DIY mix")).forEach { (v, label) ->
             FilterChip(diy == v, { diy = v; prefs.edit().putBoolean("diy_$uid", v).apply() }, { Text(label) })
@@ -580,14 +641,15 @@ private fun Products(uid: String, name: String, ai: String, t: JSONObject, farm:
         parts.forEachIndexed { i, p -> ProductBox("${uid}_diy$i", name, ai, p, farm, ar) }
         return
     }
-    val tiers = t.optJSONObject("tiers") ?: return
+    val tiers = tiers ?: return
     val current = chosen ?: if (low) "budget" else "mid"
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("best" to tr("أفضل", "Best"), "mid" to tr("متوسط", "Mid"), "budget" to tr("اقتصادي", "Budget")).forEach { (id, label) ->
             val p = tiers.optJSONObject(id) ?: return@forEach
             val on = current == id
             val brandName = p.optString(if (ar) "brandAr" else "brandEn").ifBlank { ai }
-            val price = (prefs.getString("price_${uid}_$id", null) ?: p.optString("price")).num()
+            val priceText = prefs.getString("price_${uid}_$id", null)
+                ?: if (p.optBoolean("placeholder", false)) "" else p.optString("price")
             Card(
                 Modifier.weight(1f).clickable {
                     open = !(on && open); chosen = id; prefs.edit().putString("tier_$uid", id).apply()
@@ -603,11 +665,15 @@ private fun Products(uid: String, name: String, ai: String, t: JSONObject, farm:
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        fmt(price, ar, 0) + tr(" ج/عبوة", " EGP/pack"),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.Gray
-                    )
+                    if (priceText.isBlank()) {
+                        Text(tr("السعر من العبوة", "Enter label price"), style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                    } else {
+                        Text(
+                            fmt(priceText.num(), ar, 0) + tr(" ج/عبوة", " EGP/pack"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.Gray
+                        )
+                    }
                 }
             }
         }
@@ -632,17 +698,24 @@ private fun ProductBox(slot: String, name: String, ai: String, p: JSONObject, fa
     fun tr(a: String, e: String) = if (ar) a else e
     val ctx = LocalContext.current
     val prefs = ctx.prefs()
-    fun load(k: String, json: String) = prefs.getString("${k}_$slot", null) ?: if (p.isNull(json)) "" else p.optString(json)
+    val trial = p.optBoolean("placeholder", false)
+    fun load(k: String, json: String) =
+        prefs.getString("${k}_$slot", null) ?: if (trial || p.isNull(json)) "" else p.optString(json)
     var rate by remember(slot) { mutableStateOf(load("rate", "rate")) }
     var pack by remember(slot) { mutableStateOf(load("pack", "packSize")) }
     var price by remember(slot) { mutableStateOf(load("price", "price")) }
-    var basis by remember(slot) { mutableStateOf(load("basis", "basis").ifBlank { "per100L" }) }
+    var basis by remember(slot) { mutableStateOf(load("basis", "basis")) }
+    val defaultName = if (trial) "" else p.optString(if (ar) "brandAr" else "brandEn").ifBlank { ai }
+    var productName by remember(slot) {
+        mutableStateOf(prefs.getString("product_name_$slot", null) ?: defaultName)
+    }
     var showInfo by remember { mutableStateOf(false) }
     fun save(k: String, v: String) = prefs.edit().putString("${k}_$slot", v).apply()
 
-    val brand = p.optString(if (ar) "brandAr" else "brandEn").ifBlank { ai }
+    val brand = productName.ifBlank {
+        tr("اسم المنتج من الملصق", "Product name from label")
+    }
     val unit = if (p.optString("unit") == "g") tr("جم", "g") else tr("مل", "ml")
-    val trial = p.optBoolean("placeholder", false)
     val d = dose(farm.area, farm.tank.num(), farm.water.num(), rate.num(), basis, pack.num(), price.num())
 
     if (showInfo) {
@@ -651,12 +724,17 @@ private fun ProductBox(slot: String, name: String, ai: String, p: JSONObject, fa
             title = { Text(brand) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(tr("المادة الفعالة: ", "Active Ingredient: ") + ai)
+                    if (ai.isNotBlank()) Text(
+                        tr(
+                            if (p.optBoolean("unverifiedPlanData")) "المادة المذكورة في الخطة (غير مراجعة): " else "المادة الفعالة: ",
+                            if (p.optBoolean("unverifiedPlanData")) "Historical plan ingredient (unverified): " else "Active Ingredient: "
+                        ) + ai
+                    )
                     Text(tr("حجم العبوة المختارة: ", "Pack Size: ") + "${fmt(pack.num(), ar, 0)} $unit")
                     Text(tr("السعر التقريبي: ", "Approx. Price: ") + fmt(price.num(), ar, 0) + tr(" ج.م", " EGP"))
                     Text(tr("في التحضيرة الواحدة: ", "Per full tank batch: ") + "${fmt(d.perTank, ar)} $unit")
-                    Text(tr("نصيحة أمان: الأسعار والجرعة استرشادية؛ راجع ملصق العبوة الأصلي وتأكد من فترة الأمان قبل الجمع.",
-                        "Safety note: Prices and default dose are guidelines; always check the product label and pre-harvest interval (PHI)."))
+                    Text(tr("نصيحة أمان: استخدم الجرعة وفترة الأمان المكتوبتين على ملصق العبوة، ولا تخلط دون استشارة مهندس زراعي.",
+                        "Safety note: Use only the product-label dose and PHI; do not mix without local agronomist advice."))
                 }
             },
             confirmButton = { TextButton(onClick = { showInfo = false }) { Text(tr("إغلاق", "Close")) } }
@@ -671,26 +749,49 @@ private fun ProductBox(slot: String, name: String, ai: String, p: JSONObject, fa
                     Icon(Icons.Default.Info, contentDescription = tr("معلومات العبوة", "Product info"), tint = MaterialTheme.colorScheme.primary)
                 }
             }
-            Text(tr("المادة الفعالة: ", "Active: ") + ai)
-            if (trial) Text("\u26a0 " + tr("السعر والجرعة استرشادية — عدّلهم حسب العبوة اللي في إيدك",
-                "Price and default rate are guidelines — adjust to match your bottle label"),
+            if (ai.isNotBlank()) Text(
+                tr(
+                    if (p.optBoolean("unverifiedPlanData")) "المادة المذكورة في الخطة (غير مراجعة): " else "المادة الفعالة: ",
+                    if (p.optBoolean("unverifiedPlanData")) "Historical plan ingredient (unverified): " else "Active: "
+                ) + ai
+            )
+            if (trial) Text("\u26a0 " + tr("اكتب بيانات المنتج والجرعة والسعر من الملصق؛ لا توجد قيم معتمدة افتراضياً.",
+                "Enter the product, dose, and price from its label; no approved defaults are available."),
                 color = Color(0xFFD97706), style = MaterialTheme.typography.labelSmall)
 
-            Text(tr("اختر حجم العبوة أو اكتب الحجم يدوياً تحت:", "Pick pack size or enter custom below:"), style = MaterialTheme.typography.labelSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("250", "500", "1000").forEach { sz ->
-                    FilterChip(
-                        selected = pack.num() == sz.toDouble(),
-                        onClick = { pack = sz; save("pack", sz) },
-                        label = { Text(digits(sz, ar) + " $unit") }
-                    )
+            if (trial) {
+                OutlinedTextField(
+                    value = productName,
+                    onValueChange = {
+                        productName = it
+                        prefs.edit().putString("product_name_$slot", it).apply()
+                    },
+                    label = { Text(tr("اسم المنتج على الملصق", "Product name on label")) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                Text(tr("اختر حجم العبوة أو اكتب الحجم يدوياً تحت:", "Pick pack size or enter custom below:"), style = MaterialTheme.typography.labelSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("250", "500", "1000").forEach { sz ->
+                        FilterChip(
+                            selected = pack.num() == sz.toDouble(),
+                            onClick = { pack = sz; save("pack", sz) },
+                            label = { Text(digits(sz, ar) + " $unit") }
+                        )
+                    }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NumField(pack, tr("سعة العبوة ($unit)", "Custom Pack ($unit)"), Modifier.weight(1f)) { pack = it; save("pack", it) }
                 NumField(price, tr("سعرها (ج)", "Price (EGP)"), Modifier.weight(1f)) { price = it; save("price", it) }
             }
-            NumField(rate, tr("الجرعة الافتراضية ($unit) — قابلة للتعديل", "Default Dose ($unit) — editable"), Modifier.fillMaxWidth()) { rate = it; save("rate", it) }
+            NumField(
+                rate,
+                if (trial) tr("الجرعة المكتوبة على الملصق ($unit)", "Dose from product label ($unit)")
+                else tr("الجرعة ($unit)", "Dose ($unit)"),
+                Modifier.fillMaxWidth()
+            ) { rate = it; save("rate", it) }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(
                     "per1L" to tr("لكل لتر", "per 1 L"),
@@ -699,6 +800,13 @@ private fun ProductBox(slot: String, name: String, ai: String, p: JSONObject, fa
                 ).forEach { (id, label) ->
                     FilterChip(basis == id, { basis = id; save("basis", id) }, { Text(label) })
                 }
+            }
+            if (basis !in setOf("per1L", "per100L", "perFeddan")) {
+                Text(
+                    tr("اختر أساس الجرعة كما هو مكتوب على الملصق لإكمال الحساب.", "Select the dose basis exactly as shown on the label to calculate."),
+                    color = Color(0xFFD97706),
+                    style = MaterialTheme.typography.labelSmall
+                )
             }
             if (farm.water.num() <= 0)
                 Text(tr("اكتب ماء الفدان في الأعلى لإكمال الحساب.", "Enter water per feddan at the top to finish the calculation."))
@@ -714,7 +822,7 @@ private fun ProductBox(slot: String, name: String, ai: String, p: JSONObject, fa
             Text(tr("التكلفة التقديرية: ", "Estimated cost: ") + fmt(d.cost, ar, 0) + tr(" ج.م", " EGP"),
                 style = MaterialTheme.typography.titleSmall)
             if (d.bottles != null) OutlinedButton({
-                val note = if (trial) tr(" (سعر وجرعة استرشادية)", " (estimated price/rate)") else ""
+                val note = if (trial) tr(" (مدخلات من ملصق المنتج)", " (product-label inputs)") else ""
                 val line = "$name ($ai): $brand ${fmt(pack.num(), ar, 0)} $unit \u00d7 ${fmt(d.bottles.toDouble(), ar, 0)}$note"
                 ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, line), null))
             }) { Text(tr("مشاركة على واتساب", "Share")) }

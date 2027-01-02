@@ -65,13 +65,14 @@ object AiRouter {
         "qwen/qwen3-4b:free"
     )
 
-    enum class KeyState { OK, BUSY, EXPIRED, EMPTY }
+    enum class KeyState { OK, BUSY, EXPIRED, NETWORK, EMPTY }
 
     data class KeyHealth(
         val provider: String,
         val state: KeyState,
         val label: String,
-        val detail: String
+        val detail: String,
+        val keyId: String? = null
     )
 
     private fun todayKey(): String =
@@ -88,11 +89,7 @@ object AiRouter {
         }
     }
 
-    fun detectProvider(key: String): String? = when {
-        key.trim().startsWith("AIza", ignoreCase = true) -> "gemini"
-        key.trim().startsWith("sk-or-", ignoreCase = true) -> "openrouter"
-        else -> null
-    }
+    fun detectProvider(key: String): String? = AiProviderDetection.detect(key)?.id
 
     private fun labelPreference(provider: String): String = when (provider) {
         "gemini" -> PREF_GEMINI_LABEL
@@ -117,6 +114,9 @@ object AiRouter {
     }
 
     fun getKey(ctx: Context, provider: String): String {
+        AiProviderStore.list(ctx)
+            .firstOrNull { it.type.id == provider && !it.id.startsWith("legacy-") }
+            ?.let { return it.key }
         val legacyKey = when (provider) {
             "gemini" -> PREF_GEMINI
             "openrouter" -> PREF_OPENROUTER
@@ -230,10 +230,10 @@ object AiRouter {
 
     fun getSelected(ctx: Context): String =
         ctx.prefs().getString(PREF_SELECTED, "openrouter")
-            ?.takeIf { it == "openrouter" || it == "gemini" } ?: "openrouter"
+            ?.takeIf { value -> AiProviderType.entries.any { it.id == value } } ?: "openrouter"
 
     fun setSelected(ctx: Context, provider: String) {
-        if (provider == "openrouter" || provider == "gemini") {
+        if (AiProviderType.entries.any { it.id == provider }) {
             ctx.prefs().edit().putString(PREF_SELECTED, provider).apply()
         }
     }
@@ -315,9 +315,9 @@ object AiRouter {
         return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
 
-    private fun providerOrder(ctx: Context): List<String> {
-        val first = getSelected(ctx)
-        return listOf(first, if (first == "gemini") "openrouter" else "gemini")
+    private fun providerOrder(ctx: Context): List<SavedAiProvider> {
+        val preferred = getSelected(ctx)
+        return AiProviderStore.list(ctx).sortedBy { if (it.type.id == preferred) 0 else 1 }
     }
 
     suspend fun askText(ctx: Context, prompt: String): AiResult =
@@ -345,23 +345,14 @@ object AiRouter {
         val order = providerOrder(ctx)
         val errors = mutableListOf<String>()
         for (provider in order) {
-            val key = getKey(ctx, provider)
-            if (key.isBlank()) {
-                errors.add("$provider: المفتاح غير موجود")
-                continue
-            }
             val res = try {
-                when (provider) {
-                    "gemini" -> callGemini(ctx, key, prompt, base64List)
-                    "openrouter" -> callOpenRouter(ctx, key, prompt, base64List)
-                    else -> AiResult(false, "", provider, "Unknown provider")
-                }
+                callProvider(ctx, provider, prompt, base64List)
             } catch (_: UnknownHostException) {
-                AiResult(false, "", provider, "تعذر الوصول للسيرفر (مشكلة DNS أو الشبكة) — جرّب بيانات الموبايل أو OpenRouter")
+                AiResult(false, "", provider.type.id, "تعذر الوصول للسيرفر (مشكلة DNS أو الشبكة)")
             } catch (_: SocketTimeoutException) {
-                AiResult(false, "", provider, "انتهت مهلة الاتصال (النت بطيء أو السيرفر مضغوط)")
+                AiResult(false, "", provider.type.id, "انتهت مهلة الاتصال")
             } catch (e: Exception) {
-                AiResult(false, "", provider, e.message ?: "Network error")
+                AiResult(false, "", provider.type.id, e.message ?: "Network error")
             }
 
             if (res.ok && res.text.isNotBlank()) {
@@ -378,6 +369,125 @@ object AiRouter {
             if (errors.isEmpty()) "أضف مفتاح API واحد على الأقل من إعدادات AI (الترس فوق)"
             else errors.joinToString("\n• ")
         )
+    }
+
+    private fun callProvider(
+        ctx: Context,
+        provider: SavedAiProvider,
+        prompt: String,
+        base64List: List<String>
+    ): AiResult = when (provider.type) {
+        AiProviderType.GEMINI -> callGemini(ctx, provider.key, prompt, base64List)
+        AiProviderType.OPENROUTER -> callOpenRouter(ctx, provider.key, prompt, base64List)
+        AiProviderType.OPENAI -> callOpenAiCompatibleProvider(
+            "https://api.openai.com/v1/chat/completions",
+            provider.key,
+            "gpt-4o-mini",
+            prompt,
+            base64List,
+            provider.type.id
+        )
+        AiProviderType.ANTHROPIC -> callAnthropic(provider.key, prompt, base64List)
+        AiProviderType.GROQ -> callOpenAiCompatibleProvider(
+            "https://api.groq.com/openai/v1/chat/completions",
+            provider.key,
+            "meta-llama/llama-4-scout-17b-16e-instruct",
+            prompt,
+            base64List,
+            provider.type.id
+        )
+        AiProviderType.HUGGING_FACE -> callOpenAiCompatibleProvider(
+            "https://router.huggingface.co/v1/chat/completions",
+            provider.key,
+            "Qwen/Qwen2.5-VL-7B-Instruct",
+            prompt,
+            base64List,
+            provider.type.id
+        )
+        AiProviderType.CUSTOM -> callOpenAiCompatibleProvider(
+            customChatCompletionsUrl(provider.endpoint),
+            provider.key,
+            customModel(provider.endpoint),
+            prompt,
+            base64List,
+            provider.type.id
+        )
+    }
+
+    private fun callOpenAiCompatibleProvider(
+        url: String,
+        key: String,
+        model: String,
+        prompt: String,
+        base64List: List<String>,
+        provider: String
+    ): AiResult {
+        val (ok, text, code, error) = sendOpenAiCompatible(
+            url = url,
+            key = key,
+            model = model,
+            prompt = prompt,
+            base64List = base64List
+        )
+        return if (ok) AiResult(true, text, provider) else AiResult(false, "", provider, "$code: $error")
+    }
+
+    private fun customChatCompletionsUrl(endpoint: String): String {
+        val base = endpoint.trim().trimEnd('/')
+        return when {
+            base.endsWith("/chat/completions", ignoreCase = true) -> base
+            base.endsWith("/v1", ignoreCase = true) -> "$base/chat/completions"
+            else -> "$base/v1/chat/completions"
+        }
+    }
+
+    private fun customModel(endpoint: String): String = when {
+        endpoint.contains("deepseek", ignoreCase = true) -> "deepseek-chat"
+        endpoint.contains("mistral", ignoreCase = true) -> "mistral-small-latest"
+        endpoint.contains("localhost", ignoreCase = true) ||
+            endpoint.contains("127.0.0.1") -> "llama3.2-vision"
+        else -> "gpt-4o-mini"
+    }
+
+    private fun callAnthropic(key: String, prompt: String, base64List: List<String>): AiResult {
+        val content = JSONArray().put(JSONObject().put("type", "text").put("text", prompt))
+        base64List.forEach { data ->
+            content.put(
+                JSONObject()
+                    .put("type", "image")
+                    .put(
+                        "source",
+                        JSONObject()
+                            .put("type", "base64")
+                            .put("media_type", "image/jpeg")
+                            .put("data", data)
+                    )
+            )
+        }
+        val body = JSONObject()
+            .put("model", "claude-3-5-haiku-latest")
+            .put("max_tokens", 2048)
+            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
+        val response = postJson(
+            "https://api.anthropic.com/v1/messages",
+            body.toString(),
+            mapOf("x-api-key" to key, "anthropic-version" to "2023-06-01")
+        )
+        if (response.code !in 200..299) {
+            return AiResult(
+                false,
+                "",
+                AiProviderType.ANTHROPIC.id,
+                "${response.code}: ${extractErrorMessage(response.body, response.code)}"
+            )
+        }
+        val items = JSONObject(response.body).optJSONArray("content") ?: JSONArray()
+        val text = (0 until items.length())
+            .mapNotNull { items.optJSONObject(it)?.takeIf { item -> item.optString("type") == "text" }?.optString("text") }
+            .filter(String::isNotBlank)
+            .joinToString("\n")
+        return if (text.isBlank()) AiResult(false, "", AiProviderType.ANTHROPIC.id, "Empty response")
+        else AiResult(true, text, AiProviderType.ANTHROPIC.id)
     }
 
     private data class CallOutcome(val ok: Boolean, val text: String, val code: Int, val err: String)
@@ -791,50 +901,108 @@ object AiRouter {
         }
     }
 
-    // --- Key Health Checker (🟢 / 🟡 / 🔴 / ⚪) ---
     suspend fun checkAllKeys(ctx: Context): List<KeyHealth> = withContext(Dispatchers.IO) {
-        listOf("openrouter", "gemini").map { checkKeyHealth(ctx, it) }
+        AiProviderStore.list(ctx).map { checkProviderHealth(ctx, it) }
     }
 
     suspend fun checkKeyHealth(ctx: Context, provider: String): KeyHealth = withContext(Dispatchers.IO) {
-        val key = getKey(ctx, provider)
-        if (key.isBlank()) {
-            return@withContext KeyHealth(provider, KeyState.EMPTY, "⚪ غير مضاف", "أضف المفتاح الأول")
+        val config = AiProviderStore.list(ctx).firstOrNull { it.type.id == provider }
+            ?: return@withContext KeyHealth(
+                provider,
+                KeyState.EMPTY,
+                "غير مضاف",
+                "أضف المفتاح الأول"
+            )
+        checkProviderHealth(ctx, config)
+    }
+
+    suspend fun checkSavedKeyHealth(ctx: Context, config: SavedAiProvider): KeyHealth =
+        withContext(Dispatchers.IO) { checkProviderHealth(ctx, config) }
+
+    private fun checkProviderHealth(ctx: Context, config: SavedAiProvider): KeyHealth {
+        val provider = config.type.id
+        if (config.key.isBlank()) {
+            return KeyHealth(provider, KeyState.EMPTY, "غير مضاف", "أضف المفتاح الأول", config.id)
         }
-        return@withContext try {
-            when (provider) {
-                "openrouter" -> {
-                    val (code, body) = getJson(
-                        "https://openrouter.ai/api/v1/auth/key",
-                        mapOf("Authorization" to "Bearer ${key.trim()}")
-                    )
-                    if (code in 200..299) discoverOpenRouterFreeModels(ctx, false, key, forceRefresh = true)
-                    classifyKeyCode(provider, code, body)
-                }
-                "gemini" -> {
-                    val (code, body) = getJson(
-                        "https://generativelanguage.googleapis.com/v1beta/models",
-                        mapOf("x-goog-api-key" to key)
-                    )
-                    if (code in 200..299) discoverGeminiFreeModels(ctx, key, forceRefresh = true)
-                    classifyKeyCode(provider, code, body)
-                }
-                else -> KeyHealth(provider, KeyState.EXPIRED, "❌ خطأ", "مزود غير معروف")
+        return try {
+            val (code, body) = when (config.type) {
+                AiProviderType.GEMINI -> getJson(
+                    "https://generativelanguage.googleapis.com/v1beta/models",
+                    mapOf("x-goog-api-key" to config.key)
+                ).also { if (it.first in 200..299) discoverGeminiFreeModels(ctx, config.key, true) }
+                AiProviderType.OPENROUTER -> getJson(
+                    "https://openrouter.ai/api/v1/auth/key",
+                    mapOf("Authorization" to "Bearer ${config.key}")
+                ).also { if (it.first in 200..299) discoverOpenRouterFreeModels(ctx, false, config.key, true) }
+                AiProviderType.OPENAI -> getJson(
+                    "https://api.openai.com/v1/models",
+                    mapOf("Authorization" to "Bearer ${config.key}")
+                )
+                AiProviderType.ANTHROPIC -> getJson(
+                    "https://api.anthropic.com/v1/models",
+                    mapOf("x-api-key" to config.key, "anthropic-version" to "2023-06-01")
+                )
+                AiProviderType.GROQ -> getJson(
+                    "https://api.groq.com/openai/v1/models",
+                    mapOf("Authorization" to "Bearer ${config.key}")
+                )
+                AiProviderType.HUGGING_FACE -> getJson(
+                    "https://router.huggingface.co/v1/models",
+                    mapOf("Authorization" to "Bearer ${config.key}")
+                )
+                AiProviderType.CUSTOM -> getJson(
+                    customModelsUrl(config.endpoint),
+                    mapOf("Authorization" to "Bearer ${config.key}")
+                )
             }
+            classifyKeyCode(provider, config.id, code, body)
         } catch (_: UnknownHostException) {
-            KeyHealth(provider, KeyState.BUSY, "⚠️ مفيش نت", "تأكد من الاتصال")
+            KeyHealth(provider, KeyState.NETWORK, "مشكلة / غلط", "تعذر الاتصال بالشبكة أو بالخادم", config.id)
         } catch (_: SocketTimeoutException) {
-            KeyHealth(provider, KeyState.BUSY, "⚠️ مشغول", "انتهت مهلة الاتصال")
+            KeyHealth(provider, KeyState.NETWORK, "مشكلة / غلط", "انتهت مهلة الاتصال بالخادم", config.id)
         } catch (e: Exception) {
-            KeyHealth(provider, KeyState.BUSY, "⚠️ خطأ مؤقت", e.message?.take(60) ?: "تعذر الفحص")
+            KeyHealth(
+                provider,
+                KeyState.NETWORK,
+                "مشكلة / غلط",
+                "تعذر فحص المفتاح: ${e.localizedMessage ?: e.javaClass.simpleName}".take(160),
+                config.id
+            )
         }
     }
 
-    private fun classifyKeyCode(provider: String, code: Int, body: String): KeyHealth = when {
-        code in 200..299 -> KeyHealth(provider, KeyState.OK, "✅ شغال", "المفتاح سليم ومتصل")
-        code == 402 || code == 429 -> KeyHealth(provider, KeyState.BUSY, "⚠️ حد الاستخدام", "وصلت للحصة أو حد الطلبات ($code)")
-        code in 500..504 -> KeyHealth(provider, KeyState.BUSY, "⚠️ مشغول", "ضغط مؤقت ($code)")
-        code == 400 || code == 401 || code == 403 -> KeyHealth(provider, KeyState.EXPIRED, "❌ غير صالح/منتهي", "راجع المفتاح أو الصلاحية ($code)")
-        else -> KeyHealth(provider, KeyState.BUSY, "⚠️ رد غير متوقع", body.replace(Regex("\\s+"), " ").take(60))
+    private fun customModelsUrl(endpoint: String): String {
+        val base = endpoint.trim().trimEnd('/')
+        return when {
+            base.endsWith("/models", ignoreCase = true) -> base
+            base.endsWith("/v1", ignoreCase = true) -> "$base/models"
+            base.endsWith("/chat/completions", ignoreCase = true) ->
+                base.removeSuffix("/chat/completions") + "/models"
+            else -> "$base/v1/models"
+        }
+    }
+
+    private fun classifyKeyCode(provider: String, id: String, code: Int, body: String): KeyHealth = when {
+        ApiKeyStatusClassifier.fromHttpCode(code) == ApiKeyStatus.WORKING ->
+            KeyHealth(provider, KeyState.OK, "شغال", "المفتاح متصل وجاهز", id)
+        ApiKeyStatusClassifier.fromHttpCode(code) == ApiKeyStatus.RENEWAL_REQUIRED ->
+            KeyHealth(
+                provider,
+                KeyState.BUSY,
+                "منتهي الصلاحية / خلص رصيده",
+                "انتهى الرصيد أو حد الطلبات (HTTP $code) — جدّد المفتاح أو زوّد الرصيد.",
+                id
+            )
+        code == 401 || code == 403 ->
+            KeyHealth(provider, KeyState.EXPIRED, "مشكلة / غلط", "المفتاح غير صالح أو أُلغي (HTTP $code).", id)
+        code in 500..599 ->
+            KeyHealth(provider, KeyState.NETWORK, "مشكلة / غلط", "تعذر الاتصال بالمزود مؤقتاً (HTTP $code).", id)
+        else -> KeyHealth(
+            provider,
+            KeyState.EXPIRED,
+            "مشكلة / غلط",
+            extractErrorMessage(body, code).take(160),
+            id
+        )
     }
 }

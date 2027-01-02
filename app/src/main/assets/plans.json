@@ -37,9 +37,9 @@
         "targetAr": "جذع الشجرة والفروع والورق (غسيل كامل)",
         "targetEn": "Trunk, branches, and leaves (full wash)",
         "tiers": {
-          "best": {"brandAr": "كابريونا / زيت معدني مستورد", "brandEn": "Imported Mineral Oil", "unit": "ml", "packSize": 1000, "price": 220, "rate": 1500, "basis": "per100L", "placeholder": true},
-          "mid": {"brandAr": "سوبر مصرونا (زيت معدني)", "brandEn": "Super Masrona", "unit": "ml", "packSize": 1000, "price": 170, "rate": 1500, "basis": "per100L", "placeholder": true},
-          "budget": {"brandAr": "زيت معدني صيفي/شتوي محلي", "brandEn": "Local Mineral Oil", "unit": "ml", "packSize": 1000, "price": 130, "rate": 1500, "basis": "per100L", "placeholder": true}
+          "best": {"brandAr": "كابريونا / زيت معدني مستورد", "brandEn": "Imported Mineral Oil", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "mid": {"brandAr": "سوبر مصرونا (زيت معدني)", "brandEn": "Super Masrona", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "budget": {"brandAr": "زيت معدني صيفي/شتوي محلي", "brandEn": "Local Mineral Oil", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true}
         },
         "diy": []
       },
@@ -61,9 +61,9 @@
         "targetAr": "المجموع الخضري والأوراق قبل تفتح الزهر",
         "targetEn": "Canopy and leaves before bloom",
         "tiers": {
-          "best": {"brandAr": "فوليار زنك وبورون مستورد", "brandEn": "Imported Foliar Zn+B", "unit": "g", "packSize": 1000, "price": 180, "rate": 250, "basis": "per100L", "placeholder": true},
-          "mid": {"brandAr": "زنك + بورون مخلبي (ميد)", "brandEn": "Chelated Zn+B (Mid)", "unit": "g", "packSize": 1000, "price": 140, "rate": 250, "basis": "per100L", "placeholder": true},
-          "budget": {"brandAr": "زنك وبورون محلي", "brandEn": "Local Zn+B", "unit": "g", "packSize": 1000, "price": 100, "rate": 250, "basis": "per100L", "placeholder": true}
+          "best": {"brandAr": "فوليار زنك وبورون مستورد", "brandEn": "Imported Foliar Zn+B", "unit": "g", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "mid": {"brandAr": "زنك + بورون مخلبي (ميد)", "brandEn": "Chelated Zn+B (Mid)", "unit": "g", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "budget": {"brandAr": "زنك وبورون محلي", "brandEn": "Local Zn+B", "unit": "g", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true}
         },
         "diy": []
       },
@@ -85,9 +85,9 @@
         "targetAr": "النموات الحديثة وأسفل الورق",
         "targetEn": "New shoots and undersides of leaves",
         "tiers": {
-          "best": {"brandAr": "صابون بوتاسي مستورد نقي", "brandEn": "Imported Potassium Soap", "unit": "ml", "packSize": 1000, "price": 180, "rate": 1000, "basis": "per100L", "placeholder": true},
-          "mid": {"brandAr": "صابون بوتاسي زراعي", "brandEn": "Agri Potassium Soap", "unit": "ml", "packSize": 1000, "price": 140, "rate": 1000, "basis": "per100L", "placeholder": true},
-          "budget": {"brandAr": "صابون بوتاسي اقتصادي", "brandEn": "Economy Potassium Soap", "unit": "ml", "packSize": 1000, "price": 100, "rate": 1000, "basis": "per100L", "placeholder": true}
+          "best": {"brandAr": "صابون بوتاسي مستورد نقي", "brandEn": "Imported Potassium Soap", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "mid": {"brandAr": "صابون بوتاسي زراعي", "brandEn": "Agri Potassium Soap", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "budget": {"brandAr": "صابون بوتاسي اقتصادي", "brandEn": "Economy Potassium Soap", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true}
         },
         "diy": []
       },
@@ -122,9 +122,9 @@
         "targetAr": "الأوراق والثمار الصغيرة (تركيز على أسفل الورق)",
         "targetEn": "Leaves and young fruit (focus under leaves)",
         "tiers": {
-          "best": {"brandAr": "فيرتيميك (أبامكتين أصلي)", "brandEn": "Vertimec (Abamectin)", "unit": "ml", "packSize": 250, "price": 200, "rate": 40, "basis": "per100L", "placeholder": true},
-          "mid": {"brandAr": "أبامكتين 1.8% (فابكومك)", "brandEn": "Abamectin 1.8% (Vapcomic)", "unit": "ml", "packSize": 250, "price": 150, "rate": 40, "basis": "per100L", "placeholder": true},
-          "budget": {"brandAr": "أبامكتين محلي 1.8%", "brandEn": "Local Abamectin 1.8%", "unit": "ml", "packSize": 250, "price": 110, "rate": 40, "basis": "per100L", "placeholder": true}
+          "best": {"brandAr": "فيرتيميك (أبامكتين أصلي)", "brandEn": "Vertimec (Abamectin)", "unit": "ml", "packSize": 250, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "mid": {"brandAr": "أبامكتين 1.8% (فابكومك)", "brandEn": "Abamectin 1.8% (Vapcomic)", "unit": "ml", "packSize": 250, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "budget": {"brandAr": "أبامكتين محلي 1.8%", "brandEn": "Local Abamectin 1.8%", "unit": "ml", "packSize": 250, "price": null, "rate": null, "basis": "per100L", "placeholder": true}
         },
         "diy": []
       },
@@ -159,9 +159,9 @@
         "targetAr": "جهة واحدة من الشجرة (مناطق ظل أو فروع جانبية)",
         "targetEn": "One shaded side of the canopy (partial spot)",
         "tiers": {
-          "best": {"brandAr": "تريسر / طعم سبينوساد أصلي", "brandEn": "Tracer / Spinosad Bait", "unit": "ml", "packSize": 1000, "price": 900, "rate": 100, "basis": "per100L", "placeholder": true},
-          "mid": {"brandAr": "طعم جاذب سبينوساد (متوسط)", "brandEn": "Spinosad Bait (Mid)", "unit": "ml", "packSize": 1000, "price": 750, "rate": 100, "basis": "per100L", "placeholder": true},
-          "budget": {"brandAr": "طعم ذبابة فاكهة محلي", "brandEn": "Local Fruit Fly Bait", "unit": "ml", "packSize": 1000, "price": 600, "rate": 100, "basis": "per100L", "placeholder": true}
+          "best": {"brandAr": "تريسر / طعم سبينوساد أصلي", "brandEn": "Tracer / Spinosad Bait", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "mid": {"brandAr": "طعم جاذب سبينوساد (متوسط)", "brandEn": "Spinosad Bait (Mid)", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "budget": {"brandAr": "طعم ذبابة فاكهة محلي", "brandEn": "Local Fruit Fly Bait", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true}
         },
         "diy": []
       },
@@ -183,9 +183,9 @@
         "targetAr": "الشجرة والفروع ومكان القص بعد الجمع (مش الثمار)",
         "targetEn": "Tree, branches, and pruning cuts (NOT harvested fruit)",
         "tiers": {
-          "best": {"brandAr": "كوسايد 2000 (هيدروكسيد نحاس)", "brandEn": "Kocide 2000 (Copper Hydroxide)", "unit": "g", "packSize": 1000, "price": 550, "rate": 250, "basis": "per100L", "placeholder": true},
-          "mid": {"brandAr": "هيدروكسيد نحاس (شامبيون)", "brandEn": "Champion (Copper Hydroxide)", "unit": "g", "packSize": 1000, "price": 420, "rate": 250, "basis": "per100L", "placeholder": true},
-          "budget": {"brandAr": "أوكسي كلورو نحاس محلي", "brandEn": "Local Copper Oxychloride", "unit": "g", "packSize": 1000, "price": 320, "rate": 250, "basis": "per100L", "placeholder": true}
+          "best": {"brandAr": "كوسايد 2000 (هيدروكسيد نحاس)", "brandEn": "Kocide 2000 (Copper Hydroxide)", "unit": "g", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "mid": {"brandAr": "هيدروكسيد نحاس (شامبيون)", "brandEn": "Champion (Copper Hydroxide)", "unit": "g", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "budget": {"brandAr": "أوكسي كلورو نحاس محلي", "brandEn": "Local Copper Oxychloride", "unit": "g", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true}
         },
         "diy": []
       }
@@ -234,9 +234,9 @@
         "targetAr": "جذع الشجرة والفروع والورق (غسيل كامل)",
         "targetEn": "Trunk, branches, and leaves (full wash)",
         "tiers": {
-          "best": {"brandAr": "كابريونا / زيت معدني مستورد", "brandEn": "Imported Mineral Oil", "unit": "ml", "packSize": 1000, "price": 220, "rate": 1500, "basis": "per100L", "placeholder": true},
-          "mid": {"brandAr": "سوبر مصرونا (زيت معدني)", "brandEn": "Super Masrona", "unit": "ml", "packSize": 1000, "price": 170, "rate": 1500, "basis": "per100L", "placeholder": true},
-          "budget": {"brandAr": "زيت معدني صيفي/شتوي محلي", "brandEn": "Local Mineral Oil", "unit": "ml", "packSize": 1000, "price": 130, "rate": 1500, "basis": "per100L", "placeholder": true}
+          "best": {"brandAr": "كابريونا / زيت معدني مستورد", "brandEn": "Imported Mineral Oil", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "mid": {"brandAr": "سوبر مصرونا (زيت معدني)", "brandEn": "Super Masrona", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "budget": {"brandAr": "زيت معدني صيفي/شتوي محلي", "brandEn": "Local Mineral Oil", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true}
         },
         "diy": []
       },
@@ -258,9 +258,9 @@
         "targetAr": "المجموع الخضري والأوراق قبل تفتح الزهر",
         "targetEn": "Canopy and leaves before bloom",
         "tiers": {
-          "best": {"brandAr": "فوليار زنك وبورون مستورد", "brandEn": "Imported Foliar Zn+B", "unit": "g", "packSize": 1000, "price": 180, "rate": 250, "basis": "per100L", "placeholder": true},
-          "mid": {"brandAr": "زنك + بورون مخلبي (ميد)", "brandEn": "Chelated Zn+B (Mid)", "unit": "g", "packSize": 1000, "price": 140, "rate": 250, "basis": "per100L", "placeholder": true},
-          "budget": {"brandAr": "زنك وبورون محلي", "brandEn": "Local Zn+B", "unit": "g", "packSize": 1000, "price": 100, "rate": 250, "basis": "per100L", "placeholder": true}
+          "best": {"brandAr": "فوليار زنك وبورون مستورد", "brandEn": "Imported Foliar Zn+B", "unit": "g", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "mid": {"brandAr": "زنك + بورون مخلبي (ميد)", "brandEn": "Chelated Zn+B (Mid)", "unit": "g", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "budget": {"brandAr": "زنك وبورون محلي", "brandEn": "Local Zn+B", "unit": "g", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true}
         },
         "diy": []
       },
@@ -282,9 +282,9 @@
         "targetAr": "النموات الحديثة وأسفل الورق",
         "targetEn": "New shoots and undersides of leaves",
         "tiers": {
-          "best": {"brandAr": "صابون بوتاسي مستورد نقي", "brandEn": "Imported Potassium Soap", "unit": "ml", "packSize": 1000, "price": 180, "rate": 1000, "basis": "per100L", "placeholder": true},
-          "mid": {"brandAr": "صابون بوتاسي زراعي", "brandEn": "Agri Potassium Soap", "unit": "ml", "packSize": 1000, "price": 140, "rate": 1000, "basis": "per100L", "placeholder": true},
-          "budget": {"brandAr": "صابون بوتاسي اقتصادي", "brandEn": "Economy Potassium Soap", "unit": "ml", "packSize": 1000, "price": 100, "rate": 1000, "basis": "per100L", "placeholder": true}
+          "best": {"brandAr": "صابون بوتاسي مستورد نقي", "brandEn": "Imported Potassium Soap", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "mid": {"brandAr": "صابون بوتاسي زراعي", "brandEn": "Agri Potassium Soap", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "budget": {"brandAr": "صابون بوتاسي اقتصادي", "brandEn": "Economy Potassium Soap", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true}
         },
         "diy": []
       },
@@ -319,9 +319,9 @@
         "targetAr": "الأوراق والثمار الصغيرة (تركيز على أسفل الورق)",
         "targetEn": "Leaves and young fruit (focus under leaves)",
         "tiers": {
-          "best": {"brandAr": "فيرتيميك (أبامكتين أصلي)", "brandEn": "Vertimec (Abamectin)", "unit": "ml", "packSize": 250, "price": 200, "rate": 40, "basis": "per100L", "placeholder": true},
-          "mid": {"brandAr": "أبامكتين 1.8% (فابكومك)", "brandEn": "Abamectin 1.8% (Vapcomic)", "unit": "ml", "packSize": 250, "price": 150, "rate": 40, "basis": "per100L", "placeholder": true},
-          "budget": {"brandAr": "أبامكتين محلي 1.8%", "brandEn": "Local Abamectin 1.8%", "unit": "ml", "packSize": 250, "price": 110, "rate": 40, "basis": "per100L", "placeholder": true}
+          "best": {"brandAr": "فيرتيميك (أبامكتين أصلي)", "brandEn": "Vertimec (Abamectin)", "unit": "ml", "packSize": 250, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "mid": {"brandAr": "أبامكتين 1.8% (فابكومك)", "brandEn": "Abamectin 1.8% (Vapcomic)", "unit": "ml", "packSize": 250, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "budget": {"brandAr": "أبامكتين محلي 1.8%", "brandEn": "Local Abamectin 1.8%", "unit": "ml", "packSize": 250, "price": null, "rate": null, "basis": "per100L", "placeholder": true}
         },
         "diy": []
       },
@@ -356,9 +356,9 @@
         "targetAr": "جهة واحدة من الشجرة (مناطق ظل أو فروع جانبية)",
         "targetEn": "One shaded side of the canopy (partial spot)",
         "tiers": {
-          "best": {"brandAr": "تريسر / طعم سبينوساد أصلي", "brandEn": "Tracer / Spinosad Bait", "unit": "ml", "packSize": 1000, "price": 900, "rate": 100, "basis": "per100L", "placeholder": true},
-          "mid": {"brandAr": "طعم جاذب سبينوساد (متوسط)", "brandEn": "Spinosad Bait (Mid)", "unit": "ml", "packSize": 1000, "price": 750, "rate": 100, "basis": "per100L", "placeholder": true},
-          "budget": {"brandAr": "طعم ذبابة فاكهة محلي", "brandEn": "Local Fruit Fly Bait", "unit": "ml", "packSize": 1000, "price": 600, "rate": 100, "basis": "per100L", "placeholder": true}
+          "best": {"brandAr": "تريسر / طعم سبينوساد أصلي", "brandEn": "Tracer / Spinosad Bait", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "mid": {"brandAr": "طعم جاذب سبينوساد (متوسط)", "brandEn": "Spinosad Bait (Mid)", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "budget": {"brandAr": "طعم ذبابة فاكهة محلي", "brandEn": "Local Fruit Fly Bait", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true}
         },
         "diy": []
       },
@@ -380,9 +380,9 @@
         "targetAr": "الشجرة والفروع ومكان القص بعد الجمع (مش الثمار)",
         "targetEn": "Tree, branches, and pruning cuts (NOT harvested fruit)",
         "tiers": {
-          "best": {"brandAr": "كوسايد 2000 (هيدروكسيد نحاس)", "brandEn": "Kocide 2000 (Copper Hydroxide)", "unit": "g", "packSize": 1000, "price": 550, "rate": 250, "basis": "per100L", "placeholder": true},
-          "mid": {"brandAr": "هيدروكسيد نحاس (شامبيون)", "brandEn": "Champion (Copper Hydroxide)", "unit": "g", "packSize": 1000, "price": 420, "rate": 250, "basis": "per100L", "placeholder": true},
-          "budget": {"brandAr": "أوكسي كلورو نحاس محلي", "brandEn": "Local Copper Oxychloride", "unit": "g", "packSize": 1000, "price": 320, "rate": 250, "basis": "per100L", "placeholder": true}
+          "best": {"brandAr": "كوسايد 2000 (هيدروكسيد نحاس)", "brandEn": "Kocide 2000 (Copper Hydroxide)", "unit": "g", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "mid": {"brandAr": "هيدروكسيد نحاس (شامبيون)", "brandEn": "Champion (Copper Hydroxide)", "unit": "g", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "budget": {"brandAr": "أوكسي كلورو نحاس محلي", "brandEn": "Local Copper Oxychloride", "unit": "g", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true}
         },
         "diy": []
       }
@@ -407,9 +407,9 @@
         "targetAr": "الأزهار والعقد الحديث (رشة خفيفة متجانسة)",
         "targetEn": "Blossoms and young set (light even mist)",
         "tiers": {
-          "best": {"brandAr": "بيريلكس (جبرليك أصلي)", "brandEn": "Berelex (GA3)", "unit": "g", "packSize": 10, "price": 90, "rate": 10, "basis": "per100L", "placeholder": true},
-          "mid": {"brandAr": "جبرليك أسيد GA3 (مستورد)", "brandEn": "Imported GA3", "unit": "g", "packSize": 10, "price": 70, "rate": 10, "basis": "per100L", "placeholder": true},
-          "budget": {"brandAr": "جبرليك محلي (أقراص)", "brandEn": "Local GA3 Tablets", "unit": "g", "packSize": 10, "price": 50, "rate": 10, "basis": "per100L", "placeholder": true}
+          "best": {"brandAr": "بيريلكس (جبرليك أصلي)", "brandEn": "Berelex (GA3)", "unit": "g", "packSize": 10, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "mid": {"brandAr": "جبرليك أسيد GA3 (مستورد)", "brandEn": "Imported GA3", "unit": "g", "packSize": 10, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "budget": {"brandAr": "جبرليك محلي (أقراص)", "brandEn": "Local GA3 Tablets", "unit": "g", "packSize": 10, "price": null, "rate": null, "basis": "per100L", "placeholder": true}
         },
         "diy": []
       }
@@ -444,9 +444,9 @@
         "targetAr": "الشماريخ الزهرية والأوراق (في الصباح الباكر)",
         "targetEn": "Flower panicles and leaves (early morning)",
         "tiers": {
-          "best": {"brandAr": "ثيفيت جيت (كبريت ميكروني)", "brandEn": "Thiovit Jet (Sulfur)", "unit": "g", "packSize": 1000, "price": 150, "rate": 250, "basis": "per100L", "placeholder": true},
-          "mid": {"brandAr": "كبريت ميكروني (كومولس)", "brandEn": "Kumulus (Sulfur)", "unit": "g", "packSize": 1000, "price": 110, "rate": 250, "basis": "per100L", "placeholder": true},
-          "budget": {"brandAr": "كبريت زراعي قابل للبلل محلي", "brandEn": "Local Wettable Sulfur", "unit": "g", "packSize": 1000, "price": 80, "rate": 250, "basis": "per100L", "placeholder": true}
+          "best": {"brandAr": "ثيفيت جيت (كبريت ميكروني)", "brandEn": "Thiovit Jet (Sulfur)", "unit": "g", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "mid": {"brandAr": "كبريت ميكروني (كومولس)", "brandEn": "Kumulus (Sulfur)", "unit": "g", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "budget": {"brandAr": "كبريت زراعي قابل للبلل محلي", "brandEn": "Local Wettable Sulfur", "unit": "g", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true}
         },
         "diy": []
       },
@@ -468,9 +468,9 @@
         "targetAr": "الشماريخ الزهرية والعقد الحديث",
         "targetEn": "Flower panicles and young fruit set",
         "tiers": {
-          "best": {"brandAr": "توباس 100 (بنكونازول أصلي)", "brandEn": "Topas 100 (Penconazole)", "unit": "ml", "packSize": 100, "price": 150, "rate": 25, "basis": "per100L", "placeholder": true},
-          "mid": {"brandAr": "بنكونازول 10% (مستورد)", "brandEn": "Penconazole 10% (Mid)", "unit": "ml", "packSize": 100, "price": 110, "rate": 25, "basis": "per100L", "placeholder": true},
-          "budget": {"brandAr": "بنكونازول محلي 10%", "brandEn": "Local Penconazole 10%", "unit": "ml", "packSize": 100, "price": 80, "rate": 25, "basis": "per100L", "placeholder": true}
+          "best": {"brandAr": "توباس 100 (بنكونازول أصلي)", "brandEn": "Topas 100 (Penconazole)", "unit": "ml", "packSize": 100, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "mid": {"brandAr": "بنكونازول 10% (مستورد)", "brandEn": "Penconazole 10% (Mid)", "unit": "ml", "packSize": 100, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "budget": {"brandAr": "بنكونازول محلي 10%", "brandEn": "Local Penconazole 10%", "unit": "ml", "packSize": 100, "price": null, "rate": null, "basis": "per100L", "placeholder": true}
         },
         "diy": []
       },
@@ -518,9 +518,9 @@
         "targetAr": "جهة واحدة من الشجرة (فروع مظللة)",
         "targetEn": "One shaded side of the canopy",
         "tiers": {
-          "best": {"brandAr": "تريسر / طعم سبينوساد أصلي", "brandEn": "Tracer / Spinosad Bait", "unit": "ml", "packSize": 1000, "price": 900, "rate": 100, "basis": "per100L", "placeholder": true},
-          "mid": {"brandAr": "طعم جاذب سبينوساد (متوسط)", "brandEn": "Spinosad Bait (Mid)", "unit": "ml", "packSize": 1000, "price": 750, "rate": 100, "basis": "per100L", "placeholder": true},
-          "budget": {"brandAr": "طعم ذبابة فاكهة محلي", "brandEn": "Local Fruit Fly Bait", "unit": "ml", "packSize": 1000, "price": 600, "rate": 100, "basis": "per100L", "placeholder": true}
+          "best": {"brandAr": "تريسر / طعم سبينوساد أصلي", "brandEn": "Tracer / Spinosad Bait", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "mid": {"brandAr": "طعم جاذب سبينوساد (متوسط)", "brandEn": "Spinosad Bait (Mid)", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "budget": {"brandAr": "طعم ذبابة فاكهة محلي", "brandEn": "Local Fruit Fly Bait", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true}
         },
         "diy": []
       },
@@ -555,9 +555,9 @@
         "targetAr": "الفروع والجذع والورق",
         "targetEn": "Branches, trunk, and leaves",
         "tiers": {
-          "best": {"brandAr": "كابريونا / زيت معدني مستورد", "brandEn": "Imported Mineral Oil", "unit": "ml", "packSize": 1000, "price": 220, "rate": 1500, "basis": "per100L", "placeholder": true},
-          "mid": {"brandAr": "سوبر مصرونا (زيت معدني)", "brandEn": "Super Masrona", "unit": "ml", "packSize": 1000, "price": 170, "rate": 1500, "basis": "per100L", "placeholder": true},
-          "budget": {"brandAr": "زيت معدني صيفي/شتوي محلي", "brandEn": "Local Mineral Oil", "unit": "ml", "packSize": 1000, "price": 130, "rate": 1500, "basis": "per100L", "placeholder": true}
+          "best": {"brandAr": "كابريونا / زيت معدني مستورد", "brandEn": "Imported Mineral Oil", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "mid": {"brandAr": "سوبر مصرونا (زيت معدني)", "brandEn": "Super Masrona", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "budget": {"brandAr": "زيت معدني صيفي/شتوي محلي", "brandEn": "Local Mineral Oil", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true}
         },
         "diy": []
       }
@@ -615,9 +615,9 @@
         "targetAr": "قلب النبات والأوراق الصغيرة",
         "targetEn": "Heart of plant and young leaves",
         "tiers": {
-          "best": {"brandAr": "كابريونا / زيت معدني مستورد", "brandEn": "Imported Mineral Oil", "unit": "ml", "packSize": 1000, "price": 220, "rate": 1000, "basis": "per100L", "placeholder": true},
-          "mid": {"brandAr": "سوبر مصرونا (زيت معدني)", "brandEn": "Super Masrona", "unit": "ml", "packSize": 1000, "price": 170, "rate": 1000, "basis": "per100L", "placeholder": true},
-          "budget": {"brandAr": "زيت معدني صيفي/شتوي محلي", "brandEn": "Local Mineral Oil", "unit": "ml", "packSize": 1000, "price": 130, "rate": 1000, "basis": "per100L", "placeholder": true}
+          "best": {"brandAr": "كابريونا / زيت معدني مستورد", "brandEn": "Imported Mineral Oil", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "mid": {"brandAr": "سوبر مصرونا (زيت معدني)", "brandEn": "Super Masrona", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "budget": {"brandAr": "زيت معدني صيفي/شتوي محلي", "brandEn": "Local Mineral Oil", "unit": "ml", "packSize": 1000, "price": null, "rate": null, "basis": "per100L", "placeholder": true}
         },
         "diy": []
       },
@@ -639,9 +639,9 @@
         "targetAr": "أسفل أوراق الموز بالكامل",
         "targetEn": "Undersides of banana leaves",
         "tiers": {
-          "best": {"brandAr": "فيرتيميك (أبامكتين أصلي)", "brandEn": "Vertimec (Abamectin)", "unit": "ml", "packSize": 250, "price": 200, "rate": 40, "basis": "per100L", "placeholder": true},
-          "mid": {"brandAr": "أبامكتين 1.8% (فابكومك)", "brandEn": "Abamectin 1.8% (Vapcomic)", "unit": "ml", "packSize": 250, "price": 150, "rate": 40, "basis": "per100L", "placeholder": true},
-          "budget": {"brandAr": "أبامكتين محلي 1.8%", "brandEn": "Local Abamectin 1.8%", "unit": "ml", "packSize": 250, "price": 110, "rate": 40, "basis": "per100L", "placeholder": true}
+          "best": {"brandAr": "فيرتيميك (أبامكتين أصلي)", "brandEn": "Vertimec (Abamectin)", "unit": "ml", "packSize": 250, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "mid": {"brandAr": "أبامكتين 1.8% (فابكومك)", "brandEn": "Abamectin 1.8% (Vapcomic)", "unit": "ml", "packSize": 250, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "budget": {"brandAr": "أبامكتين محلي 1.8%", "brandEn": "Local Abamectin 1.8%", "unit": "ml", "packSize": 250, "price": null, "rate": null, "basis": "per100L", "placeholder": true}
         },
         "diy": []
       },
@@ -663,9 +663,9 @@
         "targetAr": "التربة ومنطقة الجذور بعد الري",
         "targetEn": "Soil and root zone after irrigation",
         "tiers": {
-          "best": {"brandAr": "سلفات بوتاسيوم مستورد ذواب", "brandEn": "Imported Soluble SOP", "unit": "g", "packSize": 25000, "price": 1800, "rate": 500, "basis": "per100L", "placeholder": true},
-          "mid": {"brandAr": "سلفات بوتاسيوم 50% (ميد)", "brandEn": "SOP 50% (Mid)", "unit": "g", "packSize": 25000, "price": 1500, "rate": 500, "basis": "per100L", "placeholder": true},
-          "budget": {"brandAr": "سلفات بوتاسيوم محلي", "brandEn": "Local SOP", "unit": "g", "packSize": 25000, "price": 1250, "rate": 500, "basis": "per100L", "placeholder": true}
+          "best": {"brandAr": "سلفات بوتاسيوم مستورد ذواب", "brandEn": "Imported Soluble SOP", "unit": "g", "packSize": 25000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "mid": {"brandAr": "سلفات بوتاسيوم 50% (ميد)", "brandEn": "SOP 50% (Mid)", "unit": "g", "packSize": 25000, "price": null, "rate": null, "basis": "per100L", "placeholder": true},
+          "budget": {"brandAr": "سلفات بوتاسيوم محلي", "brandEn": "Local SOP", "unit": "g", "packSize": 25000, "price": null, "rate": null, "basis": "per100L", "placeholder": true}
         },
         "diy": []
       },

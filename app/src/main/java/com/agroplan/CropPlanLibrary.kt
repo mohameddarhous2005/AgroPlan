@@ -77,27 +77,33 @@ object CropPlanLibrary {
         idOverride: String = item.id
     ): JSONObject {
         val root = database(context)
-        val annual = root.getJSONObject("annualTemplates").getJSONArray(item.template)
-        if (annual.length() != 12) throw IOException("Crop template '${item.template}' must contain 12 months")
         val plan = JSONArray()
-        for (index in 0 until 12) {
-            val task = annual.getJSONArray(index)
-            val titleAr = task.getString(0)
-            val titleEn = task.getString(1)
-            plan.put(
-                JSONObject()
-                    .put("month", index + 1)
-                    .put("ar", titleAr)
-                    .put("en", titleEn)
-                    .put("whyAr", "متابعة وخدمة حسب مرحلة النمو؛ لا تُستخدم مبيدات تلقائياً.")
-                    .put("whyEn", "Monitor and care by growth stage; no automatic pesticide application.")
-                    .put("activeIngredient", "")
-                    .put("priority", "essential")
-                    .put("irrigation", "")
-                    .put("matureOnly", false)
-                    .put("expectedAr", "")
-                    .put("expectedEn", "")
-            )
+        val bundledPlan = bundledPlan(context, item.id)
+        if (bundledPlan != null) {
+            for (index in 0 until bundledPlan.length()) {
+                val entry = bundledPlan.optJSONObject(index) ?: continue
+                plan.put(TreatmentPlanSafety.sanitizeUnreviewedEntry(entry))
+            }
+        } else {
+            val annual = root.getJSONObject("annualTemplates").getJSONArray(item.template)
+            if (annual.length() != 12) throw IOException("Crop template '${item.template}' must contain 12 months")
+            for (index in 0 until 12) {
+                val task = annual.getJSONArray(index)
+                plan.put(
+                    JSONObject()
+                        .put("month", index + 1)
+                        .put("ar", task.getString(0))
+                        .put("en", task.getString(1))
+                        .put("whyAr", "متابعة وخدمة حسب مرحلة النمو؛ لا تُستخدم مبيدات تلقائياً.")
+                        .put("whyEn", "Monitor and care by growth stage; no automatic pesticide application.")
+                        .put("activeIngredient", "")
+                        .put("priority", "essential")
+                        .put("irrigation", "")
+                        .put("matureOnly", false)
+                        .put("expectedAr", "")
+                        .put("expectedEn", "")
+                )
+            }
         }
         val planting = root.getJSONObject("plantingSteps").getJSONArray(item.planting)
         val steps = JSONArray()
@@ -116,7 +122,7 @@ object CropPlanLibrary {
             .put("en", item.en)
             .put("icon", item.icon)
             .put("isCustom", true)
-            .put("planSource", "starter-library")
+            .put("planSource", if (bundledPlan != null) "bundled-plan" else "starter-library")
             .put("varieties", JSONArray())
             .put("plan", plan)
             .put("plantingSteps", steps)
@@ -125,6 +131,14 @@ object CropPlanLibrary {
             .put("plantingSpacingCaveatAr", item.spacing?.caveatAr.orEmpty())
             .put("plantingSpacingSource", item.spacing?.sourceTitle.orEmpty())
             .put("extras", JSONArray())
+    }
+
+    private fun bundledPlan(context: Context, cropId: String): JSONArray? {
+        val plans = JSONArray(context.applicationContext.assets.open("plans.json").bufferedReader().use { it.readText() })
+        val crop = (0 until plans.length())
+            .mapNotNull(plans::optJSONObject)
+            .firstOrNull { it.optString("id") == cropId }
+        return crop?.optJSONArray("plan")
     }
 
     fun buildManualCrop(context: Context, name: String, icon: String, id: String): JSONObject {

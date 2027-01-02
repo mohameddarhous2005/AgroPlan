@@ -36,6 +36,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -77,9 +79,18 @@ fun Context.localized(): Context {
 }
 fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 
+private val photoPathSaver = listSaver<SnapshotStateList<String>, String>(
+    save = { it.toList() },
+    restore = { values -> mutableStateListOf<String>().apply { addAll(values) } }
+)
+
 fun String.num() = map { if (it.isDigit()) Character.getNumericValue(it).toString() else if (it == '\u066b') "." else it.toString() }.joinToString("").toDoubleOrNull() ?: 0.0
 
-data class BitmapDecodeResult(val bitmap: Bitmap?, val error: String = "")
+data class BitmapDecodeResult(
+    val bitmap: Bitmap?,
+    val error: String = "",
+    val privateFilePath: String? = null
+)
 
 private fun copyImageToPrivateStorage(ctx: Context, uri: Uri): File {
     val sourceFile = if (uri.scheme == "file") uri.path?.let { File(it) } else null
@@ -129,7 +140,7 @@ fun decodeSampledBitmap(ctx: Context, uri: Uri, maxDim: Int = 1024): BitmapDecod
         val rotation = exif?.rotationDegrees ?: 0
         val flipped = exif?.isFlipped ?: false
         if (rotation == 0 && !flipped) {
-            BitmapDecodeResult(decoded)
+            BitmapDecodeResult(decoded, privateFilePath = file.absolutePath)
         } else {
             val matrix = Matrix().apply {
                 if (flipped) postScale(-1f, 1f)
@@ -137,7 +148,7 @@ fun decodeSampledBitmap(ctx: Context, uri: Uri, maxDim: Int = 1024): BitmapDecod
             }
             val oriented = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
             if (oriented !== decoded) decoded.recycle()
-            BitmapDecodeResult(oriented)
+            BitmapDecodeResult(oriented, privateFilePath = file.absolutePath)
         }
     } catch (e: SecurityException) {
         BitmapDecodeResult(null, "لا توجد صلاحية لقراءة الصورة. اخترها مرة أخرى واسمح بالوصول.")
@@ -806,8 +817,19 @@ class MainActivity : ComponentActivity() {
     private fun cropPlan(crop: JSONObject): List<JSONObject> {
         val id = crop.optString("id")
         val override = prefs().getString("crop_plan_override_$id", null)
-        return if (override.isNullOrBlank()) crop.optJSONArray("plan")?.objects().orEmpty()
-        else JSONArray(override).objects()
+        if (!override.isNullOrBlank()) return JSONArray(override).objects()
+        val entries = crop.optJSONArray("plan")?.objects().orEmpty()
+        if (crop.optBoolean("isCustom", false)) {
+            if (entries.any { it.optBoolean("treatmentUnverified", false) }) return entries
+            val libraryItem = (CropPlanLibrary.search(this, crop.optString("ar")) +
+                CropPlanLibrary.search(this, crop.optString("en")))
+                .distinctBy { it.id }
+                .firstOrNull()
+                ?: return entries
+            return CropPlanLibrary.buildCrop(this, libraryItem, id)
+                .getJSONArray("plan").objects()
+        }
+        return entries.map(TreatmentPlanSafety::sanitizeUnreviewedEntry)
     }
 
     private fun cropPlantingSteps(crop: JSONObject): List<JSONObject> {
@@ -2817,24 +2839,26 @@ class MainActivity : ComponentActivity() {
     private fun AiSettingsDialog(onDismiss: () -> Unit) {
         val ctx = this@MainActivity
         val scope = rememberCoroutineScope()
-        var geminiKey by remember { mutableStateOf(AiRouter.getKey(ctx, "gemini")) }
-        var openRouterKey by remember { mutableStateOf(AiRouter.getKey(ctx, "openrouter")) }
-        var geminiLabel by remember { mutableStateOf(AiRouter.getKeyLabel(ctx, "gemini")) }
-        var openRouterLabel by remember { mutableStateOf(AiRouter.getKeyLabel(ctx, "openrouter")) }
-        var selected by remember { mutableStateOf(AiRouter.getSelected(ctx)) }
+        val savedKeys = remember { mutableStateListOf<SavedAiProvider>() }
+        val keyHealth = remember { mutableStateMapOf<String, AiRouter.KeyHealth>() }
+        var keyInput by remember { mutableStateOf("") }
+        var endpointInput by remember { mutableStateOf("") }
+        var formError by remember { mutableStateOf("") }
+        var checkingId by remember { mutableStateOf<String?>(null) }
+        var showDailyLimit by remember { mutableStateOf(false) }
         var dailyLimitText by remember { mutableStateOf(AiRouter.getDailyLimit(ctx).toString()) }
-
-        var checkingKeys by remember { mutableStateOf(false) }
-        var keyHealthMap by remember { mutableStateOf(emptyMap<String, AiRouter.KeyHealth>()) }
 
         val used = AiRouter.getTodayUsage(ctx)
         val limit = dailyLimitText.toIntOrNull()?.coerceAtLeast(5) ?: AiRouter.getDailyLimit(ctx)
         val ratio = (used.toFloat() / limit.toFloat()).coerceIn(0f, 1f)
 
         LaunchedEffect(Unit) {
-            checkingKeys = true
-            keyHealthMap = AiRouter.checkAllKeys(ctx).associateBy { it.provider }
-            checkingKeys = false
+            savedKeys.addAll(AiProviderStore.list(ctx))
+            checkingId = "all"
+            AiRouter.checkAllKeys(ctx).forEach { health ->
+                health.keyId?.let { keyHealth[it] = health }
+            }
+            checkingId = null
         }
 
         AlertDialog(
@@ -2856,123 +2880,136 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    Text(tr("المزود المفضّل (مع تبديل تلقائي):", "Preferred provider (with automatic fallback):"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected == "openrouter", { selected = "openrouter" }, { Text("OpenRouter") })
-                        FilterChip(selected == "gemini", { selected = "gemini" }, { Text("Gemini") })
+                    OutlinedTextField(
+                        value = keyInput,
+                        onValueChange = {
+                            keyInput = it
+                            formError = ""
+                            if (AiProviderDetection.detect(it) != null) endpointInput = ""
+                        },
+                        label = { Text(tr("مفتاح API", "API key")) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    val recognizedType = AiProviderDetection.detect(keyInput)
+                    val needsCustomEndpoint = keyInput.isNotBlank() && recognizedType == null
+                    if (needsCustomEndpoint) {
+                        OutlinedTextField(
+                            value = endpointInput,
+                            onValueChange = { endpointInput = it; formError = "" },
+                            label = { Text(tr("رابط الخدمة (OpenAI-compatible)", "Service endpoint (OpenAI-compatible)")) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
-
-                    OutlinedTextField(
-                        value = dailyLimitText,
-                        onValueChange = { dailyLimitText = it.filter { ch -> ch.isDigit() } },
-                        label = { Text(tr("الحد اليومي للتنبيه (عدد الطلبات)", "Daily alert limit")) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    OutlinedTextField(
-                        value = openRouterLabel,
-                        onValueChange = { openRouterLabel = it },
-                        label = { Text(tr("اسم مفتاح OpenRouter", "OpenRouter key label")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = openRouterKey,
-                        onValueChange = {
-                            if (AiRouter.detectProvider(it) == "gemini") {
-                                geminiKey = it
-                                openRouterKey = ""
-                                selected = "gemini"
-                            } else {
-                                openRouterKey = it
-                                if (AiRouter.detectProvider(it) == "openrouter") selected = "openrouter"
-                            }
-                        },
-                        label = { Text("OpenRouter Key (sk-or-...)") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = geminiLabel,
-                        onValueChange = { geminiLabel = it },
-                        label = { Text(tr("اسم مفتاح Gemini", "Gemini key label")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = geminiKey,
-                        onValueChange = {
-                            if (AiRouter.detectProvider(it) == "openrouter") {
-                                openRouterKey = it
-                                geminiKey = ""
-                                selected = "openrouter"
-                            } else {
-                                geminiKey = it
-                                if (AiRouter.detectProvider(it) == "gemini") selected = "gemini"
-                            }
-                        },
-                        label = { Text("Gemini API Key (AIza...)") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    val detectedType = AiProviderDetection.detect(keyInput, endpointInput)
+                    if (detectedType != null) {
+                        Text(
+                            tr("المزود المكتشف: ${detectedType.displayName}", "Detected provider: ${detectedType.displayName}"),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    if (formError.isNotBlank()) {
+                        Text(formError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                    }
                     Button(
-                        enabled = !checkingKeys,
+                        enabled = detectedType != null && checkingId == null,
                         onClick = {
-                            geminiKey = geminiKey.trim()
-                            openRouterKey = openRouterKey.trim()
-                            AiRouter.saveKey(ctx, "gemini", geminiKey, geminiLabel)
-                            AiRouter.saveKey(ctx, "openrouter", openRouterKey, openRouterLabel)
-                            checkingKeys = true
-                            scope.launch {
-                                val res = AiRouter.checkAllKeys(ctx)
-                                keyHealthMap = res.associateBy { it.provider }
-                                checkingKeys = false
+                            val config = try {
+                                AiProviderStore.save(ctx, keyInput, endpointInput)
+                            } catch (e: IllegalArgumentException) {
+                                formError = e.message ?: tr("راجع رابط الخدمة.", "Check the service endpoint.")
+                                null
+                            }
+                            if (config != null) {
+                                savedKeys.add(0, config)
+                                AiRouter.setSelected(ctx, config.type.id)
+                                keyInput = ""
+                                endpointInput = ""
+                                formError = ""
+                                checkingId = config.id
+                                scope.launch {
+                                    keyHealth[config.id] = AiRouter.checkSavedKeyHealth(ctx, config)
+                                    checkingId = null
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text(
-                            if (checkingKeys) tr("جارٍ فحص المفاتيح...", "Checking keys...")
-                            else tr("\uD83E\uDE7A فحص حالة المفاتيح الآن", "\uD83E\uDE7A Check Key Status")
+                            if (checkingId != null) tr("جارٍ الفحص...", "Checking...")
+                            else tr("\uD83E\uDE7A فحص وحفظ", "\uD83E\uDE7A Save & Test")
                         )
                     }
 
-                    if (keyHealthMap.isNotEmpty()) {
+                    if (savedKeys.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            listOf("openrouter" to "OpenRouter", "gemini" to "Gemini").forEach { (id, title) ->
-                                val h = keyHealthMap[id] ?: return@forEach
-                                val bg = when (h.state) {
-                                    AiRouter.KeyState.OK -> Color(0xFF1B5E3F).copy(alpha = 0.22f)
-                                    AiRouter.KeyState.BUSY -> Color(0xFFD97706).copy(alpha = 0.22f)
-                                    AiRouter.KeyState.EXPIRED -> Color(0xFFC93B3B).copy(alpha = 0.22f)
-                                    AiRouter.KeyState.EMPTY -> Color.Gray.copy(alpha = 0.14f)
+                            savedKeys.forEach { entry ->
+                                val h = keyHealth[entry.id]
+                                val isChecking = checkingId == "all" || checkingId == entry.id
+                                val bg = when (h?.state) {
+                                    AiRouter.KeyState.OK -> Color(0xFF198754).copy(alpha = 0.16f)
+                                    AiRouter.KeyState.BUSY -> Color(0xFFE68A00).copy(alpha = 0.18f)
+                                    AiRouter.KeyState.EXPIRED, AiRouter.KeyState.NETWORK -> Color(0xFFC93B3B).copy(alpha = 0.16f)
+                                    AiRouter.KeyState.EMPTY, null -> Color.Gray.copy(alpha = 0.14f)
                                 }
                                 Surface(shape = RoundedCornerShape(10.dp), color = bg, modifier = Modifier.fillMaxWidth()) {
-                                    Row(
-                                        Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
+                                    Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+                                        Text("${entry.label} • ${entry.type.displayName}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
                                         Text(
-                                            "${AiRouter.getKeyLabel(ctx, id)} • $title",
-                                            fontWeight = FontWeight.Bold,
-                                            style = MaterialTheme.typography.labelMedium
+                                            if (isChecking) tr("جارٍ فحص المفتاح...", "Checking key...")
+                                            else h?.let { "${it.label}: ${it.detail}" } ?: tr("لم يتم فحص المفتاح بعد", "Key has not been checked yet"),
+                                            color = when (h?.state) {
+                                                AiRouter.KeyState.OK -> Color(0xFF147642)
+                                                AiRouter.KeyState.BUSY -> Color(0xFF9A5700)
+                                                AiRouter.KeyState.EXPIRED, AiRouter.KeyState.NETWORK -> MaterialTheme.colorScheme.error
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            style = MaterialTheme.typography.labelSmall
                                         )
-                                        Text(
-                                            "${h.label} • ${h.detail}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 3,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            TextButton(
+                                                enabled = checkingId == null,
+                                                onClick = {
+                                                    checkingId = entry.id
+                                                    scope.launch {
+                                                        keyHealth[entry.id] = AiRouter.checkSavedKeyHealth(ctx, entry)
+                                                        checkingId = null
+                                                    }
+                                                }
+                                            ) { Text(tr("إعادة فحص", "Re-check")) }
+                                            TextButton(onClick = {
+                                                AiProviderStore.delete(ctx, entry.id)
+                                                savedKeys.remove(entry)
+                                                keyHealth.remove(entry.id)
+                                            }) { Text(tr("حذف", "Delete"), color = MaterialTheme.colorScheme.error) }
+                                        }
                                     }
                                 }
                             }
                         }
+                    }
+
+                    OutlinedButton(onClick = { showDailyLimit = !showDailyLimit }, modifier = Modifier.fillMaxWidth()) {
+                        Text(tr("حد التنبيه اليومي ${if (showDailyLimit) "▲" else "▼"}", "Daily warning limit ${if (showDailyLimit) "▲" else "▼"}"))
+                    }
+                    AnimatedVisibility(showDailyLimit) {
+                        OutlinedTextField(
+                            value = dailyLimitText,
+                            onValueChange = {
+                                dailyLimitText = it.filter(Char::isDigit)
+                                dailyLimitText.toIntOrNull()?.takeIf { value -> value >= 5 }
+                                    ?.let { value -> AiRouter.setDailyLimit(ctx, value) }
+                            },
+                            label = { Text(tr("عدد الطلبات", "Request count")) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
 
                     HorizontalDivider()
@@ -2986,13 +3023,9 @@ class MainActivity : ComponentActivity() {
             },
             confirmButton = {
                 Button(onClick = {
-                    AiRouter.saveKey(ctx, "gemini", geminiKey.trim(), geminiLabel)
-                    AiRouter.saveKey(ctx, "openrouter", openRouterKey.trim(), openRouterLabel)
-                    AiRouter.setSelected(ctx, selected)
-                    AiRouter.setDailyLimit(ctx, dailyLimitText.toIntOrNull() ?: 40)
-                    scope.launch { AiRouter.checkAllKeys(ctx) }
+                    dailyLimitText.toIntOrNull()?.let { AiRouter.setDailyLimit(ctx, it) }
                     onDismiss()
-                }) { Text(tr("حفظ", "Save")) }
+                }) { Text(tr("تم", "Done")) }
             },
             dismissButton = { TextButton(onClick = onDismiss) { Text(tr("إغلاق", "Cancel")) } }
         )
@@ -3088,9 +3121,9 @@ class MainActivity : ComponentActivity() {
                 }
 
                 SegmentedBar(
-                    labels = listOf(tr("الشتاء", "Winter"), tr("الصيف", "Summer"), tr("الموز", "Banana")),
+                    labels = listOf(tr("الشتاء", "Winter"), tr("الصيف", "Summer")),
                     selectedIndex = tab,
-                    onSelect = { tab = it; if (it != 2) query = "" }
+                    onSelect = { tab = it; query = "" }
                 )
 
                 if (tab == 0 || tab == 1) {
@@ -3257,6 +3290,18 @@ class MainActivity : ComponentActivity() {
 
         val bottlePhotos = remember { mutableStateListOf<Bitmap?>(null, null, null) }
         val treePhotos = remember { mutableStateListOf<Bitmap>() }
+        val bottlePhotoPaths = rememberSaveable(saver = photoPathSaver) {
+            mutableStateListOf("", "", "")
+        }
+        val treePhotoPaths = rememberSaveable(saver = photoPathSaver) {
+            mutableStateListOf<String>()
+        }
+        val photosToSend = when (mode) {
+            0 -> bottlePhotos.filterNotNull()
+            1 -> treePhotos.toList()
+            else -> emptyList()
+        }
+        var focusedPhotoPoint by remember { mutableStateOf<NormalizedImagePoint?>(null) }
 
         var aiBusy by remember { mutableStateOf(false) }
         var aiAnswer by remember { mutableStateOf("") }
@@ -3271,36 +3316,34 @@ class MainActivity : ComponentActivity() {
         var correctionTreatment by remember { mutableStateOf("") }
         var correctionStatus by remember { mutableStateOf("") }
         var logRefresh by remember { mutableIntStateOf(0) }
-        var captureUriString by rememberSaveable { mutableStateOf<String?>(null) }
         var captureFilePath by rememberSaveable { mutableStateOf<String?>(null) }
+        var showCameraXCapture by rememberSaveable { mutableStateOf(false) }
         var showClearHistoryConfirm by remember { mutableStateOf(false) }
         var historyStatus by remember { mutableStateOf("") }
         var historyStatusError by remember { mutableStateOf(false) }
 
-        val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
-            val uri = captureUriString?.let { Uri.parse(it) }
-            captureUriString = null
-            if (saved && uri != null) {
-                val decoded = decodeSampledBitmap(ctx, uri)
-                val bmp = decoded.bitmap
-                if (bmp != null) {
-                    if (mode == 0) bottlePhotos[activeSlot] = bmp
-                    else if (treePhotos.size < maxTreePhotos) treePhotos.add(bmp)
-                    aiAnswer = ""
-                    aiError = ""
-                    structuredDiagnosis = null
-                    offlineMatches = emptyList()
-                } else {
-                    aiError = decoded.error
+        LaunchedEffect(bottlePhotoPaths.toList(), treePhotoPaths.toList()) {
+            bottlePhotoPaths.forEachIndexed { index, path ->
+                if (path.isNotBlank() && bottlePhotos[index] == null) {
+                    val restored = decodeSampledBitmap(ctx, Uri.fromFile(File(path)))
+                    if (restored.bitmap != null) {
+                        bottlePhotos[index] = restored.bitmap
+                    } else {
+                        bottlePhotoPaths[index] = ""
+                        aiError = restored.error
+                    }
                 }
-            } else {
-                captureFilePath?.let { File(it).delete() }
-                aiError = tr(
-                    "لم تُحفظ صورة من الكاميرا. أعد المحاولة وتأكد من السماح لتطبيق الكاميرا بالكتابة على الصورة.",
-                    "The camera did not save a photo. Retry and allow the camera app to write the image."
-                )
             }
-            captureFilePath = null
+            while (treePhotos.size < treePhotoPaths.size) {
+                val path = treePhotoPaths[treePhotos.size]
+                val restored = decodeSampledBitmap(ctx, Uri.fromFile(File(path)))
+                if (restored.bitmap != null) {
+                    treePhotos.add(restored.bitmap)
+                } else {
+                    treePhotoPaths.removeAt(treePhotos.size)
+                    aiError = restored.error
+                }
+            }
         }
 
         fun launchCameraCapture() {
@@ -3308,19 +3351,41 @@ class MainActivity : ComponentActivity() {
                 val dir = File(ctx.filesDir, "camera_captures")
                 if (!dir.exists() && !dir.mkdirs()) throw IOException("تعذر إنشاء مجلد الصور الداخلي")
                 val file = File(dir, "capture_${System.currentTimeMillis()}.jpg")
-                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
                 captureFilePath = file.absolutePath
-                captureUriString = uri.toString()
-                cameraLauncher.launch(uri)
+                showCameraXCapture = true
             } catch (e: Exception) {
                 captureFilePath?.let { File(it).delete() }
                 captureFilePath = null
-                captureUriString = null
                 aiError = tr(
-                    "تعذر فتح الكاميرا: ${e.localizedMessage ?: e.javaClass.simpleName}. تحقق من تثبيت تطبيق كاميرا وجرّب المعرض.",
-                    "Could not open the camera: ${e.localizedMessage ?: e.javaClass.simpleName}. Check that a camera app is installed or use the gallery."
+                    "تعذر تجهيز الكاميرا: ${e.localizedMessage ?: e.javaClass.simpleName}. جرّب المعرض.",
+                    "Could not prepare the camera: ${e.localizedMessage ?: e.javaClass.simpleName}. Try the gallery."
                 )
             }
+        }
+
+        fun acceptCameraCapture(file: File) {
+            val decoded = decodeSampledBitmap(ctx, Uri.fromFile(file))
+            val bitmap = decoded.bitmap
+            if (bitmap == null) {
+                aiError = decoded.error
+                file.delete()
+                captureFilePath = null
+                showCameraXCapture = false
+                return
+            }
+            if (mode == 0) {
+                bottlePhotos[activeSlot] = bitmap
+                bottlePhotoPaths[activeSlot] = decoded.privateFilePath.orEmpty()
+            } else if (treePhotos.size < maxTreePhotos) {
+                treePhotos.add(bitmap)
+                treePhotoPaths.add(decoded.privateFilePath.orEmpty())
+            }
+            aiAnswer = ""
+            aiError = ""
+            structuredDiagnosis = null
+            offlineMatches = emptyList()
+            captureFilePath = null
+            showCameraXCapture = false
         }
 
         val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -3347,17 +3412,174 @@ class MainActivity : ComponentActivity() {
             ActivityResultContracts.PickMultipleVisualMedia(maxTreePhotos)
         ) { uris ->
             if (uris.isNotEmpty()) {
-                val remaining = maxTreePhotos - treePhotos.size
                 var firstError = ""
-                uris.take(remaining.coerceAtLeast(0)).forEach { uri ->
-                    val decoded = decodeSampledBitmap(ctx, uri)
-                    if (decoded.bitmap != null) treePhotos.add(decoded.bitmap)
-                    else if (firstError.isBlank()) firstError = decoded.error
+                if (mode == 0) {
+                    val decoded = decodeSampledBitmap(ctx, uris.first())
+                    if (decoded.bitmap != null) {
+                        bottlePhotos[activeSlot] = decoded.bitmap
+                        bottlePhotoPaths[activeSlot] = decoded.privateFilePath.orEmpty()
+                    } else {
+                        firstError = decoded.error
+                    }
+                } else {
+                    val remaining = maxTreePhotos - treePhotos.size
+                    uris.take(remaining.coerceAtLeast(0)).forEach { uri ->
+                        val decoded = decodeSampledBitmap(ctx, uri)
+                        if (decoded.bitmap != null) {
+                            treePhotos.add(decoded.bitmap)
+                            treePhotoPaths.add(decoded.privateFilePath.orEmpty())
+                        } else if (firstError.isBlank()) {
+                            firstError = decoded.error
+                        }
+                    }
                 }
                 aiAnswer = ""
                 structuredDiagnosis = null
                 aiError = firstError
                 offlineMatches = emptyList()
+            }
+        }
+
+        fun runVisionAnalysis() {
+            val requestMode = mode
+            if (requestMode !in 0..1 || photosToSend.isEmpty() || aiBusy) return
+            val requestTreeCheckMode = treeCheckMode
+            val requestNote = userNote.trim()
+            val requestAr = lang() == "ar"
+            val requestPhotos = photosToSend.toList()
+            val requestFocusPoint = if (requestMode == 1) focusedPhotoPoint else null
+            val requestOriginalPath = if (requestMode == 1) {
+                treePhotoPaths.firstOrNull()?.takeIf(String::isNotBlank)
+            } else null
+            aiBusy = true
+            aiAnswer = ""
+            structuredDiagnosis = null
+            aiError = ""
+            offlineMatches = emptyList()
+            val noteSuffix = if (requestNote.isNotBlank()) " ملاحظة المستخدم: $requestNote." else ""
+            val jsonContract = if (requestMode == 0) {
+                if (requestAr) {
+                    " أعد JSON صالحاً فقط بالمعلومات المقروءة بوضوح من الملصق. لا تخمّن المادة الفعالة أو الجرعة أو فترة الأمان؛ اتركها فارغة إذا لم تظهر بوضوح."
+                } else {
+                    " Return only information clearly legible on the product label. Do not guess active ingredient, dosage, or PHI; leave unknown values blank."
+                }
+            } else if (requestAr) {
+                " أعد JSON صالحاً فقط بهذه المفاتيح: crop, diagnosis, symptoms, summary, active_ingredient, no_hazard, findings. " +
+                "كل عنصر findings يحتوي label وcategory وx وy وbbox وseverity وconfidence وconfirmed. category واحدة من pest, fungal, bacterial, viral, persistent_wilting, thirst, fertilization, overcrowding, other. " +
+                "x وy مركز العلامة من 0 إلى 1، وbbox مصفوفة [left,top,right,bottom] تطوّق الإصابة بالنسبة للصورة الأولى؛ اكتب null للموقع إذا لم تستطع تحديده. " +
+                    "لا تذكر دواءً أو مادة فعالة أو جرعة أو فترة أمان أو علاجاً؛ هذه البيانات غير متاحة إلا من مرجع محلي معتمد. إذا لم يظهر خطر واضح اجعل no_hazard=true."
+            } else {
+                " Return valid JSON only with keys crop, diagnosis, symptoms, summary, active_ingredient, no_hazard, findings. " +
+                    "Each finding has label, category, x, y, bbox, severity, confidence, confirmed. category is pest, fungal, bacterial, viral, persistent_wilting, thirst, fertilization, overcrowding, or other. " +
+                    "x and y are normalized lesion-center coordinates; bbox is [left,top,right,bottom] from 0..1 around it on the first image. Use null coordinates if unclear. " +
+                    "Do not mention medicine, active ingredients, dosage, PHI, or treatment; these are only available from an approved local reference. Set no_hazard=true when no clear hazard is visible."
+            }
+            val prompt = when {
+                requestMode == 0 && requestAr -> "أنت خبير زراعي مصري. مرفق ${requestPhotos.size} صور لعبوة مبيد/دواء زراعي. $noteSuffix وضح اسم المنتج والمادة الفعالة والصلاحية وعلامات الشك ونصيحة آمنة قبل الاستخدام."
+                requestMode == 0 -> "You are an Egyptian agricultural product expert. Inspect ${requestPhotos.size} product image(s). ${if (requestNote.isNotBlank()) "Farmer's note: $requestNote." else ""} Identify product, active ingredient, expiry, suspicious signs, and safe handling."
+                requestTreeCheckMode == 1 && requestAr -> "أنت خبير أمراض نبات في مصر. مرفق ${requestPhotos.size} صور بعد رشة. $noteSuffix وضح نوع النبات وعلامات التعافي والتقييم."
+                requestTreeCheckMode == 1 -> "You are an Egyptian plant-health expert. Inspect ${requestPhotos.size} post-spray image(s). ${if (requestNote.isNotBlank()) "Farmer's note: $requestNote." else ""} Identify the plant, visible recovery signs, and likely outcome."
+                requestAr -> "أنت خبير أمراض نبات في مصر. مرفق ${requestPhotos.size} صور لنباتات أو أشجار. $noteSuffix وضح نوع النبات والأعراض والتشخيص المحتمل والعناية الآمنة."
+                else -> "You are an Egyptian plant-health expert. Inspect ${requestPhotos.size} crop or tree image(s). ${if (requestNote.isNotBlank()) "Farmer's note: $requestNote." else ""} Describe the plant, symptoms, likely diagnosis, and safe care."
+            }
+            scope.launch {
+                val focusedRegion = requestFocusPoint?.let { point ->
+                    withContext(Dispatchers.IO) {
+                        val focusFinding = DiagnosisFinding(
+                            label = "",
+                            x = point.x,
+                            y = point.y,
+                            details = "",
+                            treatment = "",
+                            alternatives = emptyList()
+                        )
+                        requestOriginalPath?.let { cropFindingRegionFromFile(it, focusFinding) }
+                            ?: requestPhotos.firstOrNull()?.let { cropFindingRegion(it, focusFinding) }
+                    }
+                }
+                val visionPhotos = if (focusedRegion != null) requestPhotos + focusedRegion else requestPhotos
+                val focusInstruction = if (requestFocusPoint != null) {
+                    if (requestAr) {
+                        " افحص المنطقة القريبة المرفقة بعناية أكبر، مع إبقاء الإحداثيات محسوبة على الصورة الأولى كاملة."
+                    } else {
+                        " Re-examine the attached close-up carefully while keeping coordinates relative to the first full image."
+                    }
+                } else ""
+                val res = AiRouter.askVisionMulti(ctx, prompt + focusInstruction + jsonContract, visionPhotos)
+                if (res.ok) {
+                    val modeLbl = if (requestMode == 0) "فحص عبوة" else if (requestTreeCheckMode == 1) "تأكيد علاج" else "تشخيص نبات"
+                    val parsedDiagnosis = parseStructuredDiagnosis(res.text, requestNote.ifBlank { modeLbl })
+                    var diagnosis = if (requestMode == 1) gateCameraDiagnosis(parsedDiagnosis) else parsedDiagnosis
+                    var providerUsed = res.providerUsed
+                    if (requestMode == 1 && !diagnosis.noHazardFound) {
+                        val candidates = diagnosis.findings.filter {
+                            it.category.isHazard && it.x != null && it.y != null
+                        }.take(8)
+                        val originalPath = treePhotoPaths.firstOrNull()?.takeIf(String::isNotBlank)
+                        val closeups = candidates.mapNotNull { finding ->
+                            val crop = originalPath?.let { cropFindingRegionFromFile(it, finding) }
+                                ?: requestPhotos.firstOrNull()?.let { cropFindingRegion(it, finding) }
+                            crop?.let { finding to it }
+                        }
+                        if (closeups.isNotEmpty() && closeups.size == candidates.size) {
+                            val closeupPrompt = if (requestAr) {
+                                "افحص القصاصات القريبة المرفقة بالترتيب، واحدة لكل موضع. أعد JSON صالحاً فقط بمفتاح findings، وكل عنصر category وseverity وconfidence وconfirmed. لا تذكر أي دواء أو جرعة أو علاج أو فترة أمان."
+                            } else {
+                                "Inspect the attached close-up crops in order, one per candidate. Return valid JSON only with findings containing category, severity, confidence, and confirmed. Do not mention medicine, dosage, treatment, or PHI."
+                            }
+                            val closeupResult = AiRouter.askVisionMulti(ctx, closeupPrompt, closeups.map { it.second })
+                            if (closeupResult.ok) {
+                                val closeupDiagnosis = parseStructuredDiagnosis(closeupResult.text, "crop analysis")
+                                diagnosis = refineCameraDiagnosis(diagnosis, closeupDiagnosis)
+                                providerUsed = "${res.providerUsed} + ${closeupResult.providerUsed}"
+                            } else {
+                                diagnosis = refineCameraDiagnosis(
+                                    diagnosis,
+                                    StructuredDiagnosis("", "", "", "", "", emptyList())
+                                )
+                                aiError = tr(
+                                    "تعذر تدقيق القصاصات القريبة: ${closeupResult.error}",
+                                    "Close-up verification failed: ${closeupResult.error}"
+                                )
+                            }
+                        }
+                    }
+                    aiBusy = false
+                    structuredDiagnosis = diagnosis
+                    selectedFindingIndex = 0
+                    val primaryFinding = diagnosis.findings.firstOrNull()
+                    val memoryRecord = buildString {
+                        appendLine("CROP: ${diagnosis.crop}")
+                        appendLine("DISEASE: ${diagnosis.disease}")
+                        appendLine("ACTIVE: ${diagnosis.activeIngredient}")
+                        appendLine("TREATMENT: ${primaryFinding?.treatment?.ifBlank { diagnosis.summary } ?: diagnosis.summary}")
+                        append(diagnosis.summary)
+                    }
+                    aiAnswer = AgroBrain.recordAiDiagnosis(
+                        ctx,
+                        modeLbl,
+                        requestNote,
+                        memoryRecord,
+                        providerUsed,
+                        diagnosis.symptoms
+                    )
+                    aiProvider = providerUsed
+                    addScanLog(modeLbl, requestNote, aiAnswer, providerUsed, requestPhotos.firstOrNull())
+                    AgroBrain.tryAutoSyncDrive(ctx)
+                    onBrainUpdated()
+                } else {
+                    aiBusy = false
+                    val offline = if (requestMode == 1) {
+                        AgroBrain.findOfflineCameraAdvice(ctx, "", requestNote, requestAr)
+                    } else null
+                    if (offline != null) {
+                        aiAnswer = offline
+                        aiProvider = if (requestAr) "المكتبة الأوفلاين" else "Offline library"
+                    } else {
+                        aiError = res.error
+                        if (requestNote.isNotBlank()) offlineMatches = AgroBrain.searchLocal(ctx, requestNote, 3)
+                    }
+                }
             }
         }
 
@@ -3465,13 +3687,27 @@ class MainActivity : ComponentActivity() {
                                             Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                             Box(
                                                 Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error)
-                                                    .clickable { treePhotos.removeAt(idx) },
+                                                    .clickable {
+                                                        treePhotos.removeAt(idx)
+                                                        if (idx < treePhotoPaths.size) treePhotoPaths.removeAt(idx)
+                                                    },
                                                 contentAlignment = Alignment.Center
                                             ) { Text("\u2715", color = Color.White, style = MaterialTheme.typography.labelSmall) }
                                         }
                                     }
                                 }
                             }
+                        }
+
+                        if (photosToSend.isNotEmpty() && structuredDiagnosis == null) {
+                            CameraPhotoPreview(
+                                bitmap = photosToSend.first(),
+                                focusPoint = focusedPhotoPoint,
+                                onFocusPoint = { point ->
+                                    focusedPhotoPoint = point
+                                    userNote = "${userNote.trim()} ${tr("ركّز إعادة التحليل على النقطة", "Focus re-analysis near")} ${"%.2f".format(Locale.US, point.x)}, ${"%.2f".format(Locale.US, point.y)}".trim()
+                                }
+                            )
                         }
 
                         OutlinedTextField(
@@ -3482,76 +3718,10 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        val photosToSend = if (mode == 0) bottlePhotos.filterNotNull() else treePhotos.toList()
                         Button(
                             enabled = photosToSend.isNotEmpty() && !aiBusy,
                             modifier = Modifier.fillMaxWidth(),
-                            onClick = {
-                                val requestMode = mode
-                                val requestTreeCheckMode = treeCheckMode
-                                val requestNote = userNote
-                                val requestAr = lang() == "ar"
-                                val requestPhotos = photosToSend.toList()
-                                aiBusy = true; aiAnswer = ""; structuredDiagnosis = null; aiError = ""; offlineMatches = emptyList()
-                                val noteSuffix = if (requestNote.isNotBlank()) " ملاحظة المستخدم: $requestNote." else ""
-                                val jsonContract = if (requestAr) {
-                                    " أعد JSON صالحاً فقط بهذه المفاتيح: crop, diagnosis, symptoms, summary, active_ingredient, findings. " +
-                                        "كل عنصر findings يحتوي label وx وy وdetails وtreatment وalternatives. x وy إحداثيان تقريبيان من 0 إلى 1 بالنسبة للصورة الأولى، واكتب null إذا لم تستطع تحديد موضع واضح. " +
-                                        "لا تخترع موضعاً أو مادة فعالة أو جرعة، ولا تقترح جرعات مبيدات."
-                                } else {
-                                    " Return valid JSON only with keys crop, diagnosis, symptoms, summary, active_ingredient, findings. " +
-                                        "Each finding has label, x, y, details, treatment, alternatives. x and y are approximate 0..1 coordinates on the first image; use null if location is unclear. " +
-                                        "Do not invent a location, active ingredient, or pesticide dose."
-                                }
-                                val prompt = when {
-                                    requestMode == 0 && requestAr -> "أنت خبير زراعي مصري. مرفق ${requestPhotos.size} صور لعبوة مبيد/دواء زراعي. $noteSuffix وضح اسم المنتج والمادة الفعالة والصلاحية وعلامات الشك ونصيحة آمنة قبل الاستخدام."
-                                    requestMode == 0 -> "You are an Egyptian agricultural product expert. Inspect ${requestPhotos.size} product image(s). ${if (requestNote.isNotBlank()) "Farmer's note: $requestNote." else ""} Identify product, active ingredient, expiry, suspicious signs, and safe handling."
-                                    requestTreeCheckMode == 1 && requestAr -> "أنت خبير أمراض نبات في مصر. مرفق ${requestPhotos.size} صور بعد رشة. $noteSuffix وضح نوع النبات وعلامات التعافي والتقييم."
-                                    requestTreeCheckMode == 1 -> "You are an Egyptian plant-health expert. Inspect ${requestPhotos.size} post-spray image(s). ${if (requestNote.isNotBlank()) "Farmer's note: $requestNote." else ""} Identify the plant, visible recovery signs, and likely outcome."
-                                    requestAr -> "أنت خبير أمراض نبات في مصر. مرفق ${requestPhotos.size} صور لنباتات أو أشجار. $noteSuffix وضح نوع النبات والأعراض والتشخيص المحتمل والعناية الآمنة."
-                                    else -> "You are an Egyptian plant-health expert. Inspect ${requestPhotos.size} crop or tree image(s). ${if (requestNote.isNotBlank()) "Farmer's note: $requestNote." else ""} Describe the plant, symptoms, likely diagnosis, and safe care."
-                                }
-                                val fullPrompt = prompt + jsonContract
-                                scope.launch {
-                                    val res = AiRouter.askVisionMulti(ctx, fullPrompt, requestPhotos)
-                                    aiBusy = false
-                                    if (res.ok) {
-                                        val modeLbl = if (requestMode == 0) "فحص عبوة" else if (requestTreeCheckMode == 1) "تأكيد علاج" else "تشخيص نبات"
-                                        val diagnosis = parseStructuredDiagnosis(res.text, requestNote.ifBlank { modeLbl })
-                                        structuredDiagnosis = diagnosis
-                                        selectedFindingIndex = 0
-                                        val primaryFinding = diagnosis.findings.firstOrNull()
-                                        val memoryRecord = buildString {
-                                            appendLine("CROP: ${diagnosis.crop}")
-                                            appendLine("DISEASE: ${diagnosis.disease}")
-                                            appendLine("ACTIVE: ${diagnosis.activeIngredient}")
-                                            appendLine("TREATMENT: ${primaryFinding?.treatment?.ifBlank { diagnosis.summary } ?: diagnosis.summary}")
-                                            append(diagnosis.summary)
-                                        }
-                                        aiAnswer = AgroBrain.recordAiDiagnosis(
-                                            ctx,
-                                            modeLbl,
-                                            requestNote,
-                                            memoryRecord,
-                                            res.providerUsed,
-                                            diagnosis.symptoms
-                                        )
-                                        aiProvider = res.providerUsed
-                                        addScanLog(modeLbl, requestNote, aiAnswer, res.providerUsed, requestPhotos.firstOrNull())
-                                        AgroBrain.tryAutoSyncDrive(ctx)
-                                        onBrainUpdated()
-                                    } else {
-                                        val offline = if (requestMode == 1) AgroBrain.findOfflineAdvice(ctx, "", requestNote, requestAr) else null
-                                        if (offline != null) {
-                                            aiAnswer = offline
-                                            aiProvider = if (requestAr) "المكتبة الأوفلاين" else "Offline library"
-                                        } else {
-                                            aiError = res.error
-                                            if (requestNote.isNotBlank()) offlineMatches = AgroBrain.searchLocal(ctx, requestNote, 3)
-                                        }
-                                    }
-                                }
-                            }
+                            onClick = { runVisionAnalysis() }
                         ) {
                             Text(if (aiBusy) tr("جارٍ تحليل الصور...", "Analyzing...") else tr("\u2728 تحليل ذكي (${photosToSend.size} صور)", "\u2728 Analyze (${photosToSend.size})"))
                         }
@@ -3563,14 +3733,31 @@ class MainActivity : ComponentActivity() {
 
                         if (aiError.isNotBlank()) {
                             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.14f))) {
-                                Text(tr("تعذّر التحليل أونلاين:\n• ", "AI unavailable:\n• ") + aiError, Modifier.padding(10.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        tr("تعذّر التحليل أونلاين:\n• ", "AI unavailable:\n• ") + aiError,
+                                        color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Button(onClick = { runVisionAnalysis() }, modifier = Modifier.fillMaxWidth()) {
+                                        Text(tr("حاول تاني", "Try again"))
+                                    }
+                                }
                             }
                         }
                         if (offlineMatches.isNotEmpty()) {
                             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF2D1B4E).copy(alpha = 0.18f))) {
                                 Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(tr("\uD83E\uDDE0 أقرب خبرات محفوظة أوفلاين:", "\uD83E\uDDE0 Offline Matches:"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-                                    offlineMatches.forEach { m -> Text("\u2022 ${m.crop} — ${m.disease}: ${m.treatment}", style = MaterialTheme.typography.bodySmall) }
+                                    offlineMatches.forEach { m ->
+                                        Text("\u2022 ${m.crop} — ${m.disease}: ${m.symptoms}", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Text(
+                                        tr("هذه حالات مشابهة فقط، وليست وصفة علاج. أكد التشخيص ميدانياً.",
+                                            "Similar cases only, not a treatment; confirm the diagnosis locally."),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                         }
@@ -3581,50 +3768,129 @@ class MainActivity : ComponentActivity() {
                                     Text(aiAnswer, style = MaterialTheme.typography.bodySmall)
                                     structuredDiagnosis?.let { diagnosis ->
                                         val findings = diagnosis.findings
-                                        val markedFindings = findings.filter { it.x != null && it.y != null }
-                                        if (markedFindings.isNotEmpty() && photosToSend.isNotEmpty()) {
-                                            Text(
-                                                tr("اضغط على العلامة لعرض موضع تقريبي حدده الذكاء الاصطناعي.", "Tap a marker to inspect the approximate AI-indicated area."),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            FindingImageOverlay(
-                                                bitmap = photosToSend.first(),
-                                                findings = findings,
-                                                selectedIndex = selectedFindingIndex,
-                                                onSelect = { selectedFindingIndex = it }
-                                            )
-                                        }
-                                        findings.forEachIndexed { index, finding ->
-                                            OutlinedCard(
-                                                modifier = Modifier.fillMaxWidth().clickable { selectedFindingIndex = index },
-                                                border = BorderStroke(
-                                                    1.dp,
-                                                    if (selectedFindingIndex == index) MaterialTheme.colorScheme.primary
-                                                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                                        if (mode == 0) {
+                                            findings.forEachIndexed { index, finding ->
+                                                OutlinedCard(Modifier.fillMaxWidth()) {
+                                                    Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                        Text("${index + 1}. ${finding.label}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                                                        if (finding.details.isNotBlank()) Text(finding.details, style = MaterialTheme.typography.labelSmall)
+                                                        if (diagnosis.activeIngredient.isNotBlank()) {
+                                                            Text(tr("المادة المقروءة من الملصق: ${diagnosis.activeIngredient}", "Label ingredient: ${diagnosis.activeIngredient}"), style = MaterialTheme.typography.labelSmall)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            val hazards = findings.filter { it.category.isHazard }
+                                            val notes = findings.filterNot { it.category.isHazard }
+                                            if (notes.isNotEmpty()) {
+                                                Row(
+                                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    notes.forEachIndexed { index, note ->
+                                                        AssistChip(
+                                                            onClick = { selectedFindingIndex = findings.indexOf(note) },
+                                                            label = { Text("${index + 1}. ${note.label}") }
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            val hasMarkedHazard = hazards.any { it.x != null && it.y != null }
+                                            if (hasMarkedHazard && photosToSend.isNotEmpty()) {
+                                                Text(
+                                                    tr("اضغط علامة الخطر للتكبير، واضغط مطولاً لإخفائها. اضغط الصورة لإعادة تركيز التحليل.",
+                                                        "Tap a hazard ring to zoom, long-press to hide it, or tap the image to focus re-analysis."),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
-                                            ) {
-                                                Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    Text("${index + 1}. ${finding.label}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
-                                                    if (finding.details.isNotBlank()) Text(finding.details, style = MaterialTheme.typography.labelSmall)
-                                                    if (finding.treatment.isNotBlank()) Text(tr("العناية المقترحة: ${finding.treatment}", "Suggested care: ${finding.treatment}"), style = MaterialTheme.typography.labelSmall)
-                                                    if (finding.alternatives.isNotEmpty()) {
-                                                        Text(tr("بدائل راجعها واختر ما يناسبك:", "Review and choose an alternative:"), style = MaterialTheme.typography.labelSmall)
-                                                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                            finding.alternatives.forEach { alternative ->
-                                                                AssistChip(
-                                                                    onClick = {
-                                                                        correctionCrop = diagnosis.crop
-                                                                        correctionDisease = finding.label
-                                                                        correctionTreatment = alternative
-                                                                        showCorrectionDialog = true
-                                                                    },
-                                                                    label = { Text(alternative, maxLines = 1) }
+                                                FindingImageOverlay(
+                                                    bitmap = photosToSend.first(),
+                                                    findings = findings,
+                                                    selectedIndex = selectedFindingIndex,
+                                                    onSelect = { selectedFindingIndex = it },
+                                                    onTapArea = { point ->
+                                                        focusedPhotoPoint = point
+                                                        userNote = "${userNote.trim()} ${tr("ركّز إعادة التحليل على النقطة", "Focus re-analysis near")} ${"%.2f".format(Locale.US, point.x)}, ${"%.2f".format(Locale.US, point.y)}".trim()
+                                                    }
+                                                )
+                                            }
+                                            findings.forEachIndexed { index, finding ->
+                                                if (!finding.category.isHazard) return@forEachIndexed
+                                                var expanded by remember(index) { mutableStateOf(false) }
+                                                val severityLevel = when (finding.severity.lowercase()) {
+                                                    "high", "severe", "مرتفع", "شديد" -> 1f
+                                                    "medium", "moderate", "متوسط" -> 0.6f
+                                                    "low", "خفيف", "منخفض" -> 0.25f
+                                                    else -> 0f
+                                                }
+                                                OutlinedCard(
+                                                    modifier = Modifier.fillMaxWidth().clickable { selectedFindingIndex = index },
+                                                    border = BorderStroke(
+                                                        1.dp,
+                                                        if (selectedFindingIndex == index) MaterialTheme.colorScheme.primary
+                                                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                                                    )
+                                                ) {
+                                                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                        Text("${index + 1}. ${finding.label}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                                                        if (finding.x != null && finding.y != null) {
+                                                            val originalPath = treePhotoPaths.firstOrNull()?.takeIf(String::isNotBlank)
+                                                            val crop = remember(originalPath, photosToSend.firstOrNull(), finding.x, finding.y) {
+                                                                originalPath?.let { cropFindingRegionFromFile(it, finding) }
+                                                                    ?: photosToSend.firstOrNull()?.let { cropFindingRegion(it, finding) }
+                                                            }
+                                                            crop?.let {
+                                                                Image(
+                                                                    it.asImageBitmap(),
+                                                                    contentDescription = tr("قصاصة أصلية للموضع", "Unannotated close-up"),
+                                                                    modifier = Modifier.size(88.dp).clip(RoundedCornerShape(8.dp)),
+                                                                    contentScale = ContentScale.Crop
                                                                 )
+                                                            }
+                                                        }
+                                                        Text(
+                                                            tr("الشدة: ${finding.severity.ifBlank { "غير محددة" }}", "Severity: ${finding.severity.ifBlank { "Unknown" }}"),
+                                                            style = MaterialTheme.typography.labelMedium
+                                                        )
+                                                        if (severityLevel > 0f) {
+                                                            LinearProgressIndicator(
+                                                                progress = { severityLevel },
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                color = if (severityLevel >= 0.75f) MaterialTheme.colorScheme.error else Color(0xFFE68A00)
+                                                            )
+                                                        }
+                                                        Text(
+                                                            tr("ثقة الرصد الآلي: ${finding.confidencePercent?.let { "$it%" } ?: "غير متاحة"}",
+                                                                "AI confidence: ${finding.confidencePercent?.let { "$it%" } ?: "unavailable"}"),
+                                                            style = MaterialTheme.typography.labelSmall
+                                                        )
+                                                        Text(
+                                                            tr("العناية: لا توجد معالجة مبيدات معتمدة لهذا التشخيص.", "Care: no pesticide treatment is approved for this finding."),
+                                                            style = MaterialTheme.typography.bodySmall
+                                                        )
+                                                        Text(
+                                                            tr("فترة الأمان قبل الحصاد: غير متاحة في مرجع محلي معتمد؛ راجع ملصق المنتج.",
+                                                                "Pre-harvest interval: unavailable in an approved local reference; check the product label."),
+                                                            style = MaterialTheme.typography.labelSmall
+                                                        )
+                                                        TextButton(onClick = { expanded = !expanded }) {
+                                                            Text(tr("تفاصيل السلامة ${if (expanded) "▲" else "▼"}", "Safety details ${if (expanded) "▲" else "▼"}"))
+                                                        }
+                                                        if (expanded) {
+                                                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                                Text(tr("🌿 المادة الفعالة: لا توجد بيانات مراجَعة.", "🌿 Active ingredient: no reviewed data."))
+                                                                Text(tr("🧴 أدوية السوق: اسأل مهندساً محلياً ولا تعتمد على اسم مولّد.", "🧴 Market products: consult a local agronomist; do not use generated names."))
+                                                                Text(tr("🪣 تحضير الرشة: لا تخلط قبل مراجعة ملصق العبوة.", "🪣 Tank preparation: follow the product label; do not guess a mix."))
+                                                                Text(tr("💦 طريقة الرش: لا توجد طريقة معتمدة مسجلة لهذا التشخيص.", "💦 Application: no approved method is recorded for this finding."))
+                                                                Text(tr("🛡 الأمان: التزم بالملصق وفترة الأمان وبإرشاد مهندس زراعي.", "🛡 Safety: follow the label, PHI, and local agronomist guidance."))
                                                             }
                                                         }
                                                     }
                                                 }
+                                            }
+                                            if (hazards.isEmpty() && !diagnosis.noHazardFound) {
+                                                Text(CLOSEUP_PHOTOS_REQUEST_AR, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                                             }
                                         }
                                         Button(
@@ -3649,6 +3915,28 @@ class MainActivity : ComponentActivity() {
             },
             confirmButton = { TextButton(onClick = onDismiss) { Text(tr("إغلاق", "Close")) } }
         )
+        if (showCameraXCapture) {
+            val outputPath = captureFilePath
+            if (outputPath != null) {
+                CameraXCaptureDialog(
+                    outputFile = File(outputPath),
+                    onCaptured = ::acceptCameraCapture,
+                    onDismiss = {
+                        File(outputPath).delete()
+                        captureFilePath = null
+                        showCameraXCapture = false
+                    }
+                )
+            }
+        }
+        if (aiBusy && photosToSend.isNotEmpty()) {
+            val visualProfile = LocalUiSettings.current.visualProfile()
+            CameraAnalysisDialog(
+                bitmap = photosToSend.first(),
+                animationsEnabled = visualProfile.animationsEnabled,
+                visualEffectsEnabled = visualProfile.visualEffectsEnabled
+            )
+        }
         if (showClearHistoryConfirm) {
             AlertDialog(
                 onDismissRequest = { showClearHistoryConfirm = false },
@@ -3732,42 +4020,6 @@ class MainActivity : ComponentActivity() {
                     TextButton(onClick = { showCorrectionDialog = false }) { Text(tr("إلغاء", "Cancel")) }
                 }
             )
-        }
-    }
-
-    @Composable
-    private fun FindingImageOverlay(
-        bitmap: Bitmap,
-        findings: List<DiagnosisFinding>,
-        selectedIndex: Int,
-        onSelect: (Int) -> Unit
-    ) {
-        BoxWithConstraints(
-            Modifier.fillMaxWidth()
-                .aspectRatio(bitmap.width.toFloat() / bitmap.height.toFloat())
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color.Black)
-        ) {
-            Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
-            findings.forEachIndexed { index, finding ->
-                val x = finding.x
-                val y = finding.y
-                if (x != null && y != null) {
-                    Box(
-                        Modifier.offset(
-                            x = maxWidth * x.coerceIn(0.05f, 0.95f) - 16.dp,
-                            y = maxHeight * y.coerceIn(0.05f, 0.95f) - 16.dp
-                        )
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(if (index == selectedIndex) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-                            .clickable { onSelect(index) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("${index + 1}", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
         }
     }
 
@@ -4063,7 +4315,13 @@ class MainActivity : ComponentActivity() {
                 val all = cropPlan(c) + c.optJSONArray("extras")?.objects().orEmpty().filter { it.optString("variety") in owned }
                 all.filter { it.optInt("month") == month && it.optString("activeIngredient").isNotEmpty() }.forEach { t ->
                     val isDone = prefs().getBoolean("done_${year}_${id}_${month}_${t.optString("en")}", false)
-                    if (!isDone) out.add("\u2022 $cName: ${t.optString(lang())} (${t.optString("activeIngredient")})")
+                    val ingredientNote = if (t.optBoolean("treatmentUnverified", false)) {
+                        tr(
+                            " (مادة تاريخية غير مراجعة؛ لا تشترِ بناءً عليها)",
+                            " (unverified historical ingredient; do not purchase based on this)"
+                        )
+                    } else " (${t.optString("activeIngredient")})"
+                    if (!isDone) out.add("\u2022 $cName: ${t.optString(lang())}$ingredientNote")
                 }
             }
             out
@@ -4104,7 +4362,12 @@ class MainActivity : ComponentActivity() {
                         val isDone = prefs().getBoolean("done_${year}_${id}_${m}_${t.optString("en")}", false)
                         if (isDone) {
                             val ai = t.optString("activeIngredient", "")
-                            val aiPart = if (ai.isNotEmpty()) " ($ai)" else ""
+                            val aiPart = when {
+                                ai.isEmpty() -> ""
+                                t.optBoolean("treatmentUnverified", false) ->
+                                    tr(" (مادة تاريخية غير مراجعة)", " (unverified historical ingredient)")
+                                else -> " ($ai)"
+                            }
                             out.add(tr("شهر $m \u2022 $cName: ${t.optString(lang())}$aiPart", "Month $m \u2022 $cName: ${t.optString(lang())}$aiPart"))
                         }
                     }

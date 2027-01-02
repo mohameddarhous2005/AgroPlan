@@ -2,6 +2,7 @@ package com.agroplan
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ApiKeySanitizerTest {
@@ -33,6 +34,22 @@ class ApiKeySanitizerTest {
     fun recognizesApiKeyPreferenceNamesForExportFiltering() {
         assertTrue(ApiKeySanitizer.isSecretPreferenceKey("ai_key_gemini"))
         assertTrue(ApiKeySanitizer.isSecretPreferenceKey("ai_labeled_key_openrouter_work"))
+        assertTrue(ApiKeySanitizer.isSecretPreferenceKey("ai_provider_123_key"))
         assertFalse(ApiKeySanitizer.isSecretPreferenceKey("ai_selected"))
+    }
+
+    @Test
+    fun redactsOpenAiAnthropicGroqAndHuggingFaceKeys() {
+        val keys = listOf(
+            "sk-proj-0123456789abcdefghijklmnop",
+            "sk-ant-api03-0123456789abcdefghijklmnop",
+            "gsk_0123456789abcdefghijklmnop",
+            "hf_0123456789abcdefghijklmnop"
+        )
+
+        val sanitized = ApiKeySanitizer.redact(keys.joinToString("|"), emptyList())
+
+        keys.forEach { assertFalse(sanitized.contains(it)) }
+        assertEquals(4, Regex("\\[REDACTED]").findAll(sanitized).count())
     }
 }
