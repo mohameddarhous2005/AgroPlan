@@ -86,7 +86,13 @@ class PlotNotebookTest {
             "extra_disease_2026_orange",
             "extra_treat_2026_orange",
             "phi_days_orange_1_task",
-            "plan_review_last_ts"
+            "plan_review_last_ts",
+            "official_updates_v1",
+            "official_update_backups_v1",
+            "farm_learning_v1",
+            "follow_meta_v1",
+            "weather_notices_v1",
+            "plant_wizard_mango"
         )
 
         assertTrue(plotKeys.all(::isPlotScopedPreference))

@@ -25,7 +25,8 @@ data class BrainEntry(
     val source: String, // "ai", "manual", "sync"
     val provider: String,
     val ts: Long,
-    val visualSymptoms: String = ""
+    val visualSymptoms: String = "",
+    val plotId: String = ""
 )
 
 data class OutbreakAlert(
@@ -37,7 +38,9 @@ data class OutbreakAlert(
     val prevention: String,
     val source: String, // "ai", "manual", "sync"
     val ts: Long,
-    val area: String = ""
+    val area: String = "",
+    val plotId: String = "",
+    val sources: List<OfficialSourceReport> = emptyList()
 )
 
 data class BrainStats(
@@ -49,6 +52,33 @@ data class BrainStats(
     val driveLinked: Boolean,
     val serverLinked: Boolean
 )
+
+private fun sourceReportJson(report: OfficialSourceReport): JSONObject = JSONObject()
+    .put("sourceId", report.sourceId)
+    .put("sourceName", report.sourceName)
+    .put("url", report.url)
+    .put("publicationDate", report.publicationDate)
+    .put("summary", report.summary)
+    .put("verifiedAt", report.verifiedAt)
+    .put("status", report.status.name)
+
+private fun parseSourceReports(rows: JSONArray?): List<OfficialSourceReport> {
+    if (rows == null) return emptyList()
+    return (0 until rows.length()).mapNotNull { index ->
+        rows.optJSONObject(index)?.let { row ->
+            OfficialSourceReport(
+                sourceId = row.optString("sourceId"),
+                sourceName = row.optString("sourceName"),
+                url = row.optString("url"),
+                publicationDate = row.optString("publicationDate"),
+                summary = row.optString("summary"),
+                verifiedAt = row.optLong("verifiedAt"),
+                status = runCatching { KnowledgeVerification.valueOf(row.optString("status")) }
+                    .getOrDefault(KnowledgeVerification.PENDING_REVIEW)
+            )
+        }
+    }
+}
 
 object AgroBrain {
     private const val FILE_NAME = "agro_brain_v1.json"
@@ -121,12 +151,15 @@ object AgroBrain {
     }
 
     fun getStats(ctx: Context): BrainStats {
-        val root = loadRoot(ctx)
         val p = ctx.prefs()
+        val plotId = PlotStore.activePlotId(ctx).orEmpty()
+        val adviceCount = loadRoot(ctx).optJSONObject("cropAdvice")?.let { map ->
+            map.keys().asSequence().count { key -> key.startsWith("$plotId|") || plotId == "legacy_farm" && !key.contains("|") }
+        } ?: 0
         return BrainStats(
-            entriesCount = root.optJSONArray("entries")?.length() ?: 0,
-            alertsCount = root.optJSONArray("alerts")?.length() ?: 0,
-            cachedAdviceCount = root.optJSONObject("cropAdvice")?.length() ?: 0,
+            entriesCount = getEntries(ctx).size,
+            alertsCount = getAlerts(ctx).size + getManualReports(ctx).size,
+            cachedAdviceCount = adviceCount,
             lastDriveSync = p.getLong(PREF_LAST_DRIVE_SYNC, 0L),
             lastServerSync = p.getLong(PREF_LAST_SERVER_SYNC, 0L),
             driveLinked = getDriveUri(ctx).isNotBlank() || isDirectDriveEnabled(ctx),
@@ -162,7 +195,8 @@ object AgroBrain {
         source = o.optString("source", "manual"),
         provider = o.optString("provider", ""),
         ts = o.optLong("ts", 0L),
-        visualSymptoms = o.optString("visualSymptoms", "")
+        visualSymptoms = o.optString("visualSymptoms", ""),
+        plotId = o.optString("plotId")
     )
 
     private fun entryToJson(e: BrainEntry): JSONObject = JSONObject()
@@ -176,6 +210,7 @@ object AgroBrain {
         .put("provider", e.provider)
         .put("ts", e.ts)
         .put("visualSymptoms", e.visualSymptoms)
+        .put("plotId", e.plotId)
 
     private fun alertFromJson(o: JSONObject): OutbreakAlert = OutbreakAlert(
         id = o.optString("id", UUID.randomUUID().toString()),
@@ -186,7 +221,9 @@ object AgroBrain {
         prevention = o.optString("prevention", ""),
         source = o.optString("source", "manual"),
         ts = o.optLong("ts", 0L),
-        area = o.optString("area", "")
+        area = o.optString("area", ""),
+        plotId = o.optString("plotId"),
+        sources = parseSourceReports(o.optJSONArray("sources"))
     )
 
     private fun alertToJson(a: OutbreakAlert): JSONObject = JSONObject()
@@ -199,27 +236,48 @@ object AgroBrain {
         .put("source", a.source)
         .put("ts", a.ts)
         .put("area", a.area)
+        .put("plotId", a.plotId)
+        .put("sources", JSONArray().apply { a.sources.forEach { put(sourceReportJson(it)) } })
 
     fun getEntries(ctx: Context): List<BrainEntry> {
+        val activePlotId = PlotStore.activePlotId(ctx) ?: return emptyList()
         val arr = loadRoot(ctx).optJSONArray("entries") ?: return emptyList()
         return (0 until arr.length())
             .mapNotNull { arr.optJSONObject(it)?.let(::entryFromJson) }
+            .filter { it.plotId == activePlotId }
             .sortedByDescending { it.ts }
     }
 
     fun getAlerts(ctx: Context): List<OutbreakAlert> {
+        val activePlotId = PlotStore.activePlotId(ctx) ?: return emptyList()
         val arr = loadRoot(ctx).optJSONArray("alerts") ?: return emptyList()
         return (0 until arr.length())
             .mapNotNull { arr.optJSONObject(it)?.let(::alertFromJson) }
+            .filter {
+                it.plotId == activePlotId && it.source == "official" && it.sources.isNotEmpty() &&
+                    it.sources.all(::isTrustedOfficialReport)
+            }
+            .sortedByDescending { it.ts }
+    }
+
+    fun getManualReports(ctx: Context): List<OutbreakAlert> {
+        val activePlotId = PlotStore.activePlotId(ctx) ?: return emptyList()
+        val arr = loadRoot(ctx).optJSONArray("alerts") ?: return emptyList()
+        return (0 until arr.length())
+            .mapNotNull { arr.optJSONObject(it)?.let(::alertFromJson) }
+            .filter { it.plotId == activePlotId && it.source == "manual" }
             .sortedByDescending { it.ts }
     }
 
     fun addEntry(ctx: Context, entry: BrainEntry) {
+        val plotId = entry.plotId.ifBlank { PlotStore.activePlotId(ctx).orEmpty() }
+        require(plotId.isNotBlank()) { "Learned cases must belong to an existing farm plot." }
+        val scopedEntry = entry.copy(plotId = plotId)
         updateRoot(ctx) { root ->
             val arr = root.optJSONArray("entries")
             val existing = (0 until (arr?.length() ?: 0))
                 .mapNotNull { arr?.optJSONObject(it)?.let(::entryFromJson) }
-            val merged = mergeEntryLists(existing, listOf(entry))
+            val merged = mergeEntryLists(existing, listOf(scopedEntry))
             root.put("entries", JSONArray().apply { merged.forEach { put(entryToJson(it)) } })
         }
     }
@@ -237,14 +295,104 @@ object AgroBrain {
     }
 
     fun addAlert(ctx: Context, alert: OutbreakAlert) {
+        val plotId = PlotStore.activePlotId(ctx)
+            ?: throw IllegalStateException("An outbreak alert must belong to an existing farm plot.")
+        val scopedAlert = scopeAlertForPlot(alert, plotId)
         updateRoot(ctx) { root ->
             val arr = root.optJSONArray("alerts")
             val existing = (0 until (arr?.length() ?: 0))
                 .mapNotNull { arr?.optJSONObject(it)?.let(::alertFromJson) }
-            val merged = mergeAlertLists(existing, listOf(alert))
+            val merged = mergeAlertLists(existing, listOf(scopedAlert))
             root.put("alerts", JSONArray().apply { merged.forEach { put(alertToJson(it)) } })
         }
     }
+
+    fun migrateUnscopedDataToPlot(ctx: Context, plotId: String) {
+        require(plotId.isNotBlank())
+        val root = loadRoot(ctx)
+        val hasUnscopedEntries = root.optJSONArray("entries")?.let { rows ->
+            (0 until rows.length()).any { rows.optJSONObject(it)?.optString("plotId").isNullOrBlank() }
+        } == true
+        val hasUnscopedReports = root.optJSONArray("alerts")?.let { rows ->
+            (0 until rows.length()).any {
+                rows.optJSONObject(it)?.let { row ->
+                    row.optString("plotId").isBlank() && row.optString("source") == "manual"
+                } == true
+            }
+        } == true
+        val hasUnscopedAdvice = root.optJSONObject("cropAdvice")?.keys()?.asSequence()
+            ?.any { !it.contains("|") } == true
+        val hasUnscopedForecast = root.optJSONObject("marketForecast")?.has("text") == true
+        if (!hasUnscopedEntries && !hasUnscopedReports && !hasUnscopedAdvice && !hasUnscopedForecast) return
+        updateRoot(ctx) { root -> migrateUnscopedDataToPlot(root, plotId) }
+    }
+
+    internal fun migrateUnscopedDataToPlot(root: JSONObject, plotId: String) {
+        val entries = root.optJSONArray("entries") ?: JSONArray()
+        for (index in 0 until entries.length()) {
+            entries.optJSONObject(index)?.let { entry ->
+                if (entry.optString("plotId").isBlank()) entry.put("plotId", plotId)
+            }
+        }
+        root.put("entries", entries)
+
+        val alerts = root.optJSONArray("alerts") ?: JSONArray()
+        for (index in 0 until alerts.length()) {
+            alerts.optJSONObject(index)?.let { alert ->
+                if (alert.optString("plotId").isBlank() && alert.optString("source") == "manual") {
+                    alert.put("plotId", plotId)
+                }
+            }
+        }
+        root.put("alerts", alerts)
+
+        val advice = root.optJSONObject("cropAdvice") ?: JSONObject()
+        advice.keys().asSequence().toList().forEach { cropId ->
+            if (!cropId.contains("|")) {
+                val value = advice.opt(cropId)
+                advice.put("$plotId|$cropId", value)
+                advice.remove(cropId)
+            }
+        }
+        root.put("cropAdvice", advice)
+
+        val forecast = root.optJSONObject("marketForecast") ?: JSONObject()
+        if (forecast.has("text")) root.put("marketForecast", JSONObject().put(plotId, forecast))
+    }
+
+    internal fun scopeAlertForPlot(alert: OutbreakAlert, plotId: String): OutbreakAlert {
+        require(plotId.isNotBlank()) { "An alert must belong to an existing farm plot." }
+        return when (alert.source) {
+            "manual" -> {
+                require(alert.plotId.isBlank() || alert.plotId == plotId) {
+                    "A manual report cannot be moved between farm plots."
+                }
+                alert.copy(plotId = plotId)
+            }
+            "official" -> {
+                require(alert.plotId == plotId && alert.sources.isNotEmpty() &&
+                    alert.sources.all(::isTrustedOfficialReport)
+                ) { "An official alert requires verified source reports for the active plot." }
+                alert
+            }
+            else -> throw IllegalArgumentException("Unverified AI output cannot be saved as an alert.")
+        }
+    }
+
+    private fun isTrustedOfficialReport(report: OfficialSourceReport): Boolean {
+        val source = OfficialSourceRegistry.sourcesForFeed(report.sourceId, report.sourceName) ?: return false
+        return report.status == KnowledgeVerification.OFFICIAL_VERIFIED &&
+            report.verifiedAt > 0L &&
+            OfficialSourceRegistry.isAllowedHttpsUrl(report.url, source.allowedHost)
+    }
+
+    internal fun importedAlertForReview(alert: OutbreakAlert): OutbreakAlert =
+        if (alert.source == "official") alert.copy(
+            source = "manual",
+            sources = alert.sources.map {
+                it.copy(verifiedAt = 0L, status = KnowledgeVerification.PENDING_REVIEW)
+            }
+        ) else alert
 
     fun deleteAlert(ctx: Context, id: String) {
         updateRoot(ctx) { root ->
@@ -262,6 +410,7 @@ object AgroBrain {
         val targets = listOf(normalizeAr(cropId), normalizeAr(cropAr), normalizeAr(cropEn))
             .filter { it.isNotBlank() }
         return getAlerts(ctx).filter { a ->
+            if (a.plotId != PlotStore.activePlotId(ctx)) return@filter false
             val ac = normalizeAr(a.crop)
             ac.isBlank() || ac == "عام" || ac == "الكل" || ac == "all" ||
                 targets.any { t -> ac.contains(t) || t.contains(ac) }
@@ -287,23 +436,31 @@ object AgroBrain {
     }
 
     fun saveMarketForecast(ctx: Context, targetMonth: Int, text: String) {
+        val plotId = PlotStore.activePlotId(ctx) ?: return
         updateRoot(ctx) { root ->
-            root.put(
-                "marketForecast",
-                JSONObject()
-                    .put("targetMonth", targetMonth)
-                    .put("text", text.trim())
+            val oldForecasts = root.optJSONObject("marketForecast") ?: JSONObject()
+            val forecasts = if (oldForecasts.has("text")) {
+                JSONObject().put("legacy_farm", JSONObject(oldForecasts.toString()))
+            } else JSONObject(oldForecasts.toString())
+            forecasts.put(
+                plotId,
+                JSONObject().put("targetMonth", targetMonth).put("text", text.trim())
                     .put("ts", System.currentTimeMillis())
             )
+            root.put("marketForecast", forecasts)
         }
     }
 
     fun getMarketForecast(ctx: Context): Triple<Int, String, Long>? {
-        val obj = loadRoot(ctx).optJSONObject("marketForecast") ?: return null
+        val plotId = PlotStore.activePlotId(ctx) ?: return null
+        val forecasts = loadRoot(ctx).optJSONObject("marketForecast") ?: return null
+        val obj = forecasts.optJSONObject(plotId)
+            ?: if (plotId == "legacy_farm" && forecasts.has("text")) forecasts else return null
         val t = obj.optString("text", "")
         return if (t.isBlank()) null else Triple(obj.optInt("targetMonth", 0), t, obj.optLong("ts", 0L))
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun recordAiDiagnosis(
         ctx: Context,
         modeLabel: String,
@@ -312,44 +469,14 @@ object AgroBrain {
         provider: String,
         visualSymptoms: String = ""
     ): String {
-        val lines = aiRawText.lines()
-        var crop = ""
-        var disease = ""
-        var treatment = ""
-        var active = ""
-        val cleanLines = mutableListOf<String>()
-
-        for (line in lines) {
-            val trimmed = line.trim()
-            when {
-                trimmed.startsWith("CROP:", ignoreCase = true) -> crop = trimmed.substringAfter(":").trim()
-                trimmed.startsWith("DISEASE:", ignoreCase = true) -> disease = trimmed.substringAfter(":").trim()
-                trimmed.startsWith("TREATMENT:", ignoreCase = true) -> treatment = trimmed.substringAfter(":").trim()
-                trimmed.startsWith("ACTIVE:", ignoreCase = true) -> active = trimmed.substringAfter(":").trim()
-                else -> cleanLines.add(line)
+        return aiRawText.lines()
+            .filterNot { line ->
+                listOf("CROP:", "DISEASE:", "TREATMENT:", "ACTIVE:")
+                    .any { line.trim().startsWith(it, ignoreCase = true) }
             }
-        }
-        val cleanBody = cleanLines.joinToString("\n").trim().ifBlank { aiRawText.trim() }
-        val finalCrop = crop.ifBlank { userNote.take(40).ifBlank { modeLabel } }
-        val finalDisease = disease.ifBlank { modeLabel }
-        val finalTreatment = treatment.ifBlank { cleanBody.take(360) }
-
-        addEntry(
-            ctx,
-            BrainEntry(
-                id = UUID.randomUUID().toString(),
-                crop = finalCrop,
-                disease = finalDisease,
-                symptoms = userNote.ifBlank { cleanBody.take(140) },
-                treatment = finalTreatment,
-                activeIngredient = active,
-                source = "ai",
-                provider = provider,
-                ts = System.currentTimeMillis(),
-                visualSymptoms = visualSymptoms.trim()
-            )
-        )
-        return cleanBody
+            .joinToString("\n")
+            .trim()
+            .ifBlank { aiRawText.trim() }
     }
 
     fun recordAiConsultation(ctx: Context, crop: String, description: String, aiText: String, provider: String) {
@@ -366,11 +493,12 @@ object AgroBrain {
                 disease = fields["DISEASE"].orEmpty().ifBlank { "استشارة زراعية" },
                 symptoms = description.trim().ifBlank { fields["SYMPTOMS"].orEmpty() },
                 treatment = fields["TREATMENT"].orEmpty().ifBlank { aiText.trim() },
-                activeIngredient = fields["ACTIVE"].orEmpty(),
+                activeIngredient = "",
                 source = "ai",
                 provider = provider,
                 ts = System.currentTimeMillis(),
-                visualSymptoms = fields["VISUAL_SYMPTOMS"].orEmpty()
+                visualSymptoms = fields["VISUAL_SYMPTOMS"].orEmpty(),
+                plotId = PlotStore.activePlotId(ctx).orEmpty()
             )
         )
     }
@@ -382,8 +510,7 @@ object AgroBrain {
                 append("$title (${formatTime(entry.ts)}): ${entry.crop} — ${entry.disease}")
                 if (entry.symptoms.isNotBlank()) append("\n${if (ar) "الأعراض" else "Symptoms"}: ${entry.symptoms}")
                 if (entry.visualSymptoms.isNotBlank()) append("\n${if (ar) "الأعراض المرئية" else "Visible symptoms"}: ${entry.visualSymptoms}")
-                if (entry.treatment.isNotBlank()) append("\n${if (ar) "العلاج/التوصية" else "Treatment/advice"}: ${entry.treatment}")
-                if (entry.activeIngredient.isNotBlank()) append("\n${if (ar) "المادة الفعالة" else "Active ingredient"}: ${entry.activeIngredient}")
+                append(if (ar) "\nالحالة السابقة للمقارنة فقط؛ لا تستخدم علاجاً منها." else "\nFor comparison only; do not reuse its treatment.")
             }
         }
         return findDiseaseMatch(ctx, crop, query, ar)
@@ -408,7 +535,7 @@ object AgroBrain {
     private fun findLearnedMatch(ctx: Context, crop: String, query: String): BrainEntry? {
         val cropNames = cropNames(crop)
         val queryTokens = normalizeAr(query).split(" ").filter { it.length >= 2 }.toSet()
-        return getEntries(ctx).mapNotNull { entry ->
+        return getEntries(ctx).filter { it.source == "manual" || it.source == "official" }.mapNotNull { entry ->
             val entryCrop = normalizeAr(entry.crop)
             val cropScore = cropNames.count { name ->
                 val normalized = normalizeAr(name)
@@ -502,59 +629,11 @@ object AgroBrain {
     }
 
     fun parseAndSaveOutbreaksFromAi(ctx: Context, aiText: String, month: Int): Int {
-        var added = 0
-        val now = System.currentTimeMillis()
-        aiText.lines().forEach { line ->
-            val t = line.trim().removePrefix("-").removePrefix("*").trim()
-            if (t.startsWith("ALERT||", ignoreCase = true)) {
-                val parts = t.split("||").map { it.trim() }
-                if (parts.size >= 4) {
-                    val crop = parts[1].ifBlank { "عام" }
-                    val rawTitle = parts[2].ifBlank { "تنبيه وقائي" }
-                    val title = if (rawTitle.contains("جديد")) rawTitle else "جديد: $rawTitle"
-                    val prevention = parts[3]
-                    val desc = parts.getOrNull(4)?.ifBlank { title } ?: title
-                    val alert = OutbreakAlert(
-                        id = UUID.randomUUID().toString(),
-                        crop = crop,
-                        title = title,
-                        month = month,
-                        description = desc,
-                        prevention = prevention,
-                        source = "ai",
-                        ts = now,
-                        area = parts.getOrNull(5).orEmpty()
-                    )
-                    addAlert(
-                        ctx,
-                        alert
-                    )
-                    sendDiseaseAlertNotification(ctx, alert)
-                    added++
-                }
-            }
-        }
-        if (added == 0 && aiText.isNotBlank()) {
-            val alert = OutbreakAlert(
-                id = UUID.randomUUID().toString(),
-                crop = "عام",
-                title = "جديد: تنبيهات وقائية شهر $month",
-                month = month,
-                description = aiText.trim().take(420),
-                prevention = "راجع الملاحظات أعلاه وتأكد من مهندس زراعي قبل الرش.",
-                source = "ai",
-                ts = now,
-                area = ""
-            )
-            addAlert(ctx, alert)
-            sendDiseaseAlertNotification(ctx, alert)
-            added = 1
-        }
-        return added
+        return 0
     }
 
     fun searchLocal(ctx: Context, query: String, limit: Int = 5): List<BrainEntry> {
-        val entries = getEntries(ctx)
+        val entries = getEntries(ctx).filter { it.source == "manual" || it.source == "official" }
         val normQ = normalizeAr(query)
         if (normQ.isBlank()) return entries.take(limit)
         val tokens = normQ.split(" ").filter { it.length >= 2 }
@@ -588,7 +667,7 @@ object AgroBrain {
     private fun mergeEntryLists(existing: List<BrainEntry>, incoming: List<BrainEntry>): List<BrainEntry> {
         val map = LinkedHashMap<String, BrainEntry>()
         (existing + incoming).forEach { e ->
-            val key = "${normalizeAr(e.crop)}|${normalizeAr(e.disease)}|${normalizeAr(e.treatment).take(40)}"
+            val key = "${e.plotId}|${normalizeAr(e.crop)}|${normalizeAr(e.disease)}|${normalizeAr(e.treatment).take(40)}"
                 .ifBlank { e.id }
             val prev = map[key]
             if (prev == null || e.ts >= prev.ts) map[key] = e
@@ -599,7 +678,7 @@ object AgroBrain {
     private fun mergeAlertLists(existing: List<OutbreakAlert>, incoming: List<OutbreakAlert>): List<OutbreakAlert> {
         val map = LinkedHashMap<String, OutbreakAlert>()
         (existing + incoming).forEach { a ->
-            val key = "${normalizeAr(a.crop)}|${normalizeAr(a.title)}|${a.month}"
+            val key = "${a.plotId}|${normalizeAr(a.crop)}|${normalizeAr(a.title)}|${a.month}"
             val prev = map[key]
             if (prev == null || a.ts >= prev.ts) map[key] = a
         }
@@ -624,6 +703,7 @@ object AgroBrain {
                     .mapNotNull { root.optJSONArray("alerts")?.optJSONObject(it)?.let(::alertFromJson) }
                 val newAlerts = (0 until (inc.optJSONArray("alerts")?.length() ?: 0))
                     .mapNotNull { inc.optJSONArray("alerts")?.optJSONObject(it)?.let(::alertFromJson) }
+                    .map(::importedAlertForReview)
                 val mergedAlerts = mergeAlertLists(oldAlerts, newAlerts)
                 root.put("alerts", JSONArray().apply { mergedAlerts.forEach { put(alertToJson(it)) } })
                 alertCount = mergedAlerts.size

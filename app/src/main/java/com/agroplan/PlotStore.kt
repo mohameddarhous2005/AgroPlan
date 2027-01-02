@@ -25,6 +25,11 @@ internal fun isPlotScopedPreference(key: String): Boolean =
         "scan_logs_v1",
         "field_photo_diary_v1",
         "treatment_proposals_v1",
+        "official_updates_v1",
+        "official_update_backups_v1",
+        "farm_learning_v1",
+        "follow_meta_v1",
+        "weather_notices_v1",
         "photo_history_cleanup_error",
         "region_id",
         "w_temp",
@@ -104,6 +109,9 @@ object PlotStore {
             notebook.select(notebook.plots.first().id)
             persist(preferences, notebook)
         }
+        val brainMigrationPlot = notebook.plots.firstOrNull { it.id == LEGACY_PLOT_ID }
+            ?: notebook.plots.singleOrNull()
+        brainMigrationPlot?.let { AgroBrain.migrateUnscopedDataToPlot(context, it.id) }
         return notebook
     }
 
@@ -151,6 +159,7 @@ object PlotStore {
                 editor.remove(key)
             }
             editor.apply()
+            AgroBrain.migrateUnscopedDataToPlot(context, plot.id)
         } else {
             persist(preferences, notebook)
         }

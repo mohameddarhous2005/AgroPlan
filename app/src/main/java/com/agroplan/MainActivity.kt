@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -741,10 +742,13 @@ private val AgroLightColors = lightColorScheme(
 class MainActivity : ComponentActivity() {
     private var today by mutableStateOf(Calendar.getInstance())
     private var notifGranted by mutableStateOf(true)
+    private var incomingNotificationIntent by mutableStateOf<Intent?>(null)
+    private var notificationVersion by mutableIntStateOf(0)
 
     override fun onResume() {
         super.onResume()
         today = Calendar.getInstance()
+        notificationVersion++
         notifGranted = if (Build.VERSION.SDK_INT >= 33) {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         } else true
@@ -760,8 +764,16 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(base.localized())
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        incomingNotificationIntent = intent
+    }
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        incomingNotificationIntent = intent
         notifGranted = if (Build.VERSION.SDK_INT >= 33) {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         } else true
@@ -818,10 +830,12 @@ class MainActivity : ComponentActivity() {
     private fun cropPlan(crop: JSONObject): List<JSONObject> {
         val id = crop.optString("id")
         val override = prefs().getString("crop_plan_override_$id", null)
-        if (!override.isNullOrBlank()) return JSONArray(override).objects()
+        if (!override.isNullOrBlank()) return JSONArray(override).objects().map(TreatmentPlanSafety::sanitizeUnreviewedEntry)
         val entries = crop.optJSONArray("plan")?.objects().orEmpty()
         if (crop.optBoolean("isCustom", false)) {
-            if (entries.any { it.optBoolean("treatmentUnverified", false) }) return entries
+            if (entries.any { it.optBoolean("treatmentUnverified", false) }) {
+                return entries.map(TreatmentPlanSafety::sanitizeUnreviewedEntry)
+            }
             val libraryItem = (CropPlanLibrary.search(this, crop.optString("ar")) +
                 CropPlanLibrary.search(this, crop.optString("en")))
                 .distinctBy { it.id }
@@ -1827,6 +1841,8 @@ class MainActivity : ComponentActivity() {
         brainVersion: Int,
         onAiSettings: () -> Unit,
         onBrain: () -> Unit,
+        onOfficialSources: () -> Unit,
+        onFarmLearning: () -> Unit,
         onMix: () -> Unit,
         onBackup: () -> Unit,
         onTestNotif: () -> Unit,
@@ -2005,6 +2021,15 @@ class MainActivity : ComponentActivity() {
                 )
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    DockButton("\uD83D\uDD0E", tr("المصادر الرسمية", "Official sources"), Modifier.weight(1f)) {
+                        onDismiss(); onOfficialSources()
+                    }
+                    DockButton("\uD83E\uDDE0", tr("تعلّم الأرض", "Plot learning"), Modifier.weight(1f)) {
+                        onDismiss(); onFarmLearning()
+                    }
+                }
+
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     DockButton("\uD83E\uDDEA", tr("فحص الخلط", "Mix Check"), Modifier.weight(1f)) { onDismiss(); onMix() }
                     DockButton("\uD83D\uDCBE", tr("نسخ احتياطي", "Backup"), Modifier.weight(1f)) { onDismiss(); onBackup() }
                 }
@@ -2060,6 +2085,10 @@ class MainActivity : ComponentActivity() {
         var showBrain by remember { mutableStateOf(false) }
         var showVoiceAssistant by remember { mutableStateOf(false) }
         var showPhotoDiary by remember { mutableStateOf(false) }
+        var showSourceRegistry by remember { mutableStateOf(false) }
+        var showFarmLearning by remember { mutableStateOf(false) }
+        var showNotifications by remember { mutableStateOf(false) }
+        var focusedUpdateId by rememberSaveable { mutableStateOf("") }
         var farmReportBusy by remember { mutableStateOf(false) }
         var farmReportStatus by remember { mutableStateOf("") }
         var farmReportError by remember { mutableStateOf(false) }
@@ -2094,27 +2123,41 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        LaunchedEffect(Unit) {
-            val lastCheck = prefs().getLong("auto_outbreak_ts", 0L)
-            val fifteenDays = TimeUnit.DAYS.toMillis(15)
-            val hasAnyKey = AiRouter.getKey(this@MainActivity, "openrouter").isNotBlank() ||
-                AiRouter.getKey(this@MainActivity, "gemini").isNotBlank()
-            if (!uiSettingsRepository().load().powerSaver &&
-                hasAnyKey &&
-                System.currentTimeMillis() - lastCheck > fifteenDays
-            ) {
-                val month = today.get(Calendar.MONTH) + 1
-                val temp = prefs().getString("w_temp", "") ?: ""
-                val prompt = "أنت مستشار وقاية نبات في مصر. الشهر الحالي: $month، الحرارة: ${temp}°C. " +
-                    "اذكر أهم 3 مخاطر أو أمراض متوقعة/حديثة هذا الشهر (مثل الهباب الأسود، تساقط ثمار، ذبول فروع، بياض). " +
-                    "ارجع كل بند في سطر مستقل بهذا التنسيق فقط:\nALERT||اسم المحصول بالعربية||عنوان المرض||إجراء الوقاية السريع||وصف مختصر"
-                val res = AiRouter.askText(this@MainActivity, prompt)
-                if (res.ok) {
-                    AgroBrain.parseAndSaveOutbreaksFromAi(this@MainActivity, res.text, month)
-                    prefs().edit().putLong("auto_outbreak_ts", System.currentTimeMillis()).apply()
-                    brainVersion++
-                }
+        LaunchedEffect(incomingNotificationIntent) {
+            val routeIntent = incomingNotificationIntent ?: return@LaunchedEffect
+            val plotId = routeIntent.getStringExtra("plotId")
+            val plot = plots.firstOrNull { it.id == plotId }
+            if (plot != null) {
+                PlotStore.select(this@MainActivity, plot.id)
+                activePlotId = plot.id
+                customVersion++
             }
+            val cropId = routeIntent.getStringExtra("cropId").orEmpty()
+            val targetPlotContext = plot?.let { PlotStore.inPlot(this@MainActivity, it.id) }
+            val targetCrops = targetPlotContext?.let {
+                JSONArray(it.prefs().getString("custom_crops_v1", "[]") ?: "[]").objects()
+            } ?: crops
+            val route = routeIntent.getStringExtra("route").orEmpty()
+            when (route) {
+                "weather" -> {
+                    homeTab = 2
+                    routeIntent.getStringExtra("noticeId")?.let { noticeId ->
+                        val item = plot?.let {
+                            FarmNotificationCenter.items(this@MainActivity, it.id, it.nameAr)
+                                .firstOrNull { notice -> notice.id == noticeId }
+                        }
+                        if (item != null) FarmNotificationCenter.markRead(this@MainActivity, item)
+                    }
+                }
+                "follow_up", "outbreak", "official_update" -> {
+                    homeTab = 1
+                    selected = cropId.takeIf { id -> targetCrops.any { it.optString("id") == id } }
+                    focusedUpdateId = routeIntent.getStringExtra("updateId").orEmpty()
+                    if (selected == null) showNotifications = true
+                }
+                else -> showNotifications = true
+            }
+            incomingNotificationIntent = null
         }
 
         val crop = crops.firstOrNull { it.getString("id") == selected }
@@ -2184,6 +2227,8 @@ class MainActivity : ComponentActivity() {
                 brainVersion = brainVersion,
                 onAiSettings = { showAiSettings = true },
                 onBrain = { showBrain = true },
+                onOfficialSources = { showSourceRegistry = true },
+                onFarmLearning = { showFarmLearning = true },
                 onMix = { showMix = true },
                 onBackup = { showBackup = true },
                 onTestNotif = {
@@ -2215,6 +2260,58 @@ class MainActivity : ComponentActivity() {
         ) { showSeasonal = false }
         if (showAiSettings) AiSettingsDialog { showAiSettings = false }
         if (showBrain) BrainDialog(onChanged = { brainVersion++ }) { showBrain = false }
+        if (showSourceRegistry) OfficialSourceRegistryDialog(
+            context = this@MainActivity,
+            arabic = lang() == "ar",
+            onDismiss = { showSourceRegistry = false }
+        )
+        if (showFarmLearning) FarmLearningDialog(
+            context = this@MainActivity,
+            plots = plots,
+            initialPlotId = activePlotId,
+            arabic = lang() == "ar",
+            onDismiss = { showFarmLearning = false }
+        )
+        val notificationItems = remember(plotsVersion, customVersion, activePlotId, brainVersion, notificationVersion) {
+            plots.flatMap { plot ->
+                FarmNotificationCenter.items(
+                    this@MainActivity,
+                    plot.id,
+                    if (lang() == "ar") plot.nameAr else plot.nameEn
+                )
+            }.sortedByDescending { it.createdAt }
+        }
+        if (showNotifications) {
+            FarmNotificationDialog(
+                items = notificationItems,
+                plotNames = plots.associate { it.id to if (lang() == "ar") it.nameAr else it.nameEn },
+                arabic = lang() == "ar",
+                onSelect = { item ->
+                    FarmNotificationCenter.markRead(this@MainActivity, item)
+                    notificationVersion++
+                    val plot = plots.firstOrNull { it.id == item.plotId }
+                    if (plot != null) {
+                        PlotStore.select(this@MainActivity, plot.id)
+                        activePlotId = plot.id
+                        customVersion++
+                    }
+                    if (item.type == "weather") {
+                        homeTab = 2
+                        selected = null
+                    } else {
+                        homeTab = 1
+                        val targetContext = plot?.let { PlotStore.inPlot(this@MainActivity, it.id) }
+                        val targetCrops = targetContext?.let {
+                            JSONArray(it.prefs().getString("custom_crops_v1", "[]") ?: "[]").objects()
+                        }.orEmpty()
+                        selected = item.cropId.takeIf { id -> targetCrops.any { it.optString("id") == id } }
+                        focusedUpdateId = item.updateId
+                    }
+                    showNotifications = false
+                },
+                onDismiss = { showNotifications = false }
+            )
+        }
 
         Scaffold(
             bottomBar = {
@@ -2257,14 +2354,39 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     actions = {
-                        Surface(
-                            modifier = Modifier.padding(end = 8.dp).size(40.dp).clip(CircleShape).clickable { showSettings = true },
-                            color = MaterialTheme.colorScheme.surface,
-                            shape = CircleShape,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Settings, tr("الإعدادات", "Settings"), tint = MaterialTheme.colorScheme.primary)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val activePlot = plots.firstOrNull { it.id == activePlotId }
+                            val unread = activePlot?.let {
+                                FarmNotificationCenter.unreadCount(
+                                    this@MainActivity,
+                                    it.id,
+                                    if (lang() == "ar") it.nameAr else it.nameEn
+                                )
+                            } ?: 0
+                            IconButton(onClick = { showNotifications = true }) {
+                                Box {
+                                    Icon(Icons.Default.Notifications, tr("التنبيهات", "Notifications"), tint = MaterialTheme.colorScheme.primary)
+                                    if (unread > 0) {
+                                        Text(
+                                            digits(unread.coerceAtMost(99).toString(), lang() == "ar"),
+                                            modifier = Modifier.align(Alignment.TopEnd).clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.error)
+                                                .padding(horizontal = 4.dp),
+                                            color = MaterialTheme.colorScheme.onError,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                }
+                            }
+                            Surface(
+                                modifier = Modifier.padding(end = 8.dp).size(40.dp).clip(CircleShape).clickable { showSettings = true },
+                                color = MaterialTheme.colorScheme.surface,
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Default.Settings, tr("الإعدادات", "Settings"), tint = MaterialTheme.colorScheme.primary)
+                                }
                             }
                         }
                     }
@@ -2426,7 +2548,14 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 } else {
-                    key(selected, brainVersion) { Detail(crop, onBrainUpdated = { brainVersion++ }) }
+                    key(selected, brainVersion, focusedUpdateId) {
+                        Detail(
+                            crop,
+                            focusedUpdateId = focusedUpdateId,
+                            onUpdateHandled = { focusedUpdateId = "" },
+                            onBrainUpdated = { brainVersion++ }
+                        )
+                    }
                 }
             }
         }
@@ -2446,6 +2575,7 @@ class MainActivity : ComponentActivity() {
         var addCrop by remember { mutableStateOf("") }
         var addDisease by remember { mutableStateOf("") }
         var addTreatment by remember { mutableStateOf("") }
+        var aiRadarDraft by remember { mutableStateOf("") }
 
         var alertCrop by remember { mutableStateOf("عام") }
         var alertTitle by remember { mutableStateOf("") }
@@ -2687,11 +2817,11 @@ class MainActivity : ComponentActivity() {
                         1 -> {
                             val month = today.get(Calendar.MONTH) + 1
                             Text(
-                                tr("بيفحص الأمراض الموسمية أو غير المعتادة في مصر ويضيفها تلقائياً كملاحظة وقائية جوه كل محصول.",
-                                    "Checks seasonal/emerging Egypt crop risks and attaches preventive banners to crops."),
+                                tr("التنبيهات المحفوظة هنا مرتبطة بمصدر رسمي وبالأرض الحالية. أفكار الذكاء الاصطناعي تظل غير موثقة ولا تتحول إلى بلاغ.",
+                                    "Saved alerts require an official source and belong to the active plot. AI ideas remain unverified and are never saved as reports."),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            val nearbyReports = alerts.filter { it.source == "manual" && it.area.isNotBlank() }
+                            val nearbyReports = AgroBrain.getManualReports(ctx).filter { it.area.isNotBlank() }
                             if (nearbyReports.isNotEmpty()) {
                                 OutlinedCard(Modifier.fillMaxWidth()) {
                                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -2720,23 +2850,35 @@ class MainActivity : ComponentActivity() {
                                 onClick = {
                                     busy = true; statusMsg = ""
                                     val temp = prefs().getString("w_temp", "") ?: ""
-                                    val prompt = "أنت مستشار وقاية نبات في مصر. الشهر الحالي: $month، الحرارة الحالية: ${temp}°C. " +
-                                        "اذكر أهم 4 مخاطر أو أمراض متوقعة/حديثة أو قد تظهر في غير ميعادها بسبب تغير الجو في مصر هذا الشهر. " +
-                                        "ارجع كل بند في سطر مستقل بهذا التنسيق الحرفي فقط بدون مقدمات. اذكر المنطقة فقط إن كانت محددة، وإلا اترك الحقل الأخير فارغاً:\nALERT||اسم المحصول بالعربية||عنوان المرض||إجراء الوقاية السريع||وصف مختصر||المنطقة"
+                                    val prompt = "أنت مساعد لاستكشاف الحقل في مصر، لا مصدر رصد رسمي. الشهر: $month، الحرارة: ${temp}°C. " +
+                                        "اقترح حتى 4 موضوعات موسمية عامة يمكن للمزارع فحصها بصرياً. لا تدّعِ وجود تفشٍ حالي أو مؤكد، ولا تذكر مبيداً أو دواءً أو جرعة. " +
+                                        "اكتب كل موضوع كسطر قصير مع علامة واضحة أنه احتمال يحتاج فحصاً ميدانياً."
                                     scope.launch {
                                         val res = AiRouter.askText(ctx, prompt)
                                         busy = false
                                         if (res.ok) {
-                                            val count = AgroBrain.parseAndSaveOutbreaksFromAi(ctx, res.text, month)
-                                            AgroBrain.tryAutoSyncDrive(ctx)
-                                            statusError = false; statusMsg = tr("تمت إضافة $count تنبيهات وقائية (عبر ${res.providerUsed})", "Added $count alerts via ${res.providerUsed}")
-                                            refresh++; onChanged()
+                                            aiRadarDraft = res.text.trim()
+                                            statusError = false
+                                            statusMsg = tr("أفكار استكشافية غير موثقة من ${res.providerUsed}؛ لم تُحفظ كتنبيهات.", "Unverified scouting ideas from ${res.providerUsed}; nothing was saved as an alert.")
                                         } else {
                                             statusError = true; statusMsg = res.error
                                         }
                                     }
                                 }
-                            ) { Text(if (busy) tr("جارٍ فحص الأمراض...", "Scanning...") else tr("\uD83D\uDD0D تحديث رادار الأمراض بالـ AI", "\uD83D\uDD0D Check Outbreaks (AI)")) }
+                            ) { Text(if (busy) tr("جارٍ إعداد أفكار للفحص...", "Preparing scouting ideas...") else tr("\uD83D\uDD0D أفكار فحص موسمية (غير موثقة)", "\uD83D\uDD0D Seasonal scouting ideas (unverified)")) }
+
+                            if (aiRadarDraft.isNotBlank()) {
+                                OutlinedCard(Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            tr("أفكار للفحص فقط — ليست بلاغات أو تشخيصاً مؤكداً", "Scouting only — not reports or confirmed diagnoses"),
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                        Text(aiRadarDraft, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            }
 
                             alerts.forEach { a ->
                                 OutlinedCard(Modifier.fillMaxWidth(), border = BorderStroke(1.dp, Color(0xFFD97706).copy(alpha = 0.6f))) {
@@ -3089,12 +3231,15 @@ class MainActivity : ComponentActivity() {
                             onClick = {
                                 forecastBusy = true; forecastErr = ""
                                 val ledgerInfo = compactLedgerSummary()
+                                val learningInfo = FarmLearningStore.plotContext(ctx)
                                 val bananaNote = if (beforeMarchOnly) "ملاحظة مهمة: الأرض هتتجهز لغرس الموز في مارس، فالأفضل ترشيحات سريعة تخلص قبل مارس." else ""
                                 val prompt = "أنت خبير اقتصاد زراعي مصري. التربة: طينية ومياه نيل (الشرقية/العاشر). أخطط للزراعة في شهر $forecastMonth. $bananaNote " +
                                     "قيّم المحاصيل بناءً على شهر الحصاد المتوقع لكل محصول (وليس سعر اليوم) باستخدام: " +
                                     "1) حجم إقبال المزارعين ومبيعات البذور. 2) الفجوة الموسمية. 3) التخزين والتصدير. 4) تكلفة المدخلات. 5) مخاطر الطقس. " +
                                     (if (ledgerInfo.isNotBlank()) "سجل مبيعاتي/مصروفاتي الحقيقي: $ledgerInfo. " else "") +
-                                    "رشّح أفضل 3 محاصيل فقط بإيجاز شديد مع ذكر شهر الجمع المتوقع وتحذير من محصول معروضه كبير."
+                                    (if (learningInfo.isNotBlank()) "نتائج المتابعة الزراعية السابقة: $learningInfo. " else "") +
+                                    "أعد JSON فقط بالشكل {\"recommendations\":[{\"name\":\"\",\"harvestMonth\":\"\",\"cycleDays\":\"\",\"inputCost\":\"\",\"weatherRisk\":\"\",\"reason\":\"\",\"warning\":\"\"}]}. " +
+                                    "رشّح حتى 3 محاصيل. لا تخترع أرقام أسعار أو تكاليف؛ اترك الحقول غير المعروفة فارغة، واذكر أن التوقع إرشادي."
                                 scope.launch {
                                     val res = AiRouter.askText(ctx, prompt)
                                     forecastBusy = false
@@ -3116,7 +3261,7 @@ class MainActivity : ComponentActivity() {
                                 tr("آخر توقع (زراعة شهر ${savedForecast.first} — ${AgroBrain.formatTime(savedForecast.third)}):", "Last forecast:"),
                                 fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary
                             )
-                            Text(savedForecast.second, style = MaterialTheme.typography.bodySmall)
+                            CropRecommendationDeck(savedForecast.second, ar)
                         }
                     }
                 }
@@ -3483,6 +3628,9 @@ class MainActivity : ComponentActivity() {
                 requestAr -> "أنت خبير أمراض نبات في مصر. مرفق ${requestPhotos.size} صور لنباتات أو أشجار. $noteSuffix وضح نوع النبات والأعراض والتشخيص المحتمل والعناية الآمنة."
                 else -> "You are an Egyptian plant-health expert. Inspect ${requestPhotos.size} crop or tree image(s). ${if (requestNote.isNotBlank()) "Farmer's note: $requestNote." else ""} Describe the plant, symptoms, likely diagnosis, and safe care."
             }
+            val learnedPlotContext = FarmLearningStore.plotContext(ctx)
+            val promptWithHistory = if (learnedPlotContext.isBlank()) prompt else
+                "$prompt ${if (requestAr) "ملاحظات محلية مؤكدة من هذه الأرض للمقارنة فقط" else "Confirmed local observations from this plot for comparison only"}: $learnedPlotContext"
             scope.launch {
                 val focusedRegion = requestFocusPoint?.let { point ->
                     withContext(Dispatchers.IO) {
@@ -3506,7 +3654,7 @@ class MainActivity : ComponentActivity() {
                         " Re-examine the attached close-up carefully while keeping coordinates relative to the first full image."
                     }
                 } else ""
-                val res = AiRouter.askVisionMulti(ctx, prompt + focusInstruction + jsonContract, visionPhotos)
+                val res = AiRouter.askVisionMulti(ctx, promptWithHistory + focusInstruction + jsonContract, visionPhotos)
                 if (res.ok) {
                     val modeLbl = if (requestMode == 0) "فحص عبوة" else if (requestTreeCheckMode == 1) "تأكيد علاج" else "تشخيص نبات"
                     val parsedDiagnosis = parseStructuredDiagnosis(res.text, requestNote.ifBlank { modeLbl })
@@ -4024,6 +4172,12 @@ class MainActivity : ComponentActivity() {
                                     provider = "farmer_correction",
                                     ts = System.currentTimeMillis()
                                 )
+                            )
+                            FarmLearningStore.record(
+                                context = ctx,
+                                cropId = correctionCrop.trim(),
+                                topic = "تشخيص مؤكد من المزارع",
+                                outcome = correctionDisease.trim()
                             )
                             correctionStatus = tr("تم حفظ تصحيحك في ذاكرة التطبيق.", "Your correction was saved to learned memory.")
                             showCorrectionDialog = false
@@ -5021,7 +5175,12 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    fun Detail(c: JSONObject, onBrainUpdated: () -> Unit) {
+    fun Detail(
+        c: JSONObject,
+        focusedUpdateId: String? = null,
+        onUpdateHandled: () -> Unit = {},
+        onBrainUpdated: () -> Unit
+    ) {
         val ctx = this@MainActivity
         val scope = rememberCoroutineScope()
         val ar = lang() == "ar"
@@ -5031,10 +5190,8 @@ class MainActivity : ComponentActivity() {
         val month = today.get(Calendar.MONTH) + 1
 
         var cropMode by remember(id) { mutableStateOf(prefs().getString("crop_mode_$id", "mature") ?: "mature") }
-        var varietyCount by remember(id) { mutableIntStateOf(prefs().getInt("plant_vcount_$id", 1)) }
-        var plantBusy by remember { mutableStateOf(false) }
-        var plantPlanText by remember(id) { mutableStateOf(prefs().getString("plant_plan_$id", "") ?: "") }
-        var plantErr by remember { mutableStateOf("") }
+        var showPlantingWizard by remember { mutableStateOf(false) }
+        var plantingWizard by remember(id) { mutableStateOf(PlantingWizardLogic.load(ctx, id)) }
         var plantingSteps by remember(id) { mutableStateOf(cropPlantingSteps(c)) }
         var showPlantingStepsEditor by remember { mutableStateOf(false) }
         var showAnnualPlanEditor by remember { mutableStateOf(false) }
@@ -5048,16 +5205,198 @@ class MainActivity : ComponentActivity() {
         var young by remember { mutableStateOf(prefs().getBoolean("young_$id", false)) }
         val owned = remember { mutableStateListOf<String>().apply { addAll(prefs().getStringSet("var_$id", emptySet())!!) } }
 
-        val alerts = remember(id) { AgroBrain.alertsForCrop(ctx, id, cAr, cEn) }
+        var officialUpdateRevision by remember(id) { mutableIntStateOf(0) }
+        val farmUpdates = remember(id, officialUpdateRevision) {
+            FarmUpdateStore.all(ctx).filter { it.cropId == id }
+        }
+        val pendingFarmUpdates = farmUpdates.filter { it.status == "pending" }
+        val officialOutbreaks = pendingFarmUpdates.filter { it.kind == "outbreak" }
+        var officialUpdateToConfirm by remember { mutableStateOf<String?>(null) }
+        var rollbackUpdateToConfirm by remember { mutableStateOf<String?>(null) }
+        var treatmentProposalError by remember { mutableStateOf("") }
+        var officialUpdateBusy by remember { mutableStateOf(false) }
         var newSymptom by remember { mutableStateOf("") }
         var adviceBusy by remember { mutableStateOf(false) }
         var adviceErr by remember { mutableStateOf("") }
         var savedAdvice by remember(id) { mutableStateOf(AgroBrain.getCropAdvice(ctx, id)) }
-        var treatmentProposalRevision by remember(id) { mutableIntStateOf(0) }
-        var treatmentProposalError by remember { mutableStateOf("") }
         var spacingSourceError by remember { mutableStateOf("") }
-        val pendingTreatmentProposals = remember(id, treatmentProposalRevision) {
-            TreatmentProposalStore.pendingForCrop(ctx, id)
+        LaunchedEffect(focusedUpdateId, pendingFarmUpdates) {
+            if (!focusedUpdateId.isNullOrBlank() && pendingFarmUpdates.any { it.id == focusedUpdateId }) {
+                officialUpdateToConfirm = focusedUpdateId
+            }
+            if (!focusedUpdateId.isNullOrBlank()) onUpdateHandled()
+        }
+
+        fun copyPlanArray(entries: List<JSONObject>): JSONArray =
+            JSONArray().apply { entries.forEach { put(JSONObject(it.toString())) } }
+
+        fun applyOfficialUpdate(update: FarmUpdate) {
+            if (officialUpdateBusy) return
+            officialUpdateBusy = true
+            treatmentProposalError = ""
+            scope.launch {
+                try {
+                    require(update.kind == "treatment") { "This update is informational and cannot change a crop plan." }
+                    require(update.currentValue.isNotBlank() && update.proposedValue.isNotBlank()) {
+                        "The update is missing a current or proposed treatment value."
+                    }
+                    val index = annualPlan.indexOfFirst { entry ->
+                        entry.optInt("month") == update.month &&
+                            (entry.optString("en").equals(update.entryKey, ignoreCase = true) ||
+                                entry.optString("ar").equals(update.entryKey, ignoreCase = true))
+                    }
+                    require(index >= 0) { "The crop task no longer matches this update." }
+                    val current = annualPlan[index].optString("activeIngredient").trim()
+                    require(current.equals(update.currentValue, ignoreCase = true)) {
+                        "The current treatment changed after this update was created."
+                    }
+                    require(update.sources.isNotEmpty()) { "This update has no official source report." }
+                    val verifiedReports = withContext(Dispatchers.IO) {
+                        update.sources.map { source ->
+                            OfficialSourceRegistry.verifyReport(
+                                ctx,
+                                source.sourceId,
+                                source.url,
+                                source.publicationDate,
+                                source.summary
+                            )
+                        }
+                    }
+                    val previousPlan = copyPlanArray(annualPlan)
+                    val changedPlan = annualPlan.mapIndexed { row, entry ->
+                        if (row != index) JSONObject(entry.toString())
+                        else JSONObject(entry.toString())
+                            .put("activeIngredient", update.proposedValue)
+                            .put("verificationStatus", KnowledgeVerification.OFFICIAL_VERIFIED.name)
+                            .put("sourceReports", JSONArray().apply {
+                                verifiedReports.forEach { report ->
+                                    put(JSONObject()
+                                        .put("sourceId", report.sourceId)
+                                        .put("sourceName", report.sourceName)
+                                        .put("url", report.url)
+                                        .put("publicationDate", report.publicationDate)
+                                        .put("summary", report.summary)
+                                        .put("verifiedAt", report.verifiedAt)
+                                        .put("status", report.status.name))
+                                }
+                            })
+                    }
+                    val appliedPlan = copyPlanArray(changedPlan)
+                    saveCropPlan(id, changedPlan)
+                    if (!FarmUpdateStore.recordApplied(ctx, update.id, previousPlan, appliedPlan)) {
+                        saveCropPlan(id, annualPlan)
+                        throw IllegalStateException("The update could not be marked as applied; the original crop plan was restored.")
+                    }
+                    FarmLearningStore.record(ctx, id, "official update", "accepted after source review")
+                    planRevision++
+                    officialUpdateRevision++
+                    onBrainUpdated()
+                } catch (e: Exception) {
+                    treatmentProposalError = e.localizedMessage ?: e.javaClass.simpleName
+                } finally {
+                    officialUpdateBusy = false
+                    officialUpdateToConfirm = null
+                }
+            }
+        }
+
+        fun rollbackOfficialUpdate(update: FarmUpdate) {
+            try {
+                val currentPlan = copyPlanArray(annualPlan)
+                val restored = FarmUpdateStore.rollbackPlan(ctx, update.id, currentPlan)
+                    ?: throw IllegalStateException("The crop plan changed after approval; it was not overwritten.")
+                val restoredEntries = (0 until restored.length()).mapNotNull { restored.optJSONObject(it) }
+                saveCropPlan(id, restoredEntries)
+                if (!FarmUpdateStore.decide(ctx, update.id, "rolled_back")) {
+                    saveCropPlan(id, annualPlan)
+                    throw IllegalStateException("Rollback status could not be saved; the current plan was restored.")
+                }
+                FarmLearningStore.record(ctx, id, "official update", "rolled back by farmer")
+                planRevision++
+                officialUpdateRevision++
+                treatmentProposalError = ""
+            } catch (e: Exception) {
+                treatmentProposalError = e.localizedMessage ?: e.javaClass.simpleName
+            } finally {
+                rollbackUpdateToConfirm = null
+            }
+        }
+
+        val updateForConfirmation = farmUpdates.firstOrNull { it.id == officialUpdateToConfirm }
+        if (updateForConfirmation != null) {
+            AlertDialog(
+                onDismissRequest = { if (!officialUpdateBusy) officialUpdateToConfirm = null },
+                title = { Text(tr("مراجعة تحديث موثق", "Review sourced update"), fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(updateForConfirmation.reason, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            tr("الحالي: ${updateForConfirmation.currentValue}", "Current: ${updateForConfirmation.currentValue}"),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            tr("المقترح: ${updateForConfirmation.proposedValue}", "Proposed: ${updateForConfirmation.proposedValue}"),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        updateForConfirmation.sources.forEach { source ->
+                            Text(
+                                "${source.sourceName} — ${source.publicationDate}: ${source.summary}",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                        Text(
+                            tr("لن يتغير شيء قبل ضغط الاعتماد. سيُعاد فحص المصدر ويُحفظ سجل لاسترجاع الخطة.", "Nothing changes until you approve. The source is re-checked and a rollback snapshot is saved."),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                confirmButton = {
+                    if (updateForConfirmation.kind == "treatment") {
+                        Button(
+                            enabled = !officialUpdateBusy,
+                            onClick = { applyOfficialUpdate(updateForConfirmation) }
+                        ) {
+                            Text(if (officialUpdateBusy) tr("جارٍ التحقق...", "Checking...") else tr("فحص واعتماد", "Verify and apply"))
+                        }
+                    } else {
+                        TextButton(
+                            onClick = {
+                                FarmUpdateStore.markRead(ctx, updateForConfirmation.id)
+                                officialUpdateRevision++
+                                officialUpdateToConfirm = null
+                            }
+                        ) { Text(tr("تمت المراجعة", "Mark reviewed")) }
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        enabled = !officialUpdateBusy,
+                        onClick = { officialUpdateToConfirm = null }
+                    ) { Text(tr("إلغاء", "Cancel")) }
+                }
+            )
+        }
+        val updateToRollback = farmUpdates.firstOrNull { it.id == rollbackUpdateToConfirm }
+        if (updateToRollback != null) {
+            AlertDialog(
+                onDismissRequest = { rollbackUpdateToConfirm = null },
+                title = { Text(tr("استرجاع الخطة السابقة؟", "Restore the previous plan?")) },
+                text = {
+                    Text(
+                        tr("سيتم الاسترجاع فقط إذا لم تتغير الخطة بعد اعتماد هذا التحديث.", "Rollback is allowed only if the plan has not changed since this update was applied.")
+                    )
+                },
+                confirmButton = {
+                    Button(onClick = { rollbackOfficialUpdate(updateToRollback) }) {
+                        Text(tr("استرجاع", "Restore"))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { rollbackUpdateToConfirm = null }) { Text(tr("إلغاء", "Cancel")) }
+                }
+            )
         }
 
         if (showPlantingStepsEditor) {
@@ -5097,6 +5436,27 @@ class MainActivity : ComponentActivity() {
             )
         }
 
+        if (showPlantingWizard) {
+            val initialWizard = plantingWizard.copy(areaFeddan = plantingWizard.areaFeddan ?: farm.area)
+            PlantingWizardDialog(
+                cropName = if (ar) cAr else cEn,
+                initial = initialWizard,
+                arabic = ar,
+                onDraftChanged = { state ->
+                    plantingWizard = state
+                    PlantingWizardLogic.save(ctx, id, state)
+                },
+                onFinish = { state ->
+                    plantingWizard = state.copy(progress = (0 until PlantingWizardLogic.STEP_COUNT).toSet())
+                    PlantingWizardLogic.save(ctx, id, plantingWizard)
+                    cropMode = "planting"
+                    save("crop_mode_$id", "planting")
+                    showPlantingWizard = false
+                },
+                onDismiss = { showPlantingWizard = false }
+            )
+        }
+
         if (c.optBoolean("isSeasonalPlan")) {
             OutlinedCard(
                 modifier = Modifier.fillMaxWidth(),
@@ -5111,7 +5471,8 @@ class MainActivity : ComponentActivity() {
                     )
                     Text(c.optString(if (ar) "seasonalPlanAr" else "seasonalPlanEn"), style = MaterialTheme.typography.bodySmall)
                     val spacing = c.optString(if (ar) "spacingAr" else "spacingEn")
-                    if (spacing.isNotBlank()) {
+                    val spacingVerified = c.optString("spacingVerificationStatus") == KnowledgeVerification.OFFICIAL_VERIFIED.name
+                    if (spacing.isNotBlank() && spacingVerified) {
                         Text(
                             tr("المسافة الإرشادية: $spacing", "Suggested spacing: $spacing"),
                             style = MaterialTheme.typography.bodySmall,
@@ -5150,7 +5511,10 @@ class MainActivity : ComponentActivity() {
                         }
                     } else {
                         Text(
-                            tr("لم تتوفر مسافة موثقة لهذا المحصول في المكتبة؛ راجع بطاقة التقاوي أو الإرشاد المحلي قبل الزراعة.", "No sourced spacing is available in the local library; confirm with the seed label or local extension before planting."),
+                            tr(
+                                "المسافة الزراعية غير معتمدة من مصدر رسمي داخل التطبيق؛ راجع مركز البحوث الزراعية أو المهندس المحلي قبل تحديد الكثافة.",
+                                "Plant spacing has no officially verified in-app source; confirm with an agricultural research source or local agronomist before choosing density."
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -5213,83 +5577,91 @@ class MainActivity : ComponentActivity() {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(tr("\uD83C\uDF31 خطة تأسيس وزراعة $cAr من الصفر", "\uD83C\uDF31 New Planting Plan: $cAr"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Text(typicalFruitingYears(id, ar), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     Text(
-                        tr("خطوات التأسيس", "Establishment steps"),
-                        fontWeight = FontWeight.SemiBold,
-                        style = MaterialTheme.typography.labelLarge
+                        tr("\uD83C\uDF31 مرشد تأسيس وزراعة $cAr", "\uD83C\uDF31 Planting wizard: $cEn"),
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium
                     )
-                    val plantingSpacing = c.optString(if (ar) "plantingSpacingAr" else "plantingSpacingEn")
-                    if (plantingSpacing.isNotBlank()) {
-                        OutlinedCard(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(plantingSpacing, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
-                                if (ar && c.optString("plantingSpacingCaveatAr").isNotBlank()) {
-                                    Text(c.optString("plantingSpacingCaveatAr"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                if (c.optString("plantingSpacingSource").isNotBlank()) {
-                                    Text(c.optString("plantingSpacingSource"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        }
-                    }
-                    plantingSteps.forEachIndexed { index, step ->
+                    Text(typicalFruitingYears(id, ar), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    if (plantingWizard.areaFeddan != null) {
                         Text(
-                            "${digits((index + 1).toString(), ar)} ${if (index < plantingSteps.lastIndex) "→" else "✓"} ${step.optString(if (ar) "ar" else "en")}",
+                            tr(
+                                "المساحة: ${fmt(plantingWizard.areaFeddan!!, ar, 2)} فدان • ${plantingWizard.varieties.size} أصناف",
+                                "Area: ${fmt(plantingWizard.areaFeddan!!, ar, 2)} feddan • ${plantingWizard.varieties.size} varieties"
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            listOf(
+                                when (plantingWizard.soilType) {
+                                    "clay" -> tr("طينية", "Clay")
+                                    "sandy" -> tr("رملية", "Sandy")
+                                    "mixed" -> tr("مختلطة", "Mixed")
+                                    "unknown" -> tr("غير معروف", "Unknown")
+                                    else -> ""
+                                },
+                                when (plantingWizard.drainage) {
+                                    "good" -> tr("صرف جيد", "Good drainage")
+                                    "average" -> tr("صرف متوسط", "Average drainage")
+                                    "poor" -> tr("صرف ضعيف", "Poor drainage")
+                                    "unknown" -> tr("الصرف غير معروف", "Drainage unknown")
+                                    else -> ""
+                                },
+                                when (plantingWizard.salinity) {
+                                    "untested" -> tr("لم يُحلل", "Not tested")
+                                    "suspected" -> tr("اشتباه ملوحة", "Suspected salinity")
+                                    "no_visible_signs" -> tr("لا توجد علامات ظاهرة", "No visible signs")
+                                    else -> ""
+                                },
+                                when (plantingWizard.waterSource) {
+                                    "nile" -> tr("مياه النيل", "Nile water")
+                                    "well" -> tr("بئر", "Well")
+                                    "mixed" -> tr("مياه مختلطة", "Mixed water")
+                                    "unknown" -> tr("غير معروف", "Unknown")
+                                    else -> ""
+                                },
+                                plantingWizard.plantingDate
+                            ).filter(String::isNotBlank).joinToString(" • "),
                             style = MaterialTheme.typography.bodySmall
                         )
-                    }
-                    OutlinedButton(
-                        onClick = { showPlantingStepsEditor = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(tr("تعديل خطوات الزراعة", "Edit planting steps"))
-                    }
-                    Text(tr("هتزرع كام صنف في المساحة (${fmt(farm.area, ar, 2)} فدان)؟", "How many varieties?"), style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(1, 2, 3).forEach { cnt ->
-                            FilterChip(
-                                selected = varietyCount == cnt,
-                                onClick = { varietyCount = cnt; prefs().edit().putInt("plant_vcount_$id", cnt).apply() },
-                                label = { Text(tr("$cnt صنف", "$cnt")) }
+                        plantingWizard.varieties.forEachIndexed { index, variety ->
+                            val areas = plantingWizard.varietyAreas.takeIf {
+                                it.size == plantingWizard.varieties.size
+                            } ?: PlantingWizardLogic.allocateArea(
+                                plantingWizard.areaFeddan ?: farm.area,
+                                plantingWizard.varieties.size
+                            )
+                            Text(
+                                "${index + 1}. $variety — ${fmt(areas[index], ar, 2)} ${tr("فدان", "feddan")}",
+                                style = MaterialTheme.typography.labelMedium
                             )
                         }
                     }
+                    Text(
+                        tr(
+                            "توزيع المساحة حسابي فقط. بيانات المسافات الحالية غير موثقة رسمياً، لذلك لا نقدّر عدد الشتلات.",
+                            "Area shares are arithmetic only. Existing spacing data is not officially verified, so seedling counts are not estimated."
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Button(
-                        enabled = !plantBusy,
+                        onClick = { showPlantingWizard = true },
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        onClick = {
-                            plantBusy = true; plantErr = ""
-                            val prompt = "أنت مهندس زراعي مصري خبير. عايز أزرع $cAr من البداية على مساحة ${fmt(farm.area, false, 2)} فدان (أرض طينية ومياه نيل). " +
-                                "عدد الأصناف المطلوبة: $varietyCount صنف. " +
-                                "اكتب خطة تأسيس شاملة ومرتبة وواضحة للمبتدئ."
-                            scope.launch {
-                                val res = AiRouter.askText(ctx, prompt)
-                                plantBusy = false
-                                if (res.ok) {
-                                    plantPlanText = res.text
-                                    save("plant_plan_$id", res.text)
-                                    AgroBrain.recordAiConsultation(ctx, cAr, "خطة تأسيس وزراعة ${fmt(farm.area, false, 2)} فدان", res.text, res.providerUsed)
-                                } else {
-                                    val offline = AgroBrain.findOfflineAdvice(ctx, cAr, "تأسيس زراعة ${fmt(farm.area, false, 2)} فدان", ar)
-                                    if (offline != null) plantPlanText = offline else plantErr = res.error
-                                }
-                            }
-                        }
-                    ) { Text(if (plantBusy) tr("جارٍ إعداد خطة المهندس...", "Generating plan...") else tr("\u2728 اعملّي خطة تأسيس كاملة بالـ AI", "\u2728 Generate Planting Plan (AI)")) }
-                    if (plantErr.isNotBlank()) Text(plantErr, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
-                    if (plantPlanText.isNotBlank()) {
-                        HorizontalDivider()
-                        Text(plantPlanText, style = MaterialTheme.typography.bodySmall)
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(
+                            if (plantingWizard.progress.isEmpty()) tr("ابدأ مرشد الزراعة", "Start planting wizard")
+                            else tr("استكمل / عدّل المرشد", "Resume / edit wizard")
+                        )
                     }
                 }
             }
             return
         }
 
-        alerts.take(2).forEach { a ->
+        officialOutbreaks.take(2).forEach { alert ->
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = Color(0xFFD97706).copy(alpha = 0.14f),
@@ -5297,95 +5669,100 @@ class MainActivity : ComponentActivity() {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("\u26a0\ufe0f " + tr("تنبيه وقائي منتشر الفترة دي: ${a.title}", "Preventive Alert: ${a.title}"), fontWeight = FontWeight.Bold, color = Color(0xFFD97706), style = MaterialTheme.typography.bodySmall)
-                    if (a.description.isNotBlank()) Text(a.description, style = MaterialTheme.typography.labelSmall)
-                    Text(tr("الوقاية المقترحة: ${a.prevention}", "Prevention: ${a.prevention}"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "\u26a0\ufe0f " + tr(
+                            "تنبيه موثق من مصدر رسمي: ${alert.proposedValue.ifBlank { alert.reason }}",
+                            "Officially sourced alert: ${alert.proposedValue.ifBlank { alert.reason }}"
+                        ),
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFD97706),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    alert.sources.forEach { source ->
+                        Text(
+                            "${source.sourceName} • ${source.publicationDate}: ${source.summary}",
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                 }
             }
         }
 
-        pendingTreatmentProposals.forEach { proposal ->
-            val entryIndex = annualPlan.indexOfFirst { entry ->
-                entry.optInt("month") == proposal.month &&
-                    (entry.optString("en").equals(proposal.entryKey, ignoreCase = true) ||
-                        entry.optString("ar").equals(proposal.entryKey, ignoreCase = true))
-            }
+        pendingFarmUpdates.filter { it.kind != "outbreak" }.forEach { update ->
             OutlinedCard(
                 modifier = Modifier.fillMaxWidth(),
-                border = BorderStroke(1.dp, Color(0xFFD97706).copy(alpha = 0.6f))
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
             ) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text(
-                        tr("مقترح علاج جديد — راجعه قبل التغيير", "Treatment proposal — review before changing"),
+                        when (update.kind) {
+                            "treatment" -> tr("تحديث علاج من مصدر رسمي", "Official treatment update")
+                            "withdrawal" -> tr("سحب / إيقاف منتج — راجع المصدر", "Product withdrawal — check source")
+                            else -> tr("تحديث إرشادي من مصدر رسمي", "Official guidance update")
+                        },
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFFD97706),
-                        style = MaterialTheme.typography.bodyMedium
+                        color = if (update.kind == "withdrawal") MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.primary
                     )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(
-                            Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(tr("العلاج الحالي", "Current treatment"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
-                            Text(proposal.currentTreatment, style = MaterialTheme.typography.bodySmall)
-                        }
-                        Column(
-                            Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)).padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(tr("العلاج المقترح", "Proposed treatment"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
-                            Text(proposal.proposedTreatment, style = MaterialTheme.typography.bodySmall)
-                        }
+                    if (update.currentValue.isNotBlank()) {
+                        Text(tr("الحالي: ${update.currentValue}", "Current: ${update.currentValue}"), style = MaterialTheme.typography.bodySmall)
                     }
-                    Text(tr("السبب: ${proposal.reason}", "Reason: ${proposal.reason}"), style = MaterialTheme.typography.bodySmall)
+                    if (update.proposedValue.isNotBlank()) {
+                        Text(tr("المقترح: ${update.proposedValue}", "Proposed: ${update.proposedValue}"), style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (update.reason.isNotBlank()) Text(update.reason, style = MaterialTheme.typography.bodySmall)
+                    update.sources.forEach { source ->
+                        Text(
+                            "${source.sourceName} • ${source.publicationDate}: ${source.summary}",
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                        TextButton(
+                            onClick = {
+                                if (OfficialSourceRegistry.isAllowedHttpsUrl(source.url)) {
+                                    try {
+                                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(source.url)))
+                                    } catch (e: Exception) {
+                                        treatmentProposalError = tr(
+                                            "تعذر فتح المصدر: ${e.localizedMessage ?: e.javaClass.simpleName}",
+                                            "Could not open source: ${e.localizedMessage ?: e.javaClass.simpleName}"
+                                        )
+                                    }
+                                } else treatmentProposalError = tr("رابط المصدر غير موثوق.", "The source URL is not trusted.")
+                            }
+                        ) { Text(tr("فتح المصدر الرسمي", "Open official source")) }
+                    }
                     Text(
-                        tr("لا تعتمد أي مبيد قبل مراجعة ملصق المنتج وفترة الأمان ومهندس زراعي.", "Check the product label, pre-harvest interval, and an agronomist before using any pesticide."),
+                        tr("لا يتغير أي علاج تلقائياً. راجع المصدر والملصق وفترة الأمان مع مهندس زراعي.", "No treatment changes automatically. Review the source, label, and PHI with an agronomist."),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (entryIndex < 0) {
-                        Text(
-                            tr("لم تعد المهمة المطابقة موجودة في الخطة؛ لن يُطبّق المقترح تلقائياً.", "The matching task is no longer in this plan; this proposal cannot be applied automatically."),
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            enabled = entryIndex >= 0,
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (update.kind == "treatment") {
+                            Button(
+                                onClick = { officialUpdateToConfirm = update.id },
+                                modifier = Modifier.weight(1f)
+                            ) { Text(tr("مراجعة واعتماد", "Review and apply")) }
+                        }
+                        TextButton(
                             onClick = {
-                                val current = annualPlan[entryIndex].optString("activeIngredient").trim()
-                                if (!current.equals(proposal.currentTreatment, ignoreCase = true)) {
-                                    treatmentProposalError = tr(
-                                        "تغيّر العلاج الحالي منذ إنشاء المقترح؛ راجع الخطة قبل اعتماده.",
-                                        "The current treatment changed after this proposal; review the plan before applying it."
-                                    )
-                                } else {
-                                    val updated = annualPlan.mapIndexed { index, entry ->
-                                        if (index == entryIndex) JSONObject(entry.toString()).put("activeIngredient", proposal.proposedTreatment)
-                                        else entry
-                                    }
-                                    saveCropPlan(id, updated)
-                                    TreatmentProposalStore.mark(ctx, proposal.id, "approved")
-                                    planRevision++
-                                    treatmentProposalRevision++
-                                    treatmentProposalError = ""
-                                    onBrainUpdated()
-                                }
+                                FarmUpdateStore.decide(ctx, update.id, "dismissed")
+                                officialUpdateRevision++
                             },
                             modifier = Modifier.weight(1f)
-                        ) { Text(tr("اعتماد التبديل", "Approve change")) }
-                        OutlinedButton(
-                            onClick = {
-                                TreatmentProposalStore.mark(ctx, proposal.id, "kept")
-                                treatmentProposalRevision++
-                                treatmentProposalError = ""
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) { Text(tr("الإبقاء على الحالي", "Keep current")) }
+                        ) { Text(tr("إخفاء", "Dismiss")) }
                     }
+                }
+            }
+        }
+        farmUpdates.filter { it.status == "applied" }.forEach { update ->
+            OutlinedCard(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(tr("تحديث موثق مطبّق", "Sourced update applied"), fontWeight = FontWeight.SemiBold)
+                    TextButton(onClick = { rollbackUpdateToConfirm = update.id }) { Text(tr("تراجع", "Undo")) }
                 }
             }
         }
@@ -5417,14 +5794,16 @@ class MainActivity : ComponentActivity() {
                         adviceBusy = true; adviceErr = ""
                         val temp = prefs().getString("w_temp", "") ?: ""
                         val wind = prefs().getString("w_wind", "") ?: ""
-                        val alertTitles = alerts.take(3).joinToString("، ") { it.title }
-                        val recentLearned = AgroBrain.searchLocal(ctx, "$cAr $newSymptom", 2)
-                            .joinToString("؛ ") { "${it.disease}: ${it.treatment.take(70)}" }
+                        val alertTitles = officialOutbreaks.take(3).joinToString("، ") {
+                            it.proposedValue.ifBlank { it.reason }
+                        }
+                        val recentLearned = FarmLearningStore.promptContext(ctx, id)
                         val prompt = "أنت خبير زراعي مصري. المحصول: $cAr. الشهر: $month. الجو الآن: حرارة ${temp}°C ورياح ${wind} كم/س. " +
                             (if (newSymptom.isNotBlank()) "عرض جديد لاحظته: $newSymptom. " else "") +
                             (if (alertTitles.isNotBlank()) "تنبيهات شائعة: $alertTitles. " else "") +
-                            (if (recentLearned.isNotBlank()) "خبرة سابقة: $recentLearned. " else "") +
-                            "اقترح بإيجاز (3–4 سطور): أنسب رشة وقائية/علاجية الآن وأحدث بديل معروف، أنسب توقيت في اليوم، وأهم تحذير."
+                            (if (recentLearned.isNotBlank()) "نتائج متابعة سابقة مؤكدة لهذه الأرض: $recentLearned. " else "") +
+                            "أعد JSON فقط بالمفاتيح issue وaction وtiming وwarning. " +
+                            "اذكر فحصاً ميدانياً أو إجراءً غير كيميائي آمناً فقط. لا تسمِّ مبيداً أو دواءً أو مادة فعالة ولا تذكر جرعة أو فترة أمان."
                         scope.launch {
                             val res = AiRouter.askText(ctx, prompt)
                             adviceBusy = false
@@ -5447,7 +5826,7 @@ class MainActivity : ComponentActivity() {
                     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(tr("آخر توصية (${AgroBrain.formatTime(ts)}):", "Last advice:"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                            Text(txt, style = MaterialTheme.typography.bodySmall)
+                            StructuredSprayAdvice(txt, ar)
                         }
                     }
                 }

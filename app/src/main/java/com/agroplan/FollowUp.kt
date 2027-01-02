@@ -13,8 +13,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 const val ACTION_FOLLOW_DONE = "com.agroplan.ACTION_FOLLOW_DONE"
@@ -36,7 +34,21 @@ fun scheduleFollowUp(ctx: Context, t: JSONObject) {
     val plotId = PlotStore.activePlotId(ctx)
     val uniqueName = if (plotId.isNullOrBlank()) id else "${plotId}_$id"
     val delayDays = t.optLong("followUpDays", 7L).coerceAtLeast(1L)
-    ctx.prefs().edit().putString("follow_status_$id", "pending").apply()
+    val metadata = JSONObject(ctx.prefs().getString("follow_meta_v1", "{}") ?: "{}")
+        .put(
+            id,
+            JSONObject()
+                .put("cropId", t.optString("cropId"))
+                .put("month", t.optInt("month"))
+                .put("title", t.optString(ctx.lang()))
+                .put("body", t.optString(ctx.lang()))
+                .put("createdAt", System.currentTimeMillis())
+                .put("read", false)
+        )
+    ctx.prefs().edit()
+        .putString("follow_status_$id", "pending")
+        .putString("follow_meta_v1", metadata.toString())
+        .apply()
     val work = PeriodicWorkRequestBuilder<FollowUpWorker>(1, TimeUnit.DAYS)
         .setInitialDelay(delayDays, TimeUnit.DAYS)
         .addTag("plot_$plotId")
@@ -46,6 +58,7 @@ fun scheduleFollowUp(ctx: Context, t: JSONObject) {
                 "plotId" to plotId,
                 "ar" to t.optString("ar"),
                 "en" to t.optString("en"),
+                "cropId" to t.optString("cropId"),
                 "repeat" to true
             )
         )
@@ -181,11 +194,34 @@ fun sendSevereWeatherNotification(ctx: Context, id: String, title: String, body:
     manager.createNotificationChannel(
         NotificationChannel("weather_alerts", ctx.getString(R.string.app), NotificationManager.IMPORTANCE_HIGH)
     )
+    val weatherRows = JSONArray(ctx.prefs().getString("weather_notices_v1", "[]") ?: "[]")
+    weatherRows.put(
+        JSONObject()
+            .put("id", id)
+            .put("title", title)
+            .put("body", body)
+            .put("createdAt", System.currentTimeMillis())
+            .put("read", false)
+    )
+    while (weatherRows.length() > 30) weatherRows.remove(0)
+    ctx.prefs().edit().putString("weather_notices_v1", weatherRows.toString()).apply()
+    val plotId = PlotStore.activePlotId(ctx).orEmpty()
+    val openPending = PendingIntent.getActivity(
+        ctx,
+        "$plotId|weather|$id".hashCode(),
+        Intent(ctx, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra("route", "weather")
+            .putExtra("plotId", plotId)
+            .putExtra("noticeId", id),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
     val notification = NotificationCompat.Builder(ctx, "weather_alerts")
         .setSmallIcon(android.R.drawable.ic_dialog_alert)
         .setContentTitle(title)
         .setContentText(body)
         .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        .setContentIntent(openPending)
         .setAutoCancel(true)
         .build()
     manager.notify(alertKey.hashCode(), notification)
@@ -193,6 +229,10 @@ fun sendSevereWeatherNotification(ctx: Context, id: String, title: String, body:
 }
 
 fun sendDiseaseAlertNotification(ctx: Context, alert: OutbreakAlert) {
+    if (alert.source != "official" || alert.plotId != PlotStore.activePlotId(ctx) ||
+        alert.sources.isEmpty() ||
+        alert.sources.any { it.status != KnowledgeVerification.OFFICIAL_VERIFIED }
+    ) return
     if (!ctx.prefs().getBoolean("notifications_enabled", true)) return
     if (Build.VERSION.SDK_INT >= 33 &&
         ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -228,15 +268,65 @@ fun sendDiseaseAlertNotification(ctx: Context, alert: OutbreakAlert) {
             append("\n${if (ctx.lang() == "ar") "الوقاية" else "Prevention"}: ${alert.prevention}")
         }
     }
+    val openPending = PendingIntent.getActivity(
+        ctx,
+        "${alert.plotId}|${alert.id}".hashCode(),
+        Intent(ctx, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra("route", "outbreak")
+            .putExtra("plotId", alert.plotId)
+            .putExtra("cropId", alert.crop)
+            .putExtra("alertId", alert.id),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
     val notification = NotificationCompat.Builder(localized, channelId)
         .setSmallIcon(android.R.drawable.ic_dialog_alert)
         .setContentTitle("${alert.crop} — ${alert.title}")
         .setContentText(body)
         .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        .setContentIntent(openPending)
         .setAutoCancel(true)
         .build()
     manager.notify(alertKey.hashCode(), notification)
     ctx.prefs().edit().putString(alertKey, today).apply()
+}
+
+fun sendOfficialUpdateNotification(ctx: Context, update: FarmUpdate) {
+    if (!ctx.prefs().getBoolean("notifications_enabled", true)) return
+    if (Build.VERSION.SDK_INT >= 33 &&
+        ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    ) return
+    val manager = ctx.getSystemService(NotificationManager::class.java) ?: return
+    val channelId = "official_updates"
+    manager.createNotificationChannel(
+        NotificationChannel(channelId, ctx.getString(R.string.app), NotificationManager.IMPORTANCE_DEFAULT)
+    )
+    val title = if (ctx.lang() == "ar") "تحديث رسمي جديد: ${update.cropName.ifBlank { update.cropId }}"
+    else "Official update: ${update.cropName.ifBlank { update.cropId }}"
+    val body = update.reason.ifBlank { update.proposedValue }
+    val route = if (update.kind == "outbreak") "outbreak" else "official_update"
+    val openPending = PendingIntent.getActivity(
+        ctx,
+        "${update.plotId}|${update.id}".hashCode(),
+        Intent(ctx, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra("route", route)
+            .putExtra("plotId", update.plotId)
+            .putExtra("cropId", update.cropId)
+            .putExtra("updateId", update.id),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+    manager.notify(
+        "${update.plotId}|${update.id}".hashCode(),
+        NotificationCompat.Builder(ctx, channelId)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(openPending)
+            .setAutoCancel(true)
+            .build()
+    )
 }
 
 class PlanReviewWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
@@ -246,91 +336,18 @@ class PlanReviewWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker
         else PlotStore.inPlot(applicationContext, plotId) ?: return Result.success()
         return try {
             val now = System.currentTimeMillis()
-            val hasKey = AiRouter.getKey(ctx, "gemini").isNotBlank() ||
-                AiRouter.getKey(ctx, "openrouter").isNotBlank()
-            if (hasKey) {
-                val customPlans = ctx.prefs().getString("custom_crops_v1", "[]") ?: "[]"
-                val cropNames = buildList {
-                    JSONArray(customPlans).let { plans ->
-                        for (index in 0 until plans.length()) add(plans.getJSONObject(index).optString("ar"))
-                    }
-                }.filter { it.isNotBlank() }.distinct()
-                val existingTreatments = buildList {
-                    listOf(JSONArray(customPlans)).forEach { plans ->
-                        for (index in 0 until plans.length()) {
-                            val crop = plans.getJSONObject(index)
-                            val entries = ctx.prefs()
-                                .getString("crop_plan_override_${crop.optString("id")}", null)
-                                ?.let { JSONArray(it) } ?: crop.optJSONArray("plan") ?: continue
-                            for (entryIndex in 0 until entries.length()) {
-                                val entry = entries.optJSONObject(entryIndex) ?: continue
-                                val treatment = entry.optString("activeIngredient").trim()
-                                if (treatment.isNotBlank()) {
-                                    add(
-                                        "${crop.optString("id")}||${entry.optInt("month")}||" +
-                                            "${entry.optString("en")}||$treatment"
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }.take(60)
-                val month = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH) + 1
-                val prompt = "أنت مستشار وقاية نبات مصري. راجع مخاطر الشهر $month للمحاصيل والأشجار التالية: ${cropNames.joinToString("، ")}. " +
-                    "أضف فقط مخاطر مرض أو آفة شهرية جديدة ومحددة، مع إجراء وقائي آمن دون جرعات أو خلطات مبيدات. " +
-                    "راجع كذلك العلاجات الحالية التالية: ${existingTreatments.joinToString(" /// ")}. " +
-                    "لا تستبدل أي علاج ولا تقترح بديلاً أحدث إلا عند وجود سبب واضح ومعلومة موثوقة. لا تقترح اسماً تجارياً إلا إذا أمكن التحقق من أنه منتج أحدث ومسجل حالياً وملصقه متاح في مصر؛ اكتب المادة الفعالة ومصدر التحقق وتاريخه، وإلا فاكتب أنه لا يوجد بديل موثوق ولا تُنشئ TREAT. لا تخترع أسماء أو جرعات أو خلطات أو فترات أمان. " +
-                    "اكتب كل نتيجة كسطر مستقل: \n" +
-                    "ALERT||المحصول||الخطر الجديد||الإجراء الوقائي||سبب مختصر\n" +
-                    "TREAT||cropId||month||exact English task title||current treatment||proposed treatment||reason"
-                val result = AiRouter.askText(ctx, prompt)
-                if (result.ok) {
-                    backupCurrentPlans(ctx, customPlans, now)
-                    AgroBrain.parseAndSaveOutbreaksFromAi(ctx, result.text, month)
-                    val proposalsAdded = TreatmentProposalStore.parseAndSaveFromAi(ctx, result.text)
-                    ctx.prefs().edit()
-                        .putLong("plan_review_last_ts", now)
-                        .putInt("plan_review_proposals_added", proposalsAdded)
-                        .remove("plan_review_last_error")
-                        .apply()
-                } else {
-                    ctx.prefs().edit().putString("plan_review_last_error", result.error).apply()
-                }
-            }
+            val refresh = OfficialUpdateFetcher.refresh(ctx)
+            ctx.prefs().edit()
+                .putLong("plan_review_last_ts", now)
+                .putInt("plan_review_proposals_added", refresh.updatesAdded)
+                .putInt("plan_review_sources_checked", refresh.checkedSources)
+                .remove("plan_review_last_error")
+                .apply()
             scheduleNextReview(ctx)
             Result.success()
         } catch (e: Exception) {
             ctx.prefs().edit().putString("plan_review_last_error", e.localizedMessage ?: e.javaClass.simpleName).apply()
             Result.retry()
-        }
-    }
-
-    private fun backupCurrentPlans(ctx: Context, customPlans: String, timestamp: Long) {
-        val plotId = PlotStore.activePlotId(ctx) ?: "unassigned"
-        val directory = File(ctx.filesDir, "plan_backups/$plotId")
-        if (!directory.exists() && !directory.mkdirs()) throw IOException("Could not create plan backup directory")
-        val target = File(directory, "review_$timestamp.json")
-        val localPlanOverrides = JSONObject().apply {
-            ctx.prefs().all.forEach { (key, value) ->
-                if (key.startsWith("crop_plan_override_") || key.startsWith("crop_planting_steps_")) {
-                    put(key, value)
-                }
-            }
-        }
-        val snapshot = AiRouter.sanitizeExportJson(
-            ctx,
-            JSONObject()
-                .put("timestamp", timestamp)
-                .put("customPlans", JSONArray(customPlans))
-                .put("localPlanOverrides", localPlanOverrides)
-                .put("treatmentProposals", JSONArray(TreatmentProposalStore.exportJson(ctx)))
-                .put("learnedMemory", JSONObject(AgroBrain.exportJson(ctx)))
-        )
-        val temporary = File(directory, "${target.name}.tmp")
-        temporary.writeText(snapshot.toString())
-        if (!temporary.renameTo(target)) {
-            temporary.copyTo(target, overwrite = false)
-            if (!temporary.delete()) throw IOException("Could not remove temporary plan backup")
         }
     }
 
@@ -449,7 +466,11 @@ class FollowUpWorker(ctx: Context, p: WorkerParameters) : Worker(ctx, p) {
             applicationContext,
             notifId,
             Intent(applicationContext, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra("route", "follow_up")
+                .putExtra("plotId", plotId)
+                .putExtra("cropId", inputData.getString("cropId"))
+                .putExtra("itemId", id),
             flags
         )
         val donePi = PendingIntent.getBroadcast(

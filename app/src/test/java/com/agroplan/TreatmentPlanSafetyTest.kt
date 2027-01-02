@@ -61,6 +61,28 @@ class TreatmentPlanSafetyTest {
 
         val result = TreatmentPlanSafety.sanitizeUnreviewedEntry(reviewed)
 
-        assertEquals(reviewed.toString(), result.toString())
+        assertEquals("Reviewed ingredient", result.getString("activeIngredient"))
+        assertEquals(7, result.getInt("phiDays"))
+        assertEquals(KnowledgeVerification.PENDING_REVIEW.name, result.getString("verificationStatus"))
+        assertEquals("", result.getString("sourceUrl"))
+    }
+
+    @Test
+    fun preservesOfficialVerificationOnlyWhenAReportIsPresent() {
+        val report = JSONObject()
+            .put("status", KnowledgeVerification.OFFICIAL_VERIFIED.name)
+            .put("sourceId", "moa")
+        val verified = JSONObject()
+            .put("activeIngredient", "Officially sourced ingredient")
+            .put("verificationStatus", KnowledgeVerification.OFFICIAL_VERIFIED.name)
+            .put("sourceReports", org.json.JSONArray().put(report))
+
+        val result = TreatmentPlanSafety.sanitizeUnreviewedEntry(verified)
+
+        assertEquals(
+            KnowledgeVerification.OFFICIAL_VERIFIED.name,
+            result.getString("verificationStatus")
+        )
+        assertEquals("Officially sourced ingredient", result.getString("activeIngredient"))
     }
 }

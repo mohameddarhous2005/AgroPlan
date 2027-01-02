@@ -2,8 +2,19 @@
   {
     "crop": "مانجو",
     "cropEn": "Mango",
-    "aliases": ["mango", "مانجو"],
-    "keywords": ["سواد", "بقع سوداء", "زهور", "ثمار", "anthracnose", "black spots", "flowers"],
+    "aliases": [
+      "mango",
+      "مانجو"
+    ],
+    "keywords": [
+      "سواد",
+      "بقع سوداء",
+      "زهور",
+      "ثمار",
+      "anthracnose",
+      "black spots",
+      "flowers"
+    ],
     "disease": "الأنثراكنوز",
     "diseaseEn": "Anthracnose",
     "symptoms": "بقع داكنة على الأوراق والأزهار أو الثمار، وقد تجف أطراف الأزهار في الجو الرطب.",
@@ -11,13 +22,28 @@
     "treatment": "إزالة الأجزاء شديدة الإصابة، وتحسين تهوية قلب الشجرة، وتجنب ابتلال المجموع الخضري لفترات طويلة.",
     "treatmentEn": "Remove badly affected parts, improve canopy airflow, and avoid prolonged leaf wetness.",
     "sprayingNotes": "تأكد من التشخيص؛ لا ترش أثناء نشاط النحل أو وقت الحر، واستخدم فقط منتجاً مسجلاً للمانجو حسب الملصق وفترة الأمان.",
-    "sprayingNotesEn": "Confirm the diagnosis; avoid spraying during bee activity or heat, and use only a mango-registered product according to its label and PHI."
+    "sprayingNotesEn": "Confirm the diagnosis; avoid spraying during bee activity or heat, and use only a mango-registered product according to its label and PHI.",
+    "sourceName": "AgroPlan local disease reference; source pending review",
+    "sourceUrl": "",
+    "publicationDate": "",
+    "lastVerifiedDate": "",
+    "verificationStatus": "PENDING_REVIEW"
   },
   {
     "crop": "مانجو",
     "cropEn": "Mango",
-    "aliases": ["mango", "مانجو"],
-    "keywords": ["بياض دقيقي", "طبقة بيضاء", "زهرة", "powdery mildew", "white coating", "blossom"],
+    "aliases": [
+      "mango",
+      "مانجو"
+    ],
+    "keywords": [
+      "بياض دقيقي",
+      "طبقة بيضاء",
+      "زهرة",
+      "powdery mildew",
+      "white coating",
+      "blossom"
+    ],
     "disease": "البياض الدقيقي",
     "diseaseEn": "Powdery mildew",
     "symptoms": "طبقة بيضاء مسحوقية على النموات الحديثة أو الشماريخ الزهرية، وقد يصاحبها تشوه أو جفاف.",
@@ -25,13 +51,33 @@
     "treatment": "تقليل تزاحم الأفرع وإزالة الأجزاء المصابة بشدة ومراقبة انتشار الأعراض على النموات الجديدة.",
     "treatmentEn": "Reduce canopy congestion, remove severely affected parts, and monitor new growth.",
     "sprayingNotes": "لا تخلط مستحضرات من نفسك؛ راجع توافقها وملصق الاستخدام على المانجو وفترة الأمان.",
-    "sprayingNotesEn": "Do not improvise tank mixes; check compatibility, mango label directions, and the pre-harvest interval."
+    "sprayingNotesEn": "Do not improvise tank mixes; check compatibility, mango label directions, and the pre-harvest interval.",
+    "sourceName": "AgroPlan local disease reference; source pending review",
+    "sourceUrl": "",
+    "publicationDate": "",
+    "lastVerifiedDate": "",
+    "verificationStatus": "PENDING_REVIEW"
   },
   {
     "crop": "موالح",
     "cropEn": "Citrus",
-    "aliases": ["orange", "mandarin", "برتقال", "يوسفي", "موالح", "ليمون", "citrus"],
-    "keywords": ["صانعة الأنفاق", "أنفاق", "التفاف الورق", "leaf miner", "mines", "curled leaves"],
+    "aliases": [
+      "orange",
+      "mandarin",
+      "برتقال",
+      "يوسفي",
+      "موالح",
+      "ليمون",
+      "citrus"
+    ],
+    "keywords": [
+      "صانعة الأنفاق",
+      "أنفاق",
+      "التفاف الورق",
+      "leaf miner",
+      "mines",
+      "curled leaves"
+    ],
     "disease": "صانعة أنفاق أوراق الموالح",
     "diseaseEn": "Citrus leafminer",
     "symptoms": "أنفاق رفيعة متعرجة داخل الأوراق الحديثة مع التفافها أو تجعدها.",
@@ -39,13 +85,35 @@
     "treatment": "حافظ على النموات الحديثة متوازنة، وأزل السرطانات غير الضرورية، وتابع الإصابات على النموات الجديدة.",
     "treatmentEn": "Maintain balanced flush growth, remove unnecessary suckers, and monitor young flush.",
     "sprayingNotes": "وجّه أي معاملة للنموات الحديثة فقط عند الحاجة وبعد تأكيد الآفة؛ اتبع ملصق الموالح واحمِ الأعداء الحيوية.",
-    "sprayingNotesEn": "If treatment is needed, target young flush after confirming the pest; follow the citrus label and protect beneficial insects."
+    "sprayingNotesEn": "If treatment is needed, target young flush after confirming the pest; follow the citrus label and protect beneficial insects.",
+    "sourceName": "AgroPlan local disease reference; source pending review",
+    "sourceUrl": "",
+    "publicationDate": "",
+    "lastVerifiedDate": "",
+    "verificationStatus": "PENDING_REVIEW"
   },
   {
     "crop": "موالح",
     "cropEn": "Citrus",
-    "aliases": ["orange", "mandarin", "برتقال", "يوسفي", "موالح", "ليمون", "citrus"],
-    "keywords": ["تصمغ", "اصفرار", "ذبول", "تعفن جذور", "gummosis", "root rot", "yellowing", "wilting"],
+    "aliases": [
+      "orange",
+      "mandarin",
+      "برتقال",
+      "يوسفي",
+      "موالح",
+      "ليمون",
+      "citrus"
+    ],
+    "keywords": [
+      "تصمغ",
+      "اصفرار",
+      "ذبول",
+      "تعفن جذور",
+      "gummosis",
+      "root rot",
+      "yellowing",
+      "wilting"
+    ],
     "disease": "اشتباه أعفان الجذور أو التصمغ",
     "diseaseEn": "Suspected citrus root rot or gummosis",
     "symptoms": "اصفرار وضعف عام أو تصمغ عند قاعدة الساق، وقد يرتبط ذلك بسوء الصرف أو زيادة ماء الري.",
@@ -53,13 +121,29 @@
     "treatment": "افحص طوق الشجرة والجذور والصرف، وتجنب ملامسة ماء الري للجذع أو استمرار التغريق.",
     "treatmentEn": "Inspect the crown, roots, and drainage; avoid trunk wetting and prolonged waterlogging.",
     "sprayingNotes": "هذه أعراض لها أسباب متعددة؛ لا تستخدم مبيداً قبل التشخيص الحقلي، واستشر مهندساً زراعياً.",
-    "sprayingNotesEn": "These symptoms have multiple causes; do not apply pesticides before field diagnosis and consult an agronomist."
+    "sprayingNotesEn": "These symptoms have multiple causes; do not apply pesticides before field diagnosis and consult an agronomist.",
+    "sourceName": "AgroPlan local disease reference; source pending review",
+    "sourceUrl": "",
+    "publicationDate": "",
+    "lastVerifiedDate": "",
+    "verificationStatus": "PENDING_REVIEW"
   },
   {
     "crop": "موز",
     "cropEn": "Banana",
-    "aliases": ["banana", "موز"],
-    "keywords": ["تبقع", "خطوط بنية", "اصفرار الأوراق", "سيغاتوكا", "leaf spot", "sigatoka", "brown streaks"],
+    "aliases": [
+      "banana",
+      "موز"
+    ],
+    "keywords": [
+      "تبقع",
+      "خطوط بنية",
+      "اصفرار الأوراق",
+      "سيغاتوكا",
+      "leaf spot",
+      "sigatoka",
+      "brown streaks"
+    ],
     "disease": "تبقعات أوراق الموز (اشتباه سيغاتوكا)",
     "diseaseEn": "Banana leaf spot (possible Sigatoka)",
     "symptoms": "خطوط أو بقع بنية داكنة على الأوراق القديمة تتسع وقد تسبب اصفرارها وجفافها.",
@@ -67,13 +151,27 @@
     "treatment": "أزل الأوراق شديدة الإصابة بطريقة سليمة، وحسّن التهوية، وتجنب الري بالرش فوق الأوراق.",
     "treatmentEn": "Remove severely affected leaves hygienically, improve airflow, and avoid overhead irrigation.",
     "sprayingNotes": "لا تكرر مبيداً فطرياً دون متابعة أو توصية محلية؛ التزم بملصق الموز وفترة إعادة الدخول والأمان.",
-    "sprayingNotesEn": "Do not repeat fungicides without monitoring or local advice; follow banana label, re-entry, and PHI instructions."
+    "sprayingNotesEn": "Do not repeat fungicides without monitoring or local advice; follow banana label, re-entry, and PHI instructions.",
+    "sourceName": "AgroPlan local disease reference; source pending review",
+    "sourceUrl": "",
+    "publicationDate": "",
+    "lastVerifiedDate": "",
+    "verificationStatus": "PENDING_REVIEW"
   },
   {
     "crop": "عنب",
     "cropEn": "Grape",
-    "aliases": ["grape", "عنب"],
-    "keywords": ["بياض دقيقي", "طبقة بيضاء", "ثمار", "powdery mildew", "white powder"],
+    "aliases": [
+      "grape",
+      "عنب"
+    ],
+    "keywords": [
+      "بياض دقيقي",
+      "طبقة بيضاء",
+      "ثمار",
+      "powdery mildew",
+      "white powder"
+    ],
     "disease": "البياض الدقيقي",
     "diseaseEn": "Powdery mildew",
     "symptoms": "نمو أبيض مسحوقي على الأوراق أو العناقيد، وقد تتشقق الحبات المصابة.",
@@ -81,13 +179,29 @@
     "treatment": "حسّن التهوية بترشيد النمو الخضري، وأزل الأجزاء شديدة الإصابة، وتابع العناقيد بانتظام.",
     "treatmentEn": "Improve airflow by managing excess canopy growth, remove severely affected parts, and inspect clusters regularly.",
     "sprayingNotes": "استخدم فقط مستحضراً مسجلاً للعنب وبحسب المرحلة والملصق؛ تجنب الرش وقت الحر.",
-    "sprayingNotesEn": "Use only a grape-registered product suitable for the crop stage and label; avoid heat."
+    "sprayingNotesEn": "Use only a grape-registered product suitable for the crop stage and label; avoid heat.",
+    "sourceName": "AgroPlan local disease reference; source pending review",
+    "sourceUrl": "",
+    "publicationDate": "",
+    "lastVerifiedDate": "",
+    "verificationStatus": "PENDING_REVIEW"
   },
   {
     "crop": "جوافة",
     "cropEn": "Guava",
-    "aliases": ["guava", "جوافة"],
-    "keywords": ["ثقوب", "يرقات", "تعفن الثمار", "ذبابة الفاكهة", "fruit fly", "maggots", "fruit rot"],
+    "aliases": [
+      "guava",
+      "جوافة"
+    ],
+    "keywords": [
+      "ثقوب",
+      "يرقات",
+      "تعفن الثمار",
+      "ذبابة الفاكهة",
+      "fruit fly",
+      "maggots",
+      "fruit rot"
+    ],
     "disease": "اشتباه ذبابة الفاكهة",
     "diseaseEn": "Suspected fruit fly",
     "symptoms": "وخزات أو ليونة وتعفن بالثمار، وقد توجد يرقات داخل الثمرة.",
@@ -95,13 +209,31 @@
     "treatment": "اجمع الثمار المصابة والمتساقطة وتخلص منها بعيداً عن البستان، واستخدم المصائد للمراقبة.",
     "treatmentEn": "Collect and safely dispose of infested and fallen fruit; use traps for monitoring.",
     "sprayingNotes": "تجنب الرش العشوائي أثناء الإثمار؛ التزم بفترة الأمان واحمِ الملقحات والكائنات النافعة.",
-    "sprayingNotesEn": "Avoid indiscriminate spraying during fruiting; observe PHI and protect pollinators and beneficial organisms."
+    "sprayingNotesEn": "Avoid indiscriminate spraying during fruiting; observe PHI and protect pollinators and beneficial organisms.",
+    "sourceName": "AgroPlan local disease reference; source pending review",
+    "sourceUrl": "",
+    "publicationDate": "",
+    "lastVerifiedDate": "",
+    "verificationStatus": "PENDING_REVIEW"
   },
   {
     "crop": "نخيل",
     "cropEn": "Date palm",
-    "aliases": ["date palm", "نخيل", "بلح"],
-    "keywords": ["سوسة النخيل", "ثقوب", "نشارة", "إفرازات", "red palm weevil", "holes", "frass", "oozing"],
+    "aliases": [
+      "date palm",
+      "نخيل",
+      "بلح"
+    ],
+    "keywords": [
+      "سوسة النخيل",
+      "ثقوب",
+      "نشارة",
+      "إفرازات",
+      "red palm weevil",
+      "holes",
+      "frass",
+      "oozing"
+    ],
     "disease": "اشتباه سوسة النخيل الحمراء",
     "diseaseEn": "Suspected red palm weevil",
     "symptoms": "ثقوب أو نشارة ليفية وإفرازات قرب الجذع أو قواعد الكرب، وقد يصدر صوت عند الطرق.",
@@ -109,13 +241,28 @@
     "treatment": "اعزل النخلة المشتبه بها واطلب فحصاً عاجلاً من مختص أو الجهة الزراعية؛ لا تؤخر الإبلاغ.",
     "treatmentEn": "Isolate the suspect palm and request prompt inspection by a specialist or local plant-health authority.",
     "sprayingNotes": "لا تحقن أو ترش مبيدات بنفسك؛ المكافحة تتطلب تشخيصاً وإجراءً متخصصاً معتمداً.",
-    "sprayingNotesEn": "Do not inject or spray pesticides yourself; management requires specialist diagnosis and approved procedures."
+    "sprayingNotesEn": "Do not inject or spray pesticides yourself; management requires specialist diagnosis and approved procedures.",
+    "sourceName": "AgroPlan local disease reference; source pending review",
+    "sourceUrl": "",
+    "publicationDate": "",
+    "lastVerifiedDate": "",
+    "verificationStatus": "PENDING_REVIEW"
   },
   {
     "crop": "زيتون",
     "cropEn": "Olive",
-    "aliases": ["olive", "زيتون"],
-    "keywords": ["عين الطاووس", "دوائر", "بقع دائرية", "تبقع الأوراق", "peacock spot", "circular spots"],
+    "aliases": [
+      "olive",
+      "زيتون"
+    ],
+    "keywords": [
+      "عين الطاووس",
+      "دوائر",
+      "بقع دائرية",
+      "تبقع الأوراق",
+      "peacock spot",
+      "circular spots"
+    ],
     "disease": "عين الطاووس (تبقع أوراق الزيتون)",
     "diseaseEn": "Olive peacock spot",
     "symptoms": "بقع دائرية داكنة ذات حلقات متداخلة على الأوراق، وقد يتبعها اصفرار أو تساقط.",
@@ -123,13 +270,28 @@
     "treatment": "قلل تزاحم الأفرع، وتخلص من الأوراق المتساقطة المصابة، وتجنب استمرار البلل على الأوراق.",
     "treatmentEn": "Reduce canopy congestion, remove infected fallen leaves, and limit prolonged leaf wetness.",
     "sprayingNotes": "حدد المرض قبل أي معاملة، واستخدم منتجاً مسجلاً للزيتون فقط مع مراعاة فترة الأمان.",
-    "sprayingNotesEn": "Confirm the disease before treatment; use only an olive-registered product and observe PHI."
+    "sprayingNotesEn": "Confirm the disease before treatment; use only an olive-registered product and observe PHI.",
+    "sourceName": "AgroPlan local disease reference; source pending review",
+    "sourceUrl": "",
+    "publicationDate": "",
+    "lastVerifiedDate": "",
+    "verificationStatus": "PENDING_REVIEW"
   },
   {
     "crop": "رمان",
     "cropEn": "Pomegranate",
-    "aliases": ["pomegranate", "رمان"],
-    "keywords": ["تشقق", "ثمار مشققة", "تعفن", "cracking", "split fruit", "fruit rot"],
+    "aliases": [
+      "pomegranate",
+      "رمان"
+    ],
+    "keywords": [
+      "تشقق",
+      "ثمار مشققة",
+      "تعفن",
+      "cracking",
+      "split fruit",
+      "fruit rot"
+    ],
     "disease": "تشقق ثمار الرمان (اضطراب مرتبط بالماء)",
     "diseaseEn": "Pomegranate fruit cracking (water-related disorder)",
     "symptoms": "انشقاق القشرة قرب النضج، خاصة بعد تذبذب رطوبة التربة أو الري.",
@@ -137,13 +299,29 @@
     "treatment": "حافظ على انتظام الري والصرف، واجمع الثمار الناضجة دون تأخير، واستبعد الثمار المتشققة.",
     "treatmentEn": "Maintain even irrigation and drainage, harvest ripe fruit promptly, and remove split fruit.",
     "sprayingNotes": "التشقق ليس بالضرورة مرضاً فطرياً؛ لا ترش مبيداً دون ظهور إصابة مشخصة.",
-    "sprayingNotesEn": "Cracking is not necessarily fungal; do not spray unless a specific infection is diagnosed."
+    "sprayingNotesEn": "Cracking is not necessarily fungal; do not spray unless a specific infection is diagnosed.",
+    "sourceName": "AgroPlan local disease reference; source pending review",
+    "sourceUrl": "",
+    "publicationDate": "",
+    "lastVerifiedDate": "",
+    "verificationStatus": "PENDING_REVIEW"
   },
   {
     "crop": "طماطم",
     "cropEn": "Tomato",
-    "aliases": ["tomato", "طماطم", "بندورة"],
-    "keywords": ["بقع بنية", "حلقات", "لفحة مبكرة", "early blight", "brown spots", "concentric rings"],
+    "aliases": [
+      "tomato",
+      "طماطم",
+      "بندورة"
+    ],
+    "keywords": [
+      "بقع بنية",
+      "حلقات",
+      "لفحة مبكرة",
+      "early blight",
+      "brown spots",
+      "concentric rings"
+    ],
     "disease": "الندوة المبكرة",
     "diseaseEn": "Early blight",
     "symptoms": "بقع بنية غالباً بحلقات متداخلة على الأوراق القديمة، وقد تصفر الأوراق حولها.",
@@ -151,13 +329,29 @@
     "treatment": "أزل الأوراق المصابة بشدة، وحافظ على توازن الري والتسميد، وتجنب ابتلال الأوراق ليلاً.",
     "treatmentEn": "Remove severely affected leaves, maintain balanced irrigation and nutrition, and avoid overnight leaf wetness.",
     "sprayingNotes": "استخدم فقط مبيداً مسجلاً للطماطم بعد تأكيد التشخيص واتبع الملصق وفترة ما قبل الحصاد.",
-    "sprayingNotesEn": "Use only a tomato-registered product after confirming diagnosis; follow the label and pre-harvest interval."
+    "sprayingNotesEn": "Use only a tomato-registered product after confirming diagnosis; follow the label and pre-harvest interval.",
+    "sourceName": "AgroPlan local disease reference; source pending review",
+    "sourceUrl": "",
+    "publicationDate": "",
+    "lastVerifiedDate": "",
+    "verificationStatus": "PENDING_REVIEW"
   },
   {
     "crop": "طماطم",
     "cropEn": "Tomato",
-    "aliases": ["tomato", "طماطم", "بندورة"],
-    "keywords": ["بقع مائية", "عفن أبيض", "لفحة متأخرة", "late blight", "water-soaked lesions", "white mold"],
+    "aliases": [
+      "tomato",
+      "طماطم",
+      "بندورة"
+    ],
+    "keywords": [
+      "بقع مائية",
+      "عفن أبيض",
+      "لفحة متأخرة",
+      "late blight",
+      "water-soaked lesions",
+      "white mold"
+    ],
     "disease": "اشتباه الندوة المتأخرة",
     "diseaseEn": "Suspected late blight",
     "symptoms": "بقع مائية سريعة الاتساع على الأوراق أو السيقان، وقد يظهر نمو أبيض في رطوبة عالية.",
@@ -165,13 +359,27 @@
     "treatment": "اعزل الشتلات المصابة بشدة، وحسّن التهوية والصرف، واطلب تأكيداً سريعاً لأن المرض قد ينتشر بسرعة.",
     "treatmentEn": "Remove severely affected plants, improve airflow and drainage, and seek prompt confirmation due to rapid spread.",
     "sprayingNotes": "لا تؤخر التشخيص؛ أي معاملة يجب أن تكون مسجلة للطماطم ومطابقة للملصق وفترة الأمان.",
-    "sprayingNotesEn": "Seek prompt diagnosis; any treatment must be tomato-registered and follow label and PHI."
+    "sprayingNotesEn": "Seek prompt diagnosis; any treatment must be tomato-registered and follow label and PHI.",
+    "sourceName": "AgroPlan local disease reference; source pending review",
+    "sourceUrl": "",
+    "publicationDate": "",
+    "lastVerifiedDate": "",
+    "verificationStatus": "PENDING_REVIEW"
   },
   {
     "crop": "بطاطس",
     "cropEn": "Potato",
-    "aliases": ["potato", "بطاطس"],
-    "keywords": ["بقع مائية", "لفحة متأخرة", "اصفرار", "late blight", "water-soaked lesions"],
+    "aliases": [
+      "potato",
+      "بطاطس"
+    ],
+    "keywords": [
+      "بقع مائية",
+      "لفحة متأخرة",
+      "اصفرار",
+      "late blight",
+      "water-soaked lesions"
+    ],
     "disease": "اشتباه الندوة المتأخرة",
     "diseaseEn": "Suspected late blight",
     "symptoms": "بقع مائية داكنة على الأوراق تتسع سريعاً، وقد يظهر زغب أبيض أسفل الورقة في الجو الرطب.",
@@ -179,13 +387,27 @@
     "treatment": "حسّن الصرف والتهوية، وأزل الأجزاء شديدة الإصابة، واطلب تأكيداً عاجلاً عند سرعة انتشار الأعراض.",
     "treatmentEn": "Improve drainage and airflow, remove severely affected parts, and seek urgent confirmation if symptoms spread quickly.",
     "sprayingNotes": "التزم فقط بمنتج مسجل للبطاطس وبالملصق وفترة ما قبل الحصاد؛ لا تكرر المادة نفسها عشوائياً.",
-    "sprayingNotesEn": "Use only potato-registered products according to label and PHI; do not repeat the same active ingredient indiscriminately."
+    "sprayingNotesEn": "Use only potato-registered products according to label and PHI; do not repeat the same active ingredient indiscriminately.",
+    "sourceName": "AgroPlan local disease reference; source pending review",
+    "sourceUrl": "",
+    "publicationDate": "",
+    "lastVerifiedDate": "",
+    "verificationStatus": "PENDING_REVIEW"
   },
   {
     "crop": "خيار",
     "cropEn": "Cucumber",
-    "aliases": ["cucumber", "خيار"],
-    "keywords": ["مسحوق أبيض", "بياض دقيقي", "بقع بيضاء", "powdery mildew", "white patches"],
+    "aliases": [
+      "cucumber",
+      "خيار"
+    ],
+    "keywords": [
+      "مسحوق أبيض",
+      "بياض دقيقي",
+      "بقع بيضاء",
+      "powdery mildew",
+      "white patches"
+    ],
     "disease": "البياض الدقيقي",
     "diseaseEn": "Powdery mildew",
     "symptoms": "بقع أو طبقة بيضاء مسحوقية على سطح الأوراق، وقد تصفر الأوراق المصابة وتجف.",
@@ -193,13 +415,28 @@
     "treatment": "أزل الأوراق شديدة الإصابة، وحسّن التهوية، وتجنب الإفراط في التسميد الآزوتي.",
     "treatmentEn": "Remove severely affected leaves, improve airflow, and avoid excessive nitrogen fertilization.",
     "sprayingNotes": "أكد الإصابة وراجع تسجيل المنتج للخيار وفترة الأمان؛ تجنب الرش وقت الحر.",
-    "sprayingNotesEn": "Confirm the disease and check cucumber registration and PHI; avoid spraying in hot conditions."
+    "sprayingNotesEn": "Confirm the disease and check cucumber registration and PHI; avoid spraying in hot conditions.",
+    "sourceName": "AgroPlan local disease reference; source pending review",
+    "sourceUrl": "",
+    "publicationDate": "",
+    "lastVerifiedDate": "",
+    "verificationStatus": "PENDING_REVIEW"
   },
   {
     "crop": "قمح",
     "cropEn": "Wheat",
-    "aliases": ["wheat", "قمح"],
-    "keywords": ["صدأ", "بثرات برتقالية", "خطوط", "rust", "orange pustules", "streaks"],
+    "aliases": [
+      "wheat",
+      "قمح"
+    ],
+    "keywords": [
+      "صدأ",
+      "بثرات برتقالية",
+      "خطوط",
+      "rust",
+      "orange pustules",
+      "streaks"
+    ],
     "disease": "أصداء القمح (اشتباه صدأ أصفر أو برتقالي)",
     "diseaseEn": "Wheat rust (possible yellow or leaf rust)",
     "symptoms": "بثرات أو خطوط مسحوقية صفراء إلى برتقالية على الأوراق، وقد تختلف حسب نوع الصدأ.",
@@ -207,13 +444,29 @@
     "treatment": "افحص الحقل دورياً، واستخدم أصنافاً موصى بها، واطلب تحديد نوع الصدأ قبل اتخاذ قرار المكافحة.",
     "treatmentEn": "Scout regularly, use locally recommended cultivars, and identify the rust type before control decisions.",
     "sprayingNotes": "راجع مهندساً زراعياً والجهات المحلية؛ لا تستخدم مبيداً إلا إذا كان مسجلاً للقمح ووفق الملصق.",
-    "sprayingNotesEn": "Consult an agronomist and local guidance; use only wheat-registered products according to label."
+    "sprayingNotesEn": "Consult an agronomist and local guidance; use only wheat-registered products according to label.",
+    "sourceName": "AgroPlan local disease reference; source pending review",
+    "sourceUrl": "",
+    "publicationDate": "",
+    "lastVerifiedDate": "",
+    "verificationStatus": "PENDING_REVIEW"
   },
   {
     "crop": "قطن",
     "cropEn": "Cotton",
-    "aliases": ["cotton", "قطن"],
-    "keywords": ["ثقوب", "يرقات", "دودة", "تآكل الأوراق", "bollworm", "caterpillar", "holes"],
+    "aliases": [
+      "cotton",
+      "قطن"
+    ],
+    "keywords": [
+      "ثقوب",
+      "يرقات",
+      "دودة",
+      "تآكل الأوراق",
+      "bollworm",
+      "caterpillar",
+      "holes"
+    ],
     "disease": "اشتباه ديدان القطن",
     "diseaseEn": "Suspected cotton bollworm",
     "symptoms": "ثقوب أو قضم بالأوراق أو الأزهار واللوز، مع احتمال وجود يرقات أو فضلات.",
@@ -221,13 +474,29 @@
     "treatment": "افحص النباتات واللوز بانتظام، وسجل مستوى الإصابة، وحافظ على الأعداء الحيوية واتبع التوصيات المحلية.",
     "treatmentEn": "Scout plants and bolls regularly, record infestation, conserve beneficial organisms, and follow local thresholds.",
     "sprayingNotes": "لا ترش اعتماداً على الضرر وحده؛ أكد وجود الآفة واتبع توصية المكافحة والملصق وفترة الأمان.",
-    "sprayingNotesEn": "Do not spray based on damage alone; confirm the pest and follow local thresholds, label, and PHI."
+    "sprayingNotesEn": "Do not spray based on damage alone; confirm the pest and follow local thresholds, label, and PHI.",
+    "sourceName": "AgroPlan local disease reference; source pending review",
+    "sourceUrl": "",
+    "publicationDate": "",
+    "lastVerifiedDate": "",
+    "verificationStatus": "PENDING_REVIEW"
   },
   {
     "crop": "أرز",
     "cropEn": "Rice",
-    "aliases": ["rice", "أرز", "ارز"],
-    "keywords": ["بقع مغزلية", "لفحة", "بقع رمادية", "blast", "diamond lesions", "gray spots"],
+    "aliases": [
+      "rice",
+      "أرز",
+      "ارز"
+    ],
+    "keywords": [
+      "بقع مغزلية",
+      "لفحة",
+      "بقع رمادية",
+      "blast",
+      "diamond lesions",
+      "gray spots"
+    ],
     "disease": "اشتباه لفحة الأرز",
     "diseaseEn": "Suspected rice blast",
     "symptoms": "بقع ورقية مغزلية رمادية أو بنية بحواف داكنة، وقد تظهر إصابة عند العقد.",
@@ -235,6 +504,11 @@
     "treatment": "تجنب الإفراط في الآزوت، وحافظ على إدارة ماء متوازنة، وأزل بقايا النباتات المصابة بعد الحصاد.",
     "treatmentEn": "Avoid excess nitrogen, maintain balanced water management, and remove infected residue after harvest.",
     "sprayingNotes": "أكد المرض واستشر مهندساً محلياً؛ لا تستخدم إلا منتجاً مسجلاً للأرز وفق الملصق.",
-    "sprayingNotesEn": "Confirm the disease and consult local agronomy advice; use only rice-registered products according to label."
+    "sprayingNotesEn": "Confirm the disease and consult local agronomy advice; use only rice-registered products according to label.",
+    "sourceName": "AgroPlan local disease reference; source pending review",
+    "sourceUrl": "",
+    "publicationDate": "",
+    "lastVerifiedDate": "",
+    "verificationStatus": "PENDING_REVIEW"
   }
 ]

@@ -100,6 +100,46 @@ fun FarmCard(farm: Farm, cropName: String, ar: Boolean, onChange: (Farm) -> Unit
                     )
                 }
             }
+            if (done) {
+                Text(
+                    tr("نتيجة المتابعة بعد الرش (اختيارية)", "Optional post-spray outcome"),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        "improved" to tr("تحسّن", "Improved"),
+                        "unchanged" to tr("مفيش تغيير", "Unchanged"),
+                        "worse" to tr("الأعراض زادت", "Worse")
+                    ).forEach { (value, label) ->
+                        FilterChip(
+                            selected = sprayOutcome == value,
+                            onClick = {
+                                sprayOutcome = value
+                                prefs.edit().putString(outcomeKey, value).apply()
+                                val temp = prefs.getString("w_temp", "").orEmpty()
+                                val wind = prefs.getString("w_wind", "").orEmpty()
+                                val weather = buildList {
+                                    if (temp.isNotBlank()) add("$temp°C")
+                                    if (wind.isNotBlank()) add("$wind كم/س")
+                                }.joinToString("، ")
+                                val verified = t.optString("verificationStatus") == KnowledgeVerification.OFFICIAL_VERIFIED.name
+                                FarmLearningStore.record(
+                                    context = ctx,
+                                    cropId = crop,
+                                    topic = name,
+                                    outcome = value,
+                                    weather = weather,
+                                    verifiedTreatment = ai,
+                                    sourceStatus = if (verified) KnowledgeVerification.OFFICIAL_VERIFIED
+                                    else KnowledgeVerification.PENDING_REVIEW
+                                )
+                            },
+                            label = { Text(label, maxLines = 1) }
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -137,6 +177,7 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
     val altPriceKey = "alt_price_${year}_$uid"
     val extraDiseaseKey = "extra_disease_${year}_$uid"
     val extraTreatKey = "extra_treat_${year}_$uid"
+    val outcomeKey = "spray_outcome_$uid"
 
     var done by remember(key) { mutableStateOf(prefs.getBoolean(key, false)) }
     var skipped by remember(skipKey) { mutableStateOf(prefs.getBoolean(skipKey, false)) }
@@ -155,6 +196,7 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
     var extraDisease by remember(extraDiseaseKey) { mutableStateOf(prefs.getString(extraDiseaseKey, "") ?: "") }
     var extraTreat by remember(extraTreatKey) { mutableStateOf(prefs.getString(extraTreatKey, "") ?: "") }
     var showFollowBox by remember { mutableStateOf(false) }
+    var sprayOutcome by remember(outcomeKey) { mutableStateOf(prefs.getString(outcomeKey, "") ?: "") }
 
     val followCamera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
         val uri = followCaptureUriString?.let { Uri.parse(it) }
@@ -533,7 +575,16 @@ fun SprayCard(crop: String, icon: String, t: JSONObject, farm: Farm, ar: Boolean
                             .putBoolean(skipKey, false)
                             .putLong(phiStartKey, now)
                             .apply()
-                        if (ai.isNotEmpty()) scheduleFollowUp(ctx, JSONObject(t.toString()).put("id", uid).put("followUpDays", 7))
+                        if (ai.isNotEmpty()) {
+                            scheduleFollowUp(
+                                ctx,
+                                JSONObject(t.toString())
+                                    .put("id", uid)
+                                    .put("cropId", crop)
+                                    .put("month", t.optInt("month"))
+                                    .put("followUpDays", 7)
+                            )
+                        }
                     }
                 ) {
                     Text(if (done) tr("\u2705 تم تسجيل الرش", "\u2705 Recorded") else stringResource(R.string.done))

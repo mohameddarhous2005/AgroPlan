@@ -24,6 +24,9 @@ data class CropSpacing(
     val caveatAr: String,
     val sourceTitle: String,
     val sourceUrl: String,
+    val publicationDate: String = "",
+    val lastVerifiedDate: String = "",
+    val verificationStatus: String = KnowledgeVerification.PENDING_REVIEW.name,
     val betweenPitsM: SpacingRange? = null,
     val betweenRowsM: SpacingRange? = null
 )
@@ -130,6 +133,10 @@ object CropPlanLibrary {
             .put("plantingSpacingEn", item.spacing?.let(::formatSpacingEn).orEmpty())
             .put("plantingSpacingCaveatAr", item.spacing?.caveatAr.orEmpty())
             .put("plantingSpacingSource", item.spacing?.sourceTitle.orEmpty())
+            .put("spacingSourceUrl", item.spacing?.sourceUrl.orEmpty())
+            .put("spacingPublicationDate", item.spacing?.publicationDate.orEmpty())
+            .put("spacingLastVerifiedDate", item.spacing?.lastVerifiedDate.orEmpty())
+            .put("spacingVerificationStatus", item.spacing?.verificationStatus ?: KnowledgeVerification.PENDING_REVIEW.name)
             .put("extras", JSONArray())
     }
 
@@ -187,6 +194,10 @@ object CropPlanLibrary {
             .put("plantingSpacingEn", formatSpacingEn(spacing))
             .put("plantingSpacingCaveatAr", spacing.caveatAr)
             .put("plantingSpacingSource", spacing.sourceTitle)
+            .put("spacingSourceUrl", spacing.sourceUrl)
+            .put("spacingPublicationDate", spacing.publicationDate)
+            .put("spacingLastVerifiedDate", spacing.lastVerifiedDate)
+            .put("spacingVerificationStatus", spacing.verificationStatus)
         return crop
     }
 
@@ -201,7 +212,10 @@ object CropPlanLibrary {
             en = entry.optString("en"),
             caveatAr = entry.optString("caveatAr"),
             sourceTitle = entry.optString("sourceTitle"),
-            sourceUrl = entry.optString("sourceUrl")
+            sourceUrl = entry.optString("sourceUrl"),
+            publicationDate = entry.optString("publicationDate"),
+            lastVerifiedDate = entry.optString("lastVerifiedDate"),
+            verificationStatus = entry.optString("verificationStatus", KnowledgeVerification.PENDING_REVIEW.name)
         )
     }
 
@@ -215,6 +229,9 @@ object CropPlanLibrary {
             caveatAr = entry.optString("caveatAr"),
             sourceTitle = entry.optString("sourceTitle"),
             sourceUrl = entry.optString("sourceUrl"),
+            publicationDate = entry.optString("publicationDate"),
+            lastVerifiedDate = entry.optString("lastVerifiedDate"),
+            verificationStatus = entry.optString("verificationStatus", KnowledgeVerification.PENDING_REVIEW.name),
             betweenPitsM = pits,
             betweenRowsM = rows
         )

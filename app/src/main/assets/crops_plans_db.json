@@ -1,216 +1,1309 @@
 {
   "version": 1,
   "trees": [
-    {"id":"apricot","ar":"مشمش","en":"Apricot","icon":"🍑","template":"deciduous","planting":"orchard","aliases":["مشمش","apricot"],"spacing":{"betweenPitsM":{"min":5,"max":7},"betweenRowsM":{"min":5,"max":7},"sourceTitle":"مسافات الزراعة بين أشجار الفاكهة — الفلاح اليوم","sourceUrl":"https://alfallahalyoum.news/%D9%85%D8%B3%D8%A7%D9%81%D8%A7%D8%AA-%D8%A7%D9%84%D8%B2%D8%B1%D8%A7%D8%B9%D8%A9-%D8%A8%D9%8A%D9%86-%D8%A3%D8%B4%D8%AC%D8%A7%D8%B1-%D8%A7%D9%84%D9%81%D8%A7%D9%83%D9%87%D8%A9-%D9%81%D9%8A-%D8%A7%D9%84.html/","caveatAr":"نطاق إرشادي عام؛ يختلف بالصنف والأصل وقوة النمو ونظام الخدمة."}},
-    {"id":"peach","ar":"خوخ","en":"Peach","icon":"🍑","template":"deciduous","planting":"orchard","aliases":["خوخ","دراق","peach"],"spacing":{"betweenPitsM":{"min":5,"max":7},"betweenRowsM":{"min":5,"max":7},"sourceTitle":"مسافات الزراعة بين أشجار الفاكهة — الفلاح اليوم","sourceUrl":"https://alfallahalyoum.news/%D9%85%D8%B3%D8%A7%D9%81%D8%A7%D8%AA-%D8%A7%D9%84%D8%B2%D8%B1%D8%A7%D8%B9%D8%A9-%D8%A8%D9%8A%D9%86-%D8%A3%D8%B4%D8%AC%D8%A7%D8%B1-%D8%A7%D9%84%D9%81%D8%A7%D9%83%D9%87%D8%A9-%D9%81%D9%8A-%D8%A7%D9%84.html/","caveatAr":"نطاق إرشادي عام؛ يختلف بالصنف والأصل وقوة النمو ونظام الخدمة."}},
-    {"id":"plum","ar":"برقوق","en":"Plum","icon":"🍑","template":"deciduous","planting":"orchard","aliases":["برقوق","plum"],"spacing":{"betweenPitsM":{"min":3.7,"max":4.6},"betweenRowsM":{"min":5.5,"max":6.7},"sourceTitle":"Plum Production in Maine — University of Maine Cooperative Extension","sourceUrl":"https://extension.umaine.edu/publications/2034e/","caveatAr":"تحويل تقريبي لنطاق المسافات الموصى به لأصول وأصناف محددة؛ في المناخ الدافئ قد تلزم مسافات أوسع."}},
-    {"id":"apple","ar":"تفاح","en":"Apple","icon":"🍎","template":"deciduous","planting":"orchard","aliases":["تفاح","apple"],"spacing":{"betweenPitsM":{"min":5,"max":7},"betweenRowsM":{"min":5,"max":7},"sourceTitle":"مسافات الزراعة بين أشجار الفاكهة — الفلاح اليوم","sourceUrl":"https://alfallahalyoum.news/%D9%85%D8%B3%D8%A7%D9%81%D8%A7%D8%AA-%D8%A7%D9%84%D8%B2%D8%B1%D8%A7%D8%B9%D8%A9-%D8%A8%D9%8A%D9%86-%D8%A3%D8%B4%D8%AC%D8%A7%D8%B1-%D8%A7%D9%84%D9%81%D8%A7%D9%83%D9%87%D8%A9-%D9%81%D9%8A-%D8%A7%D9%84.html/","caveatAr":"نطاق عام؛ الأصول المقزمة والزراعة الكثيفة تحتاج حساباً مختلفاً."}},
-    {"id":"pear","ar":"كمثرى","en":"Pear","icon":"🍐","template":"deciduous","planting":"orchard","aliases":["كمثرى","اجاص","pear"],"spacing":{"betweenPitsM":{"min":5,"max":6},"betweenRowsM":{"min":5,"max":6},"sourceTitle":"مسافات الزراعة بين أشجار الفاكهة — الفلاح اليوم","sourceUrl":"https://alfallahalyoum.news/%D9%85%D8%B3%D8%A7%D9%81%D8%A7%D8%AA-%D8%A7%D9%84%D8%B2%D8%B1%D8%A7%D8%B9%D8%A9-%D8%A8%D9%8A%D9%86-%D8%A3%D8%B4%D8%AC%D8%A7%D8%B1-%D8%A7%D9%84%D9%81%D8%A7%D9%83%D9%87%D8%A9-%D9%81%D9%8A-%D8%A7%D9%84.html/","caveatAr":"نطاق إرشادي عام؛ راعِ قوة الأصل والنمو وطول الموسم."}},
-    {"id":"grape","ar":"عنب","en":"Grape","icon":"🍇","template":"grape","planting":"vine","aliases":["عنب","grape"],"spacing":{"betweenPitsM":{"min":2,"max":2},"betweenRowsM":{"min":3,"max":3},"sourceTitle":"دراسة Flame Seedless في بلبيس — محافظة الشرقية","sourceUrl":"https://scispace.com/pdf/effect-of-foliar-spraying-some-nano-fertilizers-or-potassium-g1ag8jmxjz.pdf","caveatAr":"مسافة مستخدمة في تجربة لصنف ونظام تربية محددين؛ اضبطها حسب الصنف والدعامة."}},
-    {"id":"mango","ar":"مانجو","en":"Mango","icon":"🥭","template":"mango","planting":"orchard","aliases":["مانجو","mango"],"spacing":{"betweenPitsM":{"min":5,"max":5},"betweenRowsM":{"min":5,"max":5},"sourceTitle":"مسافات زراعة أشجار المانجو — الأرض","sourceUrl":"https://www.elaard.com/55652","caveatAr":"5×5 م لنظام كثيف وأصناف كبيرة/متوسطة مع تقليم مناسب؛ تختلف الأصناف المقزمة."}},
-    {"id":"guava","ar":"جوافة","en":"Guava","icon":"🍐","template":"guava","planting":"orchard","aliases":["جوافة","guava"],"spacing":{"betweenPitsM":{"min":1.5,"max":4.6},"betweenRowsM":{"min":3,"max":6.1},"sourceTitle":"Tropical Fruit Crops Acreage in Florida — University of Florida IFAS","sourceUrl":"https://www.growables.org/information/documents/FruitTreeSpacingUF.pdf","caveatAr":"تحويل لنطاقات إرشادية واسعة لأن الصنف ونظام التقليم يغيران الكثافة؛ لا تستخدم الحد الأدنى دون نظام إدارة مكثف."}},
-    {"id":"pomegranate","ar":"رمان","en":"Pomegranate","icon":"🍎","template":"pomegranate","planting":"orchard","aliases":["رمان","pomegranate"],"spacing":{"betweenPitsM":{"min":3.7,"max":4.3},"betweenRowsM":{"min":5.5,"max":6.1},"sourceTitle":"Pomegranate, Fruit of the Desert — Utah State University Extension","sourceUrl":"https://extension.usu.edu/yardandgarden/research/pomegranate-fruit-of-the-desert","caveatAr":"تحويل تقريبي لمسافات بستان تجاري؛ الصنف والتقليم والميكنة قد تتطلب تباعداً أكبر."}},
-    {"id":"fig","ar":"تين","en":"Fig","icon":"🫒","template":"fig","planting":"orchard","aliases":["تين","fig"],"spacing":{"betweenPitsM":{"min":6,"max":7},"betweenRowsM":{"min":6,"max":7},"sourceTitle":"مسافات الزراعة بين أشجار الفاكهة — الفلاح اليوم","sourceUrl":"https://alfallahalyoum.news/%D9%85%D8%B3%D8%A7%D9%81%D8%A7%D8%AA-%D8%A7%D9%84%D8%B2%D8%B1%D8%A7%D8%B9%D8%A9-%D8%A8%D9%8A%D9%86-%D8%A3%D8%B4%D8%AC%D8%A7%D8%B1-%D8%A7%D9%84%D9%81%D8%A7%D9%83%D9%87%D8%A9-%D9%81%D9%8A-%D8%A7%D9%84.html/","caveatAr":"نطاق صحفي إرشادي عام؛ يختلف حسب الصنف والتقليم."}},
-    {"id":"olive","ar":"زيتون","en":"Olive","icon":"🫒","template":"olive","planting":"orchard","aliases":["زيتون","olive"],"spacing":{"betweenPitsM":{"min":5,"max":10},"betweenRowsM":{"min":5,"max":10},"sourceTitle":"مسافات الزراعة بين أشجار الفاكهة — الفلاح اليوم","sourceUrl":"https://alfallahalyoum.news/%D9%85%D8%B3%D8%A7%D9%81%D8%A7%D8%AA-%D8%A7%D9%84%D8%B2%D8%B1%D8%A7%D8%B9%D8%A9-%D8%A8%D9%8A%D9%86-%D8%A3%D8%B4%D8%AC%D8%A7%D8%B1-%D8%A7%D9%84%D9%81%D8%A7%D9%83%D9%87%D8%A9-%D9%81%D9%8A-%D8%A7%D9%84.html/","caveatAr":"نطاق واسع؛ الكثافة ونظام الخدمة والصنف تحدد الاختيار."}},
-    {"id":"date_palm","ar":"نخيل","en":"Date palm","icon":"🌴","template":"palm","planting":"palm","aliases":["نخيل","نخلة","بلح","date palm"],"spacing":{"betweenPitsM":{"min":8,"max":10},"betweenRowsM":{"min":8,"max":10},"sourceTitle":"مسافات زراعة النخيل الشائعة في مصر — NakhelLand","sourceUrl":"https://nakhelland.com/knowledge/guides/palm-planting-distances-per-feddan","caveatAr":"نطاق تجاري شائع؛ قد تختلف المسافة باختلاف الصنف والميكنة ومصدر المياه."}},
-    {"id":"orange","ar":"برتقال","en":"Orange","icon":"🍊","template":"citrus","planting":"orchard","aliases":["برتقال","orange"],"spacing":{"betweenPitsM":{"min":5,"max":5},"betweenRowsM":{"min":5,"max":5},"sourceTitle":"Effect of Tree Spacing on New Citrus Cultivars in Egypt","sourceUrl":"https://journals.ekb.eg/article_215647_c5111775e03cd6b04a6952bf5bbbc63a.pdf","caveatAr":"5×5 م نظام تقليدي في التجربة؛ اختُبرت أيضاً 2×5 م للكثافة العالية، ولا تعمم دون خطة تقليم وخدمة."}},
-    {"id":"mandarin","ar":"يوسفي","en":"Mandarin","icon":"🍊","template":"citrus","planting":"orchard","aliases":["يوسفي","mandarin","tangerine"],"spacing":{"betweenPitsM":{"min":5,"max":5},"betweenRowsM":{"min":5,"max":5},"sourceTitle":"Effect of Tree Spacing on New Citrus Cultivars in Egypt","sourceUrl":"https://journals.ekb.eg/article_215647_c5111775e03cd6b04a6952bf5bbbc63a.pdf","caveatAr":"5×5 م نظام تقليدي في التجربة؛ الصنف المقزم وأنظمة الكثافة العالية تختلف."}},
-    {"id":"lemon","ar":"ليمون","en":"Lemon","icon":"🍋","template":"citrus","planting":"orchard","aliases":["ليمون","lemon"],"spacing":{"betweenPitsM":{"min":5,"max":5},"betweenRowsM":{"min":5,"max":5},"sourceTitle":"Effect of Tree Spacing on New Citrus Cultivars in Egypt","sourceUrl":"https://journals.ekb.eg/article_215647_c5111775e03cd6b04a6952bf5bbbc63a.pdf","caveatAr":"مرجع تجارب موالح مصري عام وليس توصية لكل أصل أو صنف ليمون؛ راجع الإرشاد المحلي."}},
-    {"id":"banana","ar":"موز","en":"Banana","icon":"🍌","template":"banana","planting":"banana","aliases":["موز","banana"],"spacing":{"betweenPitsM":{"min":3,"max":3},"betweenRowsM":{"min":3,"max":3},"sourceTitle":"Spacing and Stand Management in Banana and Plantain — IITA","sourceUrl":"https://propas.iita.org/en/solutions/spacing-and-stand-management-in-banana-and-plantain/153/export/","caveatAr":"3×3 م لمعظم الأصناف؛ الأصناف القزمية 2×2 م والكبيرة قد تحتاج 4×4 م."}}
+    {
+      "id": "apricot",
+      "ar": "مشمش",
+      "en": "Apricot",
+      "icon": "🍑",
+      "template": "deciduous",
+      "planting": "orchard",
+      "aliases": [
+        "مشمش",
+        "apricot"
+      ],
+      "spacing": {
+        "betweenPitsM": {
+          "min": 5,
+          "max": 7
+        },
+        "betweenRowsM": {
+          "min": 5,
+          "max": 7
+        },
+        "sourceTitle": "مسافات الزراعة بين أشجار الفاكهة — الفلاح اليوم",
+        "sourceUrl": "https://alfallahalyoum.news/%D9%85%D8%B3%D8%A7%D9%81%D8%A7%D8%AA-%D8%A7%D9%84%D8%B2%D8%B1%D8%A7%D8%B9%D8%A9-%D8%A8%D9%8A%D9%86-%D8%A3%D8%B4%D8%AC%D8%A7%D8%B1-%D8%A7%D9%84%D9%81%D8%A7%D9%83%D9%87%D8%A9-%D9%81%D9%8A-%D8%A7%D9%84.html/",
+        "caveatAr": "نطاق إرشادي عام؛ يختلف بالصنف والأصل وقوة النمو ونظام الخدمة.",
+        "sourceName": "مسافات الزراعة بين أشجار الفاكهة — الفلاح اليوم",
+        "publicationDate": "",
+        "lastVerifiedDate": "",
+        "verificationStatus": "PENDING_REVIEW"
+      },
+      "sourceName": "AgroPlan crop library; source pending review",
+      "sourceUrl": "",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    },
+    {
+      "id": "peach",
+      "ar": "خوخ",
+      "en": "Peach",
+      "icon": "🍑",
+      "template": "deciduous",
+      "planting": "orchard",
+      "aliases": [
+        "خوخ",
+        "دراق",
+        "peach"
+      ],
+      "spacing": {
+        "betweenPitsM": {
+          "min": 5,
+          "max": 7
+        },
+        "betweenRowsM": {
+          "min": 5,
+          "max": 7
+        },
+        "sourceTitle": "مسافات الزراعة بين أشجار الفاكهة — الفلاح اليوم",
+        "sourceUrl": "https://alfallahalyoum.news/%D9%85%D8%B3%D8%A7%D9%81%D8%A7%D8%AA-%D8%A7%D9%84%D8%B2%D8%B1%D8%A7%D8%B9%D8%A9-%D8%A8%D9%8A%D9%86-%D8%A3%D8%B4%D8%AC%D8%A7%D8%B1-%D8%A7%D9%84%D9%81%D8%A7%D9%83%D9%87%D8%A9-%D9%81%D9%8A-%D8%A7%D9%84.html/",
+        "caveatAr": "نطاق إرشادي عام؛ يختلف بالصنف والأصل وقوة النمو ونظام الخدمة.",
+        "sourceName": "مسافات الزراعة بين أشجار الفاكهة — الفلاح اليوم",
+        "publicationDate": "",
+        "lastVerifiedDate": "",
+        "verificationStatus": "PENDING_REVIEW"
+      },
+      "sourceName": "AgroPlan crop library; source pending review",
+      "sourceUrl": "",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    },
+    {
+      "id": "plum",
+      "ar": "برقوق",
+      "en": "Plum",
+      "icon": "🍑",
+      "template": "deciduous",
+      "planting": "orchard",
+      "aliases": [
+        "برقوق",
+        "plum"
+      ],
+      "spacing": {
+        "betweenPitsM": {
+          "min": 3.7,
+          "max": 4.6
+        },
+        "betweenRowsM": {
+          "min": 5.5,
+          "max": 6.7
+        },
+        "sourceTitle": "Plum Production in Maine — University of Maine Cooperative Extension",
+        "sourceUrl": "https://extension.umaine.edu/publications/2034e/",
+        "caveatAr": "تحويل تقريبي لنطاق المسافات الموصى به لأصول وأصناف محددة؛ في المناخ الدافئ قد تلزم مسافات أوسع.",
+        "sourceName": "Plum Production in Maine — University of Maine Cooperative Extension",
+        "publicationDate": "",
+        "lastVerifiedDate": "",
+        "verificationStatus": "PENDING_REVIEW"
+      },
+      "sourceName": "AgroPlan crop library; source pending review",
+      "sourceUrl": "",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    },
+    {
+      "id": "apple",
+      "ar": "تفاح",
+      "en": "Apple",
+      "icon": "🍎",
+      "template": "deciduous",
+      "planting": "orchard",
+      "aliases": [
+        "تفاح",
+        "apple"
+      ],
+      "spacing": {
+        "betweenPitsM": {
+          "min": 5,
+          "max": 7
+        },
+        "betweenRowsM": {
+          "min": 5,
+          "max": 7
+        },
+        "sourceTitle": "مسافات الزراعة بين أشجار الفاكهة — الفلاح اليوم",
+        "sourceUrl": "https://alfallahalyoum.news/%D9%85%D8%B3%D8%A7%D9%81%D8%A7%D8%AA-%D8%A7%D9%84%D8%B2%D8%B1%D8%A7%D8%B9%D8%A9-%D8%A8%D9%8A%D9%86-%D8%A3%D8%B4%D8%AC%D8%A7%D8%B1-%D8%A7%D9%84%D9%81%D8%A7%D9%83%D9%87%D8%A9-%D9%81%D9%8A-%D8%A7%D9%84.html/",
+        "caveatAr": "نطاق عام؛ الأصول المقزمة والزراعة الكثيفة تحتاج حساباً مختلفاً.",
+        "sourceName": "مسافات الزراعة بين أشجار الفاكهة — الفلاح اليوم",
+        "publicationDate": "",
+        "lastVerifiedDate": "",
+        "verificationStatus": "PENDING_REVIEW"
+      },
+      "sourceName": "AgroPlan crop library; source pending review",
+      "sourceUrl": "",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    },
+    {
+      "id": "pear",
+      "ar": "كمثرى",
+      "en": "Pear",
+      "icon": "🍐",
+      "template": "deciduous",
+      "planting": "orchard",
+      "aliases": [
+        "كمثرى",
+        "اجاص",
+        "pear"
+      ],
+      "spacing": {
+        "betweenPitsM": {
+          "min": 5,
+          "max": 6
+        },
+        "betweenRowsM": {
+          "min": 5,
+          "max": 6
+        },
+        "sourceTitle": "مسافات الزراعة بين أشجار الفاكهة — الفلاح اليوم",
+        "sourceUrl": "https://alfallahalyoum.news/%D9%85%D8%B3%D8%A7%D9%81%D8%A7%D8%AA-%D8%A7%D9%84%D8%B2%D8%B1%D8%A7%D8%B9%D8%A9-%D8%A8%D9%8A%D9%86-%D8%A3%D8%B4%D8%AC%D8%A7%D8%B1-%D8%A7%D9%84%D9%81%D8%A7%D9%83%D9%87%D8%A9-%D9%81%D9%8A-%D8%A7%D9%84.html/",
+        "caveatAr": "نطاق إرشادي عام؛ راعِ قوة الأصل والنمو وطول الموسم.",
+        "sourceName": "مسافات الزراعة بين أشجار الفاكهة — الفلاح اليوم",
+        "publicationDate": "",
+        "lastVerifiedDate": "",
+        "verificationStatus": "PENDING_REVIEW"
+      },
+      "sourceName": "AgroPlan crop library; source pending review",
+      "sourceUrl": "",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    },
+    {
+      "id": "grape",
+      "ar": "عنب",
+      "en": "Grape",
+      "icon": "🍇",
+      "template": "grape",
+      "planting": "vine",
+      "aliases": [
+        "عنب",
+        "grape"
+      ],
+      "spacing": {
+        "betweenPitsM": {
+          "min": 2,
+          "max": 2
+        },
+        "betweenRowsM": {
+          "min": 3,
+          "max": 3
+        },
+        "sourceTitle": "دراسة Flame Seedless في بلبيس — محافظة الشرقية",
+        "sourceUrl": "https://scispace.com/pdf/effect-of-foliar-spraying-some-nano-fertilizers-or-potassium-g1ag8jmxjz.pdf",
+        "caveatAr": "مسافة مستخدمة في تجربة لصنف ونظام تربية محددين؛ اضبطها حسب الصنف والدعامة.",
+        "sourceName": "دراسة Flame Seedless في بلبيس — محافظة الشرقية",
+        "publicationDate": "",
+        "lastVerifiedDate": "",
+        "verificationStatus": "PENDING_REVIEW"
+      },
+      "sourceName": "AgroPlan crop library; source pending review",
+      "sourceUrl": "",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    },
+    {
+      "id": "mango",
+      "ar": "مانجو",
+      "en": "Mango",
+      "icon": "🥭",
+      "template": "mango",
+      "planting": "orchard",
+      "aliases": [
+        "مانجو",
+        "mango"
+      ],
+      "spacing": {
+        "betweenPitsM": {
+          "min": 5,
+          "max": 5
+        },
+        "betweenRowsM": {
+          "min": 5,
+          "max": 5
+        },
+        "sourceTitle": "مسافات زراعة أشجار المانجو — الأرض",
+        "sourceUrl": "https://www.elaard.com/55652",
+        "caveatAr": "5×5 م لنظام كثيف وأصناف كبيرة/متوسطة مع تقليم مناسب؛ تختلف الأصناف المقزمة.",
+        "sourceName": "مسافات زراعة أشجار المانجو — الأرض",
+        "publicationDate": "",
+        "lastVerifiedDate": "",
+        "verificationStatus": "PENDING_REVIEW"
+      },
+      "sourceName": "AgroPlan crop library; source pending review",
+      "sourceUrl": "",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    },
+    {
+      "id": "guava",
+      "ar": "جوافة",
+      "en": "Guava",
+      "icon": "🍐",
+      "template": "guava",
+      "planting": "orchard",
+      "aliases": [
+        "جوافة",
+        "guava"
+      ],
+      "spacing": {
+        "betweenPitsM": {
+          "min": 1.5,
+          "max": 4.6
+        },
+        "betweenRowsM": {
+          "min": 3,
+          "max": 6.1
+        },
+        "sourceTitle": "Tropical Fruit Crops Acreage in Florida — University of Florida IFAS",
+        "sourceUrl": "https://www.growables.org/information/documents/FruitTreeSpacingUF.pdf",
+        "caveatAr": "تحويل لنطاقات إرشادية واسعة لأن الصنف ونظام التقليم يغيران الكثافة؛ لا تستخدم الحد الأدنى دون نظام إدارة مكثف.",
+        "sourceName": "Tropical Fruit Crops Acreage in Florida — University of Florida IFAS",
+        "publicationDate": "",
+        "lastVerifiedDate": "",
+        "verificationStatus": "PENDING_REVIEW"
+      },
+      "sourceName": "AgroPlan crop library; source pending review",
+      "sourceUrl": "",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    },
+    {
+      "id": "pomegranate",
+      "ar": "رمان",
+      "en": "Pomegranate",
+      "icon": "🍎",
+      "template": "pomegranate",
+      "planting": "orchard",
+      "aliases": [
+        "رمان",
+        "pomegranate"
+      ],
+      "spacing": {
+        "betweenPitsM": {
+          "min": 3.7,
+          "max": 4.3
+        },
+        "betweenRowsM": {
+          "min": 5.5,
+          "max": 6.1
+        },
+        "sourceTitle": "Pomegranate, Fruit of the Desert — Utah State University Extension",
+        "sourceUrl": "https://extension.usu.edu/yardandgarden/research/pomegranate-fruit-of-the-desert",
+        "caveatAr": "تحويل تقريبي لمسافات بستان تجاري؛ الصنف والتقليم والميكنة قد تتطلب تباعداً أكبر.",
+        "sourceName": "Pomegranate, Fruit of the Desert — Utah State University Extension",
+        "publicationDate": "",
+        "lastVerifiedDate": "",
+        "verificationStatus": "PENDING_REVIEW"
+      },
+      "sourceName": "AgroPlan crop library; source pending review",
+      "sourceUrl": "",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    },
+    {
+      "id": "fig",
+      "ar": "تين",
+      "en": "Fig",
+      "icon": "🫒",
+      "template": "fig",
+      "planting": "orchard",
+      "aliases": [
+        "تين",
+        "fig"
+      ],
+      "spacing": {
+        "betweenPitsM": {
+          "min": 6,
+          "max": 7
+        },
+        "betweenRowsM": {
+          "min": 6,
+          "max": 7
+        },
+        "sourceTitle": "مسافات الزراعة بين أشجار الفاكهة — الفلاح اليوم",
+        "sourceUrl": "https://alfallahalyoum.news/%D9%85%D8%B3%D8%A7%D9%81%D8%A7%D8%AA-%D8%A7%D9%84%D8%B2%D8%B1%D8%A7%D8%B9%D8%A9-%D8%A8%D9%8A%D9%86-%D8%A3%D8%B4%D8%AC%D8%A7%D8%B1-%D8%A7%D9%84%D9%81%D8%A7%D9%83%D9%87%D8%A9-%D9%81%D9%8A-%D8%A7%D9%84.html/",
+        "caveatAr": "نطاق صحفي إرشادي عام؛ يختلف حسب الصنف والتقليم.",
+        "sourceName": "مسافات الزراعة بين أشجار الفاكهة — الفلاح اليوم",
+        "publicationDate": "",
+        "lastVerifiedDate": "",
+        "verificationStatus": "PENDING_REVIEW"
+      },
+      "sourceName": "AgroPlan crop library; source pending review",
+      "sourceUrl": "",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    },
+    {
+      "id": "olive",
+      "ar": "زيتون",
+      "en": "Olive",
+      "icon": "🫒",
+      "template": "olive",
+      "planting": "orchard",
+      "aliases": [
+        "زيتون",
+        "olive"
+      ],
+      "spacing": {
+        "betweenPitsM": {
+          "min": 5,
+          "max": 10
+        },
+        "betweenRowsM": {
+          "min": 5,
+          "max": 10
+        },
+        "sourceTitle": "مسافات الزراعة بين أشجار الفاكهة — الفلاح اليوم",
+        "sourceUrl": "https://alfallahalyoum.news/%D9%85%D8%B3%D8%A7%D9%81%D8%A7%D8%AA-%D8%A7%D9%84%D8%B2%D8%B1%D8%A7%D8%B9%D8%A9-%D8%A8%D9%8A%D9%86-%D8%A3%D8%B4%D8%AC%D8%A7%D8%B1-%D8%A7%D9%84%D9%81%D8%A7%D9%83%D9%87%D8%A9-%D9%81%D9%8A-%D8%A7%D9%84.html/",
+        "caveatAr": "نطاق واسع؛ الكثافة ونظام الخدمة والصنف تحدد الاختيار.",
+        "sourceName": "مسافات الزراعة بين أشجار الفاكهة — الفلاح اليوم",
+        "publicationDate": "",
+        "lastVerifiedDate": "",
+        "verificationStatus": "PENDING_REVIEW"
+      },
+      "sourceName": "AgroPlan crop library; source pending review",
+      "sourceUrl": "",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    },
+    {
+      "id": "date_palm",
+      "ar": "نخيل",
+      "en": "Date palm",
+      "icon": "🌴",
+      "template": "palm",
+      "planting": "palm",
+      "aliases": [
+        "نخيل",
+        "نخلة",
+        "بلح",
+        "date palm"
+      ],
+      "spacing": {
+        "betweenPitsM": {
+          "min": 8,
+          "max": 10
+        },
+        "betweenRowsM": {
+          "min": 8,
+          "max": 10
+        },
+        "sourceTitle": "مسافات زراعة النخيل الشائعة في مصر — NakhelLand",
+        "sourceUrl": "https://nakhelland.com/knowledge/guides/palm-planting-distances-per-feddan",
+        "caveatAr": "نطاق تجاري شائع؛ قد تختلف المسافة باختلاف الصنف والميكنة ومصدر المياه.",
+        "sourceName": "مسافات زراعة النخيل الشائعة في مصر — NakhelLand",
+        "publicationDate": "",
+        "lastVerifiedDate": "",
+        "verificationStatus": "PENDING_REVIEW"
+      },
+      "sourceName": "AgroPlan crop library; source pending review",
+      "sourceUrl": "",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    },
+    {
+      "id": "orange",
+      "ar": "برتقال",
+      "en": "Orange",
+      "icon": "🍊",
+      "template": "citrus",
+      "planting": "orchard",
+      "aliases": [
+        "برتقال",
+        "orange"
+      ],
+      "spacing": {
+        "betweenPitsM": {
+          "min": 5,
+          "max": 5
+        },
+        "betweenRowsM": {
+          "min": 5,
+          "max": 5
+        },
+        "sourceTitle": "Effect of Tree Spacing on New Citrus Cultivars in Egypt",
+        "sourceUrl": "https://journals.ekb.eg/article_215647_c5111775e03cd6b04a6952bf5bbbc63a.pdf",
+        "caveatAr": "5×5 م نظام تقليدي في التجربة؛ اختُبرت أيضاً 2×5 م للكثافة العالية، ولا تعمم دون خطة تقليم وخدمة.",
+        "sourceName": "Effect of Tree Spacing on New Citrus Cultivars in Egypt",
+        "publicationDate": "",
+        "lastVerifiedDate": "",
+        "verificationStatus": "PENDING_REVIEW"
+      },
+      "sourceName": "AgroPlan crop library; source pending review",
+      "sourceUrl": "",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    },
+    {
+      "id": "mandarin",
+      "ar": "يوسفي",
+      "en": "Mandarin",
+      "icon": "🍊",
+      "template": "citrus",
+      "planting": "orchard",
+      "aliases": [
+        "يوسفي",
+        "mandarin",
+        "tangerine"
+      ],
+      "spacing": {
+        "betweenPitsM": {
+          "min": 5,
+          "max": 5
+        },
+        "betweenRowsM": {
+          "min": 5,
+          "max": 5
+        },
+        "sourceTitle": "Effect of Tree Spacing on New Citrus Cultivars in Egypt",
+        "sourceUrl": "https://journals.ekb.eg/article_215647_c5111775e03cd6b04a6952bf5bbbc63a.pdf",
+        "caveatAr": "5×5 م نظام تقليدي في التجربة؛ الصنف المقزم وأنظمة الكثافة العالية تختلف.",
+        "sourceName": "Effect of Tree Spacing on New Citrus Cultivars in Egypt",
+        "publicationDate": "",
+        "lastVerifiedDate": "",
+        "verificationStatus": "PENDING_REVIEW"
+      },
+      "sourceName": "AgroPlan crop library; source pending review",
+      "sourceUrl": "",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    },
+    {
+      "id": "lemon",
+      "ar": "ليمون",
+      "en": "Lemon",
+      "icon": "🍋",
+      "template": "citrus",
+      "planting": "orchard",
+      "aliases": [
+        "ليمون",
+        "lemon"
+      ],
+      "spacing": {
+        "betweenPitsM": {
+          "min": 5,
+          "max": 5
+        },
+        "betweenRowsM": {
+          "min": 5,
+          "max": 5
+        },
+        "sourceTitle": "Effect of Tree Spacing on New Citrus Cultivars in Egypt",
+        "sourceUrl": "https://journals.ekb.eg/article_215647_c5111775e03cd6b04a6952bf5bbbc63a.pdf",
+        "caveatAr": "مرجع تجارب موالح مصري عام وليس توصية لكل أصل أو صنف ليمون؛ راجع الإرشاد المحلي.",
+        "sourceName": "Effect of Tree Spacing on New Citrus Cultivars in Egypt",
+        "publicationDate": "",
+        "lastVerifiedDate": "",
+        "verificationStatus": "PENDING_REVIEW"
+      },
+      "sourceName": "AgroPlan crop library; source pending review",
+      "sourceUrl": "",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    },
+    {
+      "id": "banana",
+      "ar": "موز",
+      "en": "Banana",
+      "icon": "🍌",
+      "template": "banana",
+      "planting": "banana",
+      "aliases": [
+        "موز",
+        "banana"
+      ],
+      "spacing": {
+        "betweenPitsM": {
+          "min": 3,
+          "max": 3
+        },
+        "betweenRowsM": {
+          "min": 3,
+          "max": 3
+        },
+        "sourceTitle": "Spacing and Stand Management in Banana and Plantain — IITA",
+        "sourceUrl": "https://propas.iita.org/en/solutions/spacing-and-stand-management-in-banana-and-plantain/153/export/",
+        "caveatAr": "3×3 م لمعظم الأصناف؛ الأصناف القزمية 2×2 م والكبيرة قد تحتاج 4×4 م.",
+        "sourceName": "Spacing and Stand Management in Banana and Plantain — IITA",
+        "publicationDate": "",
+        "lastVerifiedDate": "",
+        "verificationStatus": "PENDING_REVIEW"
+      },
+      "sourceName": "AgroPlan crop library; source pending review",
+      "sourceUrl": "",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    }
   ],
   "annualTemplates": {
     "deciduous": [
-      ["راحة شتوية وفحص سلامة الأفرع","Dormancy and branch inspection"],
-      ["تقليم خفيف للأفرع الجافة بعد استشارة الإرشاد","Light pruning of dead wood; follow local guidance"],
-      ["متابعة انتفاخ البراعم والتزهير دون رش تلقائي","Monitor bud break and bloom; no automatic spraying"],
-      ["متابعة العقد وإزالة الأفرع المتزاحمة يدوياً","Monitor fruit set and remove crowded shoots by hand"],
-      ["ضبط الري ومتابعة نمو الثمار","Adjust irrigation and monitor fruit growth"],
-      ["فحص النضج والجمع حسب الصنف","Check maturity and harvest by cultivar"],
-      ["متابعة ما بعد الجمع وصحة المجموع الخضري","Post-harvest canopy health check"],
-      ["ري متوازن ومراقبة الإجهاد الحراري","Balanced irrigation and heat-stress monitoring"],
-      ["تقييم النمو وتجهيز سجل الموسم","Assess growth and update the season log"],
-      ["تنظيف البستان وجمع الثمار المتساقطة","Orchard sanitation and fallen-fruit removal"],
-      ["تحليل التربة قبل اختيار برنامج التغذية","Soil test before choosing a nutrition plan"],
-      ["متابعة السكون وحماية الشتلات من البرد","Monitor dormancy and protect young trees from cold"]
+      [
+        "راحة شتوية وفحص سلامة الأفرع",
+        "Dormancy and branch inspection"
+      ],
+      [
+        "تقليم خفيف للأفرع الجافة بعد استشارة الإرشاد",
+        "Light pruning of dead wood; follow local guidance"
+      ],
+      [
+        "متابعة انتفاخ البراعم والتزهير دون رش تلقائي",
+        "Monitor bud break and bloom; no automatic spraying"
+      ],
+      [
+        "متابعة العقد وإزالة الأفرع المتزاحمة يدوياً",
+        "Monitor fruit set and remove crowded shoots by hand"
+      ],
+      [
+        "ضبط الري ومتابعة نمو الثمار",
+        "Adjust irrigation and monitor fruit growth"
+      ],
+      [
+        "فحص النضج والجمع حسب الصنف",
+        "Check maturity and harvest by cultivar"
+      ],
+      [
+        "متابعة ما بعد الجمع وصحة المجموع الخضري",
+        "Post-harvest canopy health check"
+      ],
+      [
+        "ري متوازن ومراقبة الإجهاد الحراري",
+        "Balanced irrigation and heat-stress monitoring"
+      ],
+      [
+        "تقييم النمو وتجهيز سجل الموسم",
+        "Assess growth and update the season log"
+      ],
+      [
+        "تنظيف البستان وجمع الثمار المتساقطة",
+        "Orchard sanitation and fallen-fruit removal"
+      ],
+      [
+        "تحليل التربة قبل اختيار برنامج التغذية",
+        "Soil test before choosing a nutrition plan"
+      ],
+      [
+        "متابعة السكون وحماية الشتلات من البرد",
+        "Monitor dormancy and protect young trees from cold"
+      ]
     ],
     "citrus": [
-      ["فحص الثمار المتبقية والحشرات القشرية","Check remaining fruit and scale insects"],
-      ["تقليم الأفرع الجافة وتنظيف محيط الشجرة","Prune dead wood and clean around the tree"],
-      ["متابعة التزهير؛ تجنب الرش أثناء نشاط النحل","Monitor bloom; avoid spraying while bees are active"],
-      ["متابعة العقد والتساقط الطبيعي","Monitor fruit set and natural drop"],
-      ["ضبط الري في نمو الثمار دون تغريق","Adjust irrigation during fruit growth; avoid waterlogging"],
-      ["فحص الآفات أسبوعياً والتدخل عند ثبوت الإصابة","Scout weekly; act only after confirming a pest"],
-      ["متابعة الحر والملوحة ورطوبة منطقة الجذور","Monitor heat, salinity, and root-zone moisture"],
-      ["متابعة نمو الثمار وفحص أعراض الإجهاد","Monitor fruit growth and stress symptoms"],
-      ["تقييم الحمل وإزالة الثمار التالفة","Assess crop load and remove damaged fruit"],
-      ["جمع الثمار الناضجة حسب الصنف والسوق","Harvest mature fruit by cultivar and market"],
-      ["تحليل التربة ومراجعة احتياجات التغذية","Soil test and review nutrition needs"],
-      ["متابعة البرد والرياح وحماية الشتلات","Monitor cold and wind; protect young trees"]
+      [
+        "فحص الثمار المتبقية والحشرات القشرية",
+        "Check remaining fruit and scale insects"
+      ],
+      [
+        "تقليم الأفرع الجافة وتنظيف محيط الشجرة",
+        "Prune dead wood and clean around the tree"
+      ],
+      [
+        "متابعة التزهير؛ تجنب الرش أثناء نشاط النحل",
+        "Monitor bloom; avoid spraying while bees are active"
+      ],
+      [
+        "متابعة العقد والتساقط الطبيعي",
+        "Monitor fruit set and natural drop"
+      ],
+      [
+        "ضبط الري في نمو الثمار دون تغريق",
+        "Adjust irrigation during fruit growth; avoid waterlogging"
+      ],
+      [
+        "فحص الآفات أسبوعياً والتدخل عند ثبوت الإصابة",
+        "Scout weekly; act only after confirming a pest"
+      ],
+      [
+        "متابعة الحر والملوحة ورطوبة منطقة الجذور",
+        "Monitor heat, salinity, and root-zone moisture"
+      ],
+      [
+        "متابعة نمو الثمار وفحص أعراض الإجهاد",
+        "Monitor fruit growth and stress symptoms"
+      ],
+      [
+        "تقييم الحمل وإزالة الثمار التالفة",
+        "Assess crop load and remove damaged fruit"
+      ],
+      [
+        "جمع الثمار الناضجة حسب الصنف والسوق",
+        "Harvest mature fruit by cultivar and market"
+      ],
+      [
+        "تحليل التربة ومراجعة احتياجات التغذية",
+        "Soil test and review nutrition needs"
+      ],
+      [
+        "متابعة البرد والرياح وحماية الشتلات",
+        "Monitor cold and wind; protect young trees"
+      ]
     ],
     "mango": [
-      ["متابعة السكون وصحة الأفرع","Monitor dormancy and branch health"],
-      ["متابعة بداية التزهير وفحص الآفات","Monitor bloom onset and scout for pests"],
-      ["حماية الملقحات ومتابعة التزهير والعقد","Protect pollinators and monitor bloom and fruit set"],
-      ["متابعة العقد وإزالة الثمار المتضررة","Monitor fruit set and remove damaged fruit"],
-      ["ضبط الري ومتابعة نمو الثمار","Adjust irrigation and monitor fruit growth"],
-      ["متابعة النضج والجمع حسب الصنف","Monitor ripening and harvest by cultivar"],
-      ["استكمال الجمع وتسجيل المحصول","Finish harvest and record yield"],
-      ["تقليم صحي خفيف بعد الجمع عند الحاجة","Light sanitation pruning after harvest if needed"],
-      ["متابعة النموات الجديدة دون تسميد عشوائي","Monitor new flush; avoid unplanned fertilizer"],
-      ["فحص التزهير المبكر والآفات أسبوعياً","Scout weekly for early bloom and pests"],
-      ["متابعة انتظام الري وصحة الأوراق","Maintain even irrigation and check leaf health"],
-      ["حماية الأشجار الصغيرة من البرد","Protect young trees from cold"]
+      [
+        "متابعة السكون وصحة الأفرع",
+        "Monitor dormancy and branch health"
+      ],
+      [
+        "متابعة بداية التزهير وفحص الآفات",
+        "Monitor bloom onset and scout for pests"
+      ],
+      [
+        "حماية الملقحات ومتابعة التزهير والعقد",
+        "Protect pollinators and monitor bloom and fruit set"
+      ],
+      [
+        "متابعة العقد وإزالة الثمار المتضررة",
+        "Monitor fruit set and remove damaged fruit"
+      ],
+      [
+        "ضبط الري ومتابعة نمو الثمار",
+        "Adjust irrigation and monitor fruit growth"
+      ],
+      [
+        "متابعة النضج والجمع حسب الصنف",
+        "Monitor ripening and harvest by cultivar"
+      ],
+      [
+        "استكمال الجمع وتسجيل المحصول",
+        "Finish harvest and record yield"
+      ],
+      [
+        "تقليم صحي خفيف بعد الجمع عند الحاجة",
+        "Light sanitation pruning after harvest if needed"
+      ],
+      [
+        "متابعة النموات الجديدة دون تسميد عشوائي",
+        "Monitor new flush; avoid unplanned fertilizer"
+      ],
+      [
+        "فحص التزهير المبكر والآفات أسبوعياً",
+        "Scout weekly for early bloom and pests"
+      ],
+      [
+        "متابعة انتظام الري وصحة الأوراق",
+        "Maintain even irrigation and check leaf health"
+      ],
+      [
+        "حماية الأشجار الصغيرة من البرد",
+        "Protect young trees from cold"
+      ]
     ],
     "guava": [
-      ["تنظيف حول الشجرة وفحص الأفرع","Clean around the tree and inspect branches"],
-      ["تقليم خفيف للأفرع الجافة والمتزاحمة","Lightly prune dead and crowded branches"],
-      ["متابعة النموات والتزهير","Monitor new growth and flowering"],
-      ["متابعة العقد والثمار الصغيرة","Monitor fruit set and young fruit"],
-      ["ضبط الري وفحص ذبابة الفاكهة","Adjust irrigation and scout for fruit fly"],
-      ["جمع الثمار الناضجة على دفعات","Harvest mature fruit in batches"],
-      ["تسجيل المحصول وإزالة الثمار المصابة","Record yield and remove infested fruit"],
-      ["متابعة نموات ما بعد الجمع","Monitor post-harvest growth"],
-      ["فحص الآفات وتقليم صحي عند الحاجة","Scout for pests and prune for sanitation if needed"],
-      ["متابعة العقد والثمار حسب الصنف","Monitor fruit set and growth by cultivar"],
-      ["تحليل التربة قبل برنامج التغذية","Soil test before selecting nutrition"],
-      ["حماية الأشجار الصغيرة من البرد والرياح","Protect young trees from cold and wind"]
+      [
+        "تنظيف حول الشجرة وفحص الأفرع",
+        "Clean around the tree and inspect branches"
+      ],
+      [
+        "تقليم خفيف للأفرع الجافة والمتزاحمة",
+        "Lightly prune dead and crowded branches"
+      ],
+      [
+        "متابعة النموات والتزهير",
+        "Monitor new growth and flowering"
+      ],
+      [
+        "متابعة العقد والثمار الصغيرة",
+        "Monitor fruit set and young fruit"
+      ],
+      [
+        "ضبط الري وفحص ذبابة الفاكهة",
+        "Adjust irrigation and scout for fruit fly"
+      ],
+      [
+        "جمع الثمار الناضجة على دفعات",
+        "Harvest mature fruit in batches"
+      ],
+      [
+        "تسجيل المحصول وإزالة الثمار المصابة",
+        "Record yield and remove infested fruit"
+      ],
+      [
+        "متابعة نموات ما بعد الجمع",
+        "Monitor post-harvest growth"
+      ],
+      [
+        "فحص الآفات وتقليم صحي عند الحاجة",
+        "Scout for pests and prune for sanitation if needed"
+      ],
+      [
+        "متابعة العقد والثمار حسب الصنف",
+        "Monitor fruit set and growth by cultivar"
+      ],
+      [
+        "تحليل التربة قبل برنامج التغذية",
+        "Soil test before selecting nutrition"
+      ],
+      [
+        "حماية الأشجار الصغيرة من البرد والرياح",
+        "Protect young trees from cold and wind"
+      ]
     ],
     "pomegranate": [
-      ["تقليم الأفرع الجافة ومتابعة السكون","Prune dead wood and monitor dormancy"],
-      ["تجهيز الشجرة ومتابعة البراعم","Prepare the tree and monitor buds"],
-      ["متابعة التزهير وحماية الملقحات","Monitor bloom and protect pollinators"],
-      ["متابعة العقد وتوازن الري","Monitor fruit set and maintain even irrigation"],
-      ["فحص تشقق الثمار والإجهاد المائي","Check fruit cracking and water stress"],
-      ["متابعة نمو الثمار والآفات","Monitor fruit growth and pests"],
-      ["فحص النضج وتجهيز الجمع","Check maturity and prepare to harvest"],
-      ["جمع الثمار الناضجة حسب الصنف","Harvest mature fruit by cultivar"],
-      ["استكمال الجمع وإزالة الثمار المتضررة","Finish harvest and remove damaged fruit"],
-      ["تنظيف البستان وتسجيل المحصول","Orchard sanitation and yield records"],
-      ["تحليل التربة ومراجعة التغذية","Soil test and review nutrition"],
-      ["متابعة السكون وحماية الشتلات من البرد","Monitor dormancy and protect young trees from cold"]
+      [
+        "تقليم الأفرع الجافة ومتابعة السكون",
+        "Prune dead wood and monitor dormancy"
+      ],
+      [
+        "تجهيز الشجرة ومتابعة البراعم",
+        "Prepare the tree and monitor buds"
+      ],
+      [
+        "متابعة التزهير وحماية الملقحات",
+        "Monitor bloom and protect pollinators"
+      ],
+      [
+        "متابعة العقد وتوازن الري",
+        "Monitor fruit set and maintain even irrigation"
+      ],
+      [
+        "فحص تشقق الثمار والإجهاد المائي",
+        "Check fruit cracking and water stress"
+      ],
+      [
+        "متابعة نمو الثمار والآفات",
+        "Monitor fruit growth and pests"
+      ],
+      [
+        "فحص النضج وتجهيز الجمع",
+        "Check maturity and prepare to harvest"
+      ],
+      [
+        "جمع الثمار الناضجة حسب الصنف",
+        "Harvest mature fruit by cultivar"
+      ],
+      [
+        "استكمال الجمع وإزالة الثمار المتضررة",
+        "Finish harvest and remove damaged fruit"
+      ],
+      [
+        "تنظيف البستان وتسجيل المحصول",
+        "Orchard sanitation and yield records"
+      ],
+      [
+        "تحليل التربة ومراجعة التغذية",
+        "Soil test and review nutrition"
+      ],
+      [
+        "متابعة السكون وحماية الشتلات من البرد",
+        "Monitor dormancy and protect young trees from cold"
+      ]
     ],
     "fig": [
-      ["متابعة السكون والأفرع","Monitor dormancy and branches"],
-      ["تقليم صحي خفيف للأفرع الجافة","Light sanitation pruning of dead wood"],
-      ["متابعة البراعم والنمو الجديد","Monitor buds and new growth"],
-      ["فحص العقد المبكر حسب الصنف","Check early fruit set by cultivar"],
-      ["ضبط الري وفحص الآفات","Adjust irrigation and scout for pests"],
-      ["متابعة الثمار وجمع الناضج","Monitor fruit and harvest ripe figs"],
-      ["الجمع على دفعات وتسجيل المحصول","Harvest in batches and record yield"],
-      ["متابعة الثمار المتأخرة والنظافة","Monitor late fruit and orchard hygiene"],
-      ["جمع الثمار وإزالة التالف","Harvest fruit and remove damaged ones"],
-      ["تقليم خفيف عند الحاجة وتنظيف البستان","Light pruning if needed and orchard cleanup"],
-      ["تحليل التربة قبل التغذية","Soil test before nutrition"],
-      ["متابعة السكون وحماية الشتلات من البرد","Monitor dormancy and protect young trees from cold"]
+      [
+        "متابعة السكون والأفرع",
+        "Monitor dormancy and branches"
+      ],
+      [
+        "تقليم صحي خفيف للأفرع الجافة",
+        "Light sanitation pruning of dead wood"
+      ],
+      [
+        "متابعة البراعم والنمو الجديد",
+        "Monitor buds and new growth"
+      ],
+      [
+        "فحص العقد المبكر حسب الصنف",
+        "Check early fruit set by cultivar"
+      ],
+      [
+        "ضبط الري وفحص الآفات",
+        "Adjust irrigation and scout for pests"
+      ],
+      [
+        "متابعة الثمار وجمع الناضج",
+        "Monitor fruit and harvest ripe figs"
+      ],
+      [
+        "الجمع على دفعات وتسجيل المحصول",
+        "Harvest in batches and record yield"
+      ],
+      [
+        "متابعة الثمار المتأخرة والنظافة",
+        "Monitor late fruit and orchard hygiene"
+      ],
+      [
+        "جمع الثمار وإزالة التالف",
+        "Harvest fruit and remove damaged ones"
+      ],
+      [
+        "تقليم خفيف عند الحاجة وتنظيف البستان",
+        "Light pruning if needed and orchard cleanup"
+      ],
+      [
+        "تحليل التربة قبل التغذية",
+        "Soil test before nutrition"
+      ],
+      [
+        "متابعة السكون وحماية الشتلات من البرد",
+        "Monitor dormancy and protect young trees from cold"
+      ]
     ],
     "olive": [
-      ["متابعة السكون وصحة الأفرع","Monitor dormancy and branch health"],
-      ["تقليم خفيف بعد الحصاد حسب نظام التربية","Light post-harvest pruning by training system"],
-      ["متابعة النمو والتزهير","Monitor new growth and bloom"],
-      ["حماية الملقحات ومتابعة العقد","Protect pollinators and monitor fruit set"],
-      ["متابعة العقد وفحص الآفات","Monitor fruit set and scout for pests"],
-      ["ضبط الري ومتابعة نمو الثمار","Adjust irrigation and monitor fruit growth"],
-      ["فحص الإجهاد الحراري ورطوبة التربة","Check heat stress and soil moisture"],
-      ["متابعة نمو الثمار وسلامة الأفرع","Monitor fruit growth and branch health"],
-      ["تجهيز الجمع ومراقبة النضج","Prepare harvest and check maturity"],
-      ["جمع الثمار حسب الغرض والصنف","Harvest by intended use and cultivar"],
-      ["استكمال الجمع وتسجيل المحصول","Finish harvest and record yield"],
-      ["تنظيف البستان ومراجعة احتياجات الموسم","Orchard cleanup and review next season"]
+      [
+        "متابعة السكون وصحة الأفرع",
+        "Monitor dormancy and branch health"
+      ],
+      [
+        "تقليم خفيف بعد الحصاد حسب نظام التربية",
+        "Light post-harvest pruning by training system"
+      ],
+      [
+        "متابعة النمو والتزهير",
+        "Monitor new growth and bloom"
+      ],
+      [
+        "حماية الملقحات ومتابعة العقد",
+        "Protect pollinators and monitor fruit set"
+      ],
+      [
+        "متابعة العقد وفحص الآفات",
+        "Monitor fruit set and scout for pests"
+      ],
+      [
+        "ضبط الري ومتابعة نمو الثمار",
+        "Adjust irrigation and monitor fruit growth"
+      ],
+      [
+        "فحص الإجهاد الحراري ورطوبة التربة",
+        "Check heat stress and soil moisture"
+      ],
+      [
+        "متابعة نمو الثمار وسلامة الأفرع",
+        "Monitor fruit growth and branch health"
+      ],
+      [
+        "تجهيز الجمع ومراقبة النضج",
+        "Prepare harvest and check maturity"
+      ],
+      [
+        "جمع الثمار حسب الغرض والصنف",
+        "Harvest by intended use and cultivar"
+      ],
+      [
+        "استكمال الجمع وتسجيل المحصول",
+        "Finish harvest and record yield"
+      ],
+      [
+        "تنظيف البستان ومراجعة احتياجات الموسم",
+        "Orchard cleanup and review next season"
+      ]
     ],
     "grape": [
-      ["سكون الكرمة وفحص الدعامات","Vine dormancy and trellis inspection"],
-      ["تقليم شتوي حسب الصنف ونظام التربية","Winter pruning by cultivar and training system"],
-      ["متابعة انتفاخ البراعم","Monitor bud break"],
-      ["ربط النموات ومراقبة التزهير","Tie shoots and monitor bloom"],
-      ["متابعة العقد والتهوية بين العناقيد","Monitor fruit set and cluster airflow"],
-      ["ضبط الري ومتابعة نمو الحبات","Adjust irrigation and monitor berry growth"],
-      ["فحص النضج والجمع حسب الصنف","Check maturity and harvest by cultivar"],
-      ["استكمال الجمع وتسجيل المحصول","Finish harvest and record yield"],
-      ["متابعة نمو ما بعد الجمع","Monitor post-harvest growth"],
-      ["فحص الدعامات وتنظيف الكرم","Inspect trellis and clean the vineyard"],
-      ["تحليل التربة ومراجعة التغذية","Soil test and review nutrition"],
-      ["متابعة السكون والاستعداد للتقليم","Monitor dormancy and prepare for pruning"]
+      [
+        "سكون الكرمة وفحص الدعامات",
+        "Vine dormancy and trellis inspection"
+      ],
+      [
+        "تقليم شتوي حسب الصنف ونظام التربية",
+        "Winter pruning by cultivar and training system"
+      ],
+      [
+        "متابعة انتفاخ البراعم",
+        "Monitor bud break"
+      ],
+      [
+        "ربط النموات ومراقبة التزهير",
+        "Tie shoots and monitor bloom"
+      ],
+      [
+        "متابعة العقد والتهوية بين العناقيد",
+        "Monitor fruit set and cluster airflow"
+      ],
+      [
+        "ضبط الري ومتابعة نمو الحبات",
+        "Adjust irrigation and monitor berry growth"
+      ],
+      [
+        "فحص النضج والجمع حسب الصنف",
+        "Check maturity and harvest by cultivar"
+      ],
+      [
+        "استكمال الجمع وتسجيل المحصول",
+        "Finish harvest and record yield"
+      ],
+      [
+        "متابعة نمو ما بعد الجمع",
+        "Monitor post-harvest growth"
+      ],
+      [
+        "فحص الدعامات وتنظيف الكرم",
+        "Inspect trellis and clean the vineyard"
+      ],
+      [
+        "تحليل التربة ومراجعة التغذية",
+        "Soil test and review nutrition"
+      ],
+      [
+        "متابعة السكون والاستعداد للتقليم",
+        "Monitor dormancy and prepare for pruning"
+      ]
     ],
     "palm": [
-      ["فحص النخيل والسعف وإزالة الجاف بأمان","Inspect palms and safely remove dry fronds"],
-      ["متابعة التلقيح حسب الصنف والمنطقة","Monitor pollination timing by cultivar and region"],
-      ["متابعة العقد وخف العذوق وفق الإرشاد","Monitor fruit set and thin bunches by extension advice"],
-      ["ربط العذوق ومتابعة الري","Support bunches and monitor irrigation"],
-      ["متابعة نمو الثمار والآفات","Monitor fruit growth and pests"],
-      ["متابعة النضج والحماية من الطيور","Monitor ripening and protect from birds"],
-      ["جمع الأصناف المبكرة وتسجيل المحصول","Harvest early cultivars and record yield"],
-      ["متابعة الرطب والثمار المتأخرة","Monitor rutab and late fruit"],
-      ["استكمال الجمع وتنظيف حول النخلة","Finish harvest and clean around the palm"],
-      ["فحص السعف والعذوق بعد الجمع","Inspect fronds and bunches after harvest"],
-      ["مراجعة الري والتغذية حسب تحليل التربة","Review irrigation and nutrition by soil test"],
-      ["حماية الفسائل والشتلات من البرد","Protect offshoots and young palms from cold"]
+      [
+        "فحص النخيل والسعف وإزالة الجاف بأمان",
+        "Inspect palms and safely remove dry fronds"
+      ],
+      [
+        "متابعة التلقيح حسب الصنف والمنطقة",
+        "Monitor pollination timing by cultivar and region"
+      ],
+      [
+        "متابعة العقد وخف العذوق وفق الإرشاد",
+        "Monitor fruit set and thin bunches by extension advice"
+      ],
+      [
+        "ربط العذوق ومتابعة الري",
+        "Support bunches and monitor irrigation"
+      ],
+      [
+        "متابعة نمو الثمار والآفات",
+        "Monitor fruit growth and pests"
+      ],
+      [
+        "متابعة النضج والحماية من الطيور",
+        "Monitor ripening and protect from birds"
+      ],
+      [
+        "جمع الأصناف المبكرة وتسجيل المحصول",
+        "Harvest early cultivars and record yield"
+      ],
+      [
+        "متابعة الرطب والثمار المتأخرة",
+        "Monitor rutab and late fruit"
+      ],
+      [
+        "استكمال الجمع وتنظيف حول النخلة",
+        "Finish harvest and clean around the palm"
+      ],
+      [
+        "فحص السعف والعذوق بعد الجمع",
+        "Inspect fronds and bunches after harvest"
+      ],
+      [
+        "مراجعة الري والتغذية حسب تحليل التربة",
+        "Review irrigation and nutrition by soil test"
+      ],
+      [
+        "حماية الفسائل والشتلات من البرد",
+        "Protect offshoots and young palms from cold"
+      ]
     ],
     "banana": [
-      ["متابعة الخلفات وإزالة الضعيف","Monitor suckers and remove weak ones"],
-      ["تنظيف الأوراق الجافة ومتابعة الصرف","Remove dry leaves and check drainage"],
-      ["متابعة ظهور النورة وربط النبات عند الحاجة","Monitor inflorescence and support plants if needed"],
-      ["حماية العذق ومتابعة الري","Protect the bunch and monitor irrigation"],
-      ["إزالة الأوراق الملامسة للتربة ومراقبة الآفات","Remove soil-contacting leaves and scout for pests"],
-      ["متابعة امتلاء الثمار وتوازن الري","Monitor fruit filling and maintain even irrigation"],
-      ["فحص العذوق ودعم النبات ضد الرياح","Inspect bunches and support plants against wind"],
-      ["جمع العذوق الناضجة حسب الدورة","Harvest mature bunches by crop cycle"],
-      ["إزالة النبات الذي انتهى إنتاجه وتربية خلفة","Remove spent pseudostem and retain a successor sucker"],
-      ["متابعة الخلفة والإجهاد الحراري","Monitor successor sucker and heat stress"],
-      ["ضبط الري وتغذية مبنية على تحليل","Adjust irrigation and use soil-test-based nutrition"],
-      ["حماية النباتات الصغيرة من البرودة","Protect young plants from cold"]
+      [
+        "متابعة الخلفات وإزالة الضعيف",
+        "Monitor suckers and remove weak ones"
+      ],
+      [
+        "تنظيف الأوراق الجافة ومتابعة الصرف",
+        "Remove dry leaves and check drainage"
+      ],
+      [
+        "متابعة ظهور النورة وربط النبات عند الحاجة",
+        "Monitor inflorescence and support plants if needed"
+      ],
+      [
+        "حماية العذق ومتابعة الري",
+        "Protect the bunch and monitor irrigation"
+      ],
+      [
+        "إزالة الأوراق الملامسة للتربة ومراقبة الآفات",
+        "Remove soil-contacting leaves and scout for pests"
+      ],
+      [
+        "متابعة امتلاء الثمار وتوازن الري",
+        "Monitor fruit filling and maintain even irrigation"
+      ],
+      [
+        "فحص العذوق ودعم النبات ضد الرياح",
+        "Inspect bunches and support plants against wind"
+      ],
+      [
+        "جمع العذوق الناضجة حسب الدورة",
+        "Harvest mature bunches by crop cycle"
+      ],
+      [
+        "إزالة النبات الذي انتهى إنتاجه وتربية خلفة",
+        "Remove spent pseudostem and retain a successor sucker"
+      ],
+      [
+        "متابعة الخلفة والإجهاد الحراري",
+        "Monitor successor sucker and heat stress"
+      ],
+      [
+        "ضبط الري وتغذية مبنية على تحليل",
+        "Adjust irrigation and use soil-test-based nutrition"
+      ],
+      [
+        "حماية النباتات الصغيرة من البرودة",
+        "Protect young plants from cold"
+      ]
     ]
   },
   "plantingSteps": {
     "orchard": [
-      ["اختيار صنف وشتلة سليمة موثقة من مشتل موثوق","Choose a suitable cultivar and healthy certified nursery plant"],
-      ["تحليل التربة والمياه وتحسين الصرف قبل الحفر","Test soil and water and improve drainage before digging"],
-      ["تحديد المسافة حسب الصنف والأصل ونظام الخدمة من مصدر إرشادي محلي","Set spacing by cultivar, rootstock, and orchard system using local extension guidance"],
-      ["حفر وتجهيز الجورة دون وضع سماد مركز ملاصق للجذور","Prepare the planting hole without placing concentrated fertilizer against roots"],
-      ["غرس الشتلة على عمق المشتل وتثبيت التربة برفق","Plant at nursery depth and gently firm the soil"],
-      ["ريّة تأسيس ومتابعة الرطوبة دون تغريق الأرض الطينية","Water in and monitor moisture without waterlogging clay soil"],
-      ["تثبيت الشتلة عند الحاجة وحماية الساق من الشمس والرياح","Stake if needed and protect the stem from sun and wind"],
-      ["متابعة أسبوعية للإنبات والآفات مع تسجيل أي تدخل","Scout weekly for establishment and pests; record interventions"]
+      [
+        "اختيار صنف وشتلة سليمة موثقة من مشتل موثوق",
+        "Choose a suitable cultivar and healthy certified nursery plant"
+      ],
+      [
+        "تحليل التربة والمياه وتحسين الصرف قبل الحفر",
+        "Test soil and water and improve drainage before digging"
+      ],
+      [
+        "تحديد المسافة حسب الصنف والأصل ونظام الخدمة من مصدر إرشادي محلي",
+        "Set spacing by cultivar, rootstock, and orchard system using local extension guidance"
+      ],
+      [
+        "حفر وتجهيز الجورة دون وضع سماد مركز ملاصق للجذور",
+        "Prepare the planting hole without placing concentrated fertilizer against roots"
+      ],
+      [
+        "غرس الشتلة على عمق المشتل وتثبيت التربة برفق",
+        "Plant at nursery depth and gently firm the soil"
+      ],
+      [
+        "ريّة تأسيس ومتابعة الرطوبة دون تغريق الأرض الطينية",
+        "Water in and monitor moisture without waterlogging clay soil"
+      ],
+      [
+        "تثبيت الشتلة عند الحاجة وحماية الساق من الشمس والرياح",
+        "Stake if needed and protect the stem from sun and wind"
+      ],
+      [
+        "متابعة أسبوعية للإنبات والآفات مع تسجيل أي تدخل",
+        "Scout weekly for establishment and pests; record interventions"
+      ]
     ],
     "vine": [
-      ["اختيار صنف مناسب للسوق ونظام التربية","Choose a cultivar and training system suitable for the market"],
-      ["تحليل التربة والمياه وتجهيز صرف جيد","Test soil and water and provide good drainage"],
-      ["تركيب الدعامات وتحديد المسافات حسب الصنف والنظام","Install trellis and set spacing by cultivar and system"],
-      ["غرس شتلة موثوقة على عمقها السابق","Plant a trusted vine at its previous depth"],
-      ["ريّة تأسيس وتثبيت الشتلة برفق","Water in and gently secure the vine"],
-      ["توجيه الساق على الدعامة دون شد أو جرح","Train the stem onto the support without injury"],
-      ["متابعة النمو والتقليم التكويني حسب الإرشاد","Monitor growth and form-prune using local guidance"],
-      ["تسجيل الري والتغذية والآفات دون رش وقائي عشوائي","Record irrigation, nutrition, and pests; avoid unneeded sprays"]
+      [
+        "اختيار صنف مناسب للسوق ونظام التربية",
+        "Choose a cultivar and training system suitable for the market"
+      ],
+      [
+        "تحليل التربة والمياه وتجهيز صرف جيد",
+        "Test soil and water and provide good drainage"
+      ],
+      [
+        "تركيب الدعامات وتحديد المسافات حسب الصنف والنظام",
+        "Install trellis and set spacing by cultivar and system"
+      ],
+      [
+        "غرس شتلة موثوقة على عمقها السابق",
+        "Plant a trusted vine at its previous depth"
+      ],
+      [
+        "ريّة تأسيس وتثبيت الشتلة برفق",
+        "Water in and gently secure the vine"
+      ],
+      [
+        "توجيه الساق على الدعامة دون شد أو جرح",
+        "Train the stem onto the support without injury"
+      ],
+      [
+        "متابعة النمو والتقليم التكويني حسب الإرشاد",
+        "Monitor growth and form-prune using local guidance"
+      ],
+      [
+        "تسجيل الري والتغذية والآفات دون رش وقائي عشوائي",
+        "Record irrigation, nutrition, and pests; avoid unneeded sprays"
+      ]
     ],
     "banana": [
-      ["اختيار فسائل أو شتلات سليمة وخالية من أعراض المرض","Choose healthy, symptom-free suckers or plants"],
-      ["تحليل التربة والمياه وتحسين الصرف في الأرض الطينية","Test soil and water and improve drainage in clay soil"],
-      ["تحديد المسافة بحسب الصنف وكثافة الزراعة المعتمدة","Set spacing by cultivar and the locally recommended density"],
-      ["تجهيز الجورة وخلط التربة دون ملامسة الجذور لسماد مركز","Prepare the hole and avoid direct root contact with concentrated fertilizer"],
-      ["الغرس على العمق المناسب وريّة تأسيس","Plant at suitable depth and water in"],
-      ["تثبيت النبات وحمايته من الرياح والحرارة","Support the plant and protect it from wind and heat"],
-      ["متابعة الرطوبة والصرف والخلفات أسبوعياً","Monitor moisture, drainage, and suckers weekly"],
-      ["تسجيل النمو وأي أعراض أو تدخلات","Record growth, symptoms, and interventions"]
+      [
+        "اختيار فسائل أو شتلات سليمة وخالية من أعراض المرض",
+        "Choose healthy, symptom-free suckers or plants"
+      ],
+      [
+        "تحليل التربة والمياه وتحسين الصرف في الأرض الطينية",
+        "Test soil and water and improve drainage in clay soil"
+      ],
+      [
+        "تحديد المسافة بحسب الصنف وكثافة الزراعة المعتمدة",
+        "Set spacing by cultivar and the locally recommended density"
+      ],
+      [
+        "تجهيز الجورة وخلط التربة دون ملامسة الجذور لسماد مركز",
+        "Prepare the hole and avoid direct root contact with concentrated fertilizer"
+      ],
+      [
+        "الغرس على العمق المناسب وريّة تأسيس",
+        "Plant at suitable depth and water in"
+      ],
+      [
+        "تثبيت النبات وحمايته من الرياح والحرارة",
+        "Support the plant and protect it from wind and heat"
+      ],
+      [
+        "متابعة الرطوبة والصرف والخلفات أسبوعياً",
+        "Monitor moisture, drainage, and suckers weekly"
+      ],
+      [
+        "تسجيل النمو وأي أعراض أو تدخلات",
+        "Record growth, symptoms, and interventions"
+      ]
     ],
     "palm": [
-      ["اختيار فسيلة سليمة من مصدر موثوق","Choose a healthy offshoot from a trusted source"],
-      ["فحص الملوحة والصرف ومصدر مياه الري","Check salinity, drainage, and irrigation-water source"],
-      ["تحديد المسافة حسب الصنف ونظام الخدمة المحلي","Set spacing by cultivar and local orchard system"],
-      ["غرس الفسيلة مع تثبيت القلب وعدم دفنه","Plant securely without burying the crown"],
-      ["ريّة تأسيس ومراقبة ثبات الفسيلة","Water in and monitor offshoot stability"],
-      ["حماية القلب من البلل الراكد والضرر الميكانيكي","Protect the crown from standing water and mechanical injury"],
-      ["متابعة النمو والسعف والآفات أسبوعياً","Scout growth, fronds, and pests weekly"],
-      ["توثيق الخدمة وطلب الإرشاد عند ظهور عرض","Log care and seek extension advice if symptoms appear"]
+      [
+        "اختيار فسيلة سليمة من مصدر موثوق",
+        "Choose a healthy offshoot from a trusted source"
+      ],
+      [
+        "فحص الملوحة والصرف ومصدر مياه الري",
+        "Check salinity, drainage, and irrigation-water source"
+      ],
+      [
+        "تحديد المسافة حسب الصنف ونظام الخدمة المحلي",
+        "Set spacing by cultivar and local orchard system"
+      ],
+      [
+        "غرس الفسيلة مع تثبيت القلب وعدم دفنه",
+        "Plant securely without burying the crown"
+      ],
+      [
+        "ريّة تأسيس ومراقبة ثبات الفسيلة",
+        "Water in and monitor offshoot stability"
+      ],
+      [
+        "حماية القلب من البلل الراكد والضرر الميكانيكي",
+        "Protect the crown from standing water and mechanical injury"
+      ],
+      [
+        "متابعة النمو والسعف والآفات أسبوعياً",
+        "Scout growth, fronds, and pests weekly"
+      ],
+      [
+        "توثيق الخدمة وطلب الإرشاد عند ظهور عرض",
+        "Log care and seek extension advice if symptoms appear"
+      ]
     ]
   },
   "seasonalSpacing": {
-    "wheat":{"ar":"بين السطور 12–13 سم عند الزراعة بالتسطير؛ عمق البذرة 3–5 سم","en":"12–13 cm between drill rows; seed depth 3–5 cm","sourceTitle":"نشرة زراعة القمح — بوابة الإرشاد الزراعي المصرية","sourceUrl":"http://www.vercon.sci.eg/extpub/Book.asp?TitleV=108320071","caveatAr":"للتسطير؛ طرق البذر الأخرى لها إعداد مختلف."},
-    "fava":{"ar":"نحو 25 سم بين الجور على الريشتين","en":"About 25 cm between hills on both sides of the ridge","sourceTitle":"نشرة إرشادية: خدمة وزراعة الفول البلدي","sourceUrl":"https://www.misrelzraea.com/wp-content/uploads/2024/03/الفول-البلدي-نهائي_compressed.pdf","caveatAr":"توصية إرشادية للطريقة المذكورة؛ راجع الصنف وطريقة الزراعة المحلية."},
-    "tomato_w":{"ar":"في الأرض القديمة: خطوط 1–1.25 م، وبين الشتلات 30–50 سم حسب قوة الهجين","en":"Old-land field: 1–1.25 m rows and 30–50 cm between plants by hybrid vigor","sourceTitle":"خطوات يجب اتباعها في زراعة الطماطم — الأرض","sourceUrl":"https://www.elaard.com/116074","caveatAr":"العروة ونظام الري وقوة الهجين تغير المسافات."},
-    "tomato_s":{"ar":"في الأرض القديمة: خطوط 1–1.25 م، وبين الشتلات 30–50 سم حسب قوة الهجين","en":"Old-land field: 1–1.25 m rows and 30–50 cm between plants by hybrid vigor","sourceTitle":"خطوات يجب اتباعها في زراعة الطماطم — الأرض","sourceUrl":"https://www.elaard.com/116074","caveatAr":"العروة ونظام الري وقوة الهجين تغير المسافات."},
-    "onion_w":{"ar":"10 سم بين الشتلات و25–30 سم بين الخطوط (مسافة إرشادية عامة)","en":"10 cm between plants and 25–30 cm between rows (general extension guide)","sourceTitle":"Vegetable Plant Spacing Guide","sourceUrl":"https://gardenerplanner.com/blog/vegetable-plant-spacing-guide.html","caveatAr":"تختلف البذور عن الشتل؛ راجع الصنف والإرشاد المحلي."},
-    "cucumber_s":{"ar":"45 سم بين النباتات و90 سم بين الخطوط (دليل زراعة صفوف عام)","en":"45 cm between plants and 90 cm between rows (general row-crop guide)","sourceTitle":"Vegetable Plant Spacing Guide","sourceUrl":"https://gardenerplanner.com/blog/vegetable-plant-spacing-guide.html","caveatAr":"ليس توصية موحدة لكل الأصناف أو نظم الري في مصر."},
-    "cucumber_gh":{"ar":"45 سم بين النباتات و90 سم بين الخطوط (دليل زراعة صفوف عام)","en":"45 cm between plants and 90 cm between rows (general row-crop guide)","sourceTitle":"Vegetable Plant Spacing Guide","sourceUrl":"https://gardenerplanner.com/blog/vegetable-plant-spacing-guide.html","caveatAr":"الصوب والتربية الرأسية تحتاجان ضبطاً حسب التصميم."},
-    "potato_w":{"ar":"في الأرض الطينية: خطوط بعرض 60 سم ومسافة 20–25 سم بين الدرنات (وقد تصل إلى 30 سم للصنف كبير النمو)","en":"Clay soil: 60 cm rows and 20–25 cm between seed tubers (up to 30 cm for vigorous cultivars)","sourceTitle":"الأراضي الطينية والرملية.. ما هي مسافات زراعة البطاطس؟ — أجري توداي","sourceUrl":"https://agritoday24.com/1373/%d8%a7%d9%84%d8%a3%d8%b1%d8%a7%d8%b6%d9%8a-%d8%a7%d9%84%d8%b7%d9%8a%d9%86%d9%8a%d8%a9-%d9%88%d8%a7%d9%84%d8%b1%d9%85%d9%84%d9%8a%d8%a9-%d9%85%d8%a7-%d9%87%d9%8a-%d9%85%d8%b3%d8%a7%d9%81%d8%a7%d8%aa/","caveatAr":"مصدر صحفي ثانوي؛ تختلف المسافة باختلاف الصنف والعروة ونظام الري. راجع التقاوي والإرشاد المحلي."},
-    "maize":{"ar":"70–80 سم بين الخطوط و20–25 سم بين الجور للزراعة اليدوية على خطوط","en":"70–80 cm between rows and 20–25 cm between hills for hand planting on ridges","sourceTitle":"نشرة الذرة الشامية — الإرشاد الزراعي المصري","sourceUrl":"https://misrelzraea.com/wp-content/uploads/2026/07/%D9%86%D8%B4%D8%B1%D8%A9-%D8%A7%D9%84%D8%B0%D8%B1%D8%A9-%D8%A7%D9%84%D8%B4%D8%A7%D9%85%D9%8A%D8%A9-_compressed.pdf","caveatAr":"النشرة تذكر اختلاف المسافة حسب طريقة الزراعة؛ التخطيط الآلي والمصاطب والري بالتنقيط لها كثافة مختلفة."}
+    "wheat": {
+      "ar": "بين السطور 12–13 سم عند الزراعة بالتسطير؛ عمق البذرة 3–5 سم",
+      "en": "12–13 cm between drill rows; seed depth 3–5 cm",
+      "sourceTitle": "نشرة زراعة القمح — بوابة الإرشاد الزراعي المصرية",
+      "sourceUrl": "http://www.vercon.sci.eg/extpub/Book.asp?TitleV=108320071",
+      "caveatAr": "للتسطير؛ طرق البذر الأخرى لها إعداد مختلف.",
+      "sourceName": "نشرة زراعة القمح — بوابة الإرشاد الزراعي المصرية",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    },
+    "fava": {
+      "ar": "نحو 25 سم بين الجور على الريشتين",
+      "en": "About 25 cm between hills on both sides of the ridge",
+      "sourceTitle": "نشرة إرشادية: خدمة وزراعة الفول البلدي",
+      "sourceUrl": "https://www.misrelzraea.com/wp-content/uploads/2024/03/الفول-البلدي-نهائي_compressed.pdf",
+      "caveatAr": "توصية إرشادية للطريقة المذكورة؛ راجع الصنف وطريقة الزراعة المحلية.",
+      "sourceName": "نشرة إرشادية: خدمة وزراعة الفول البلدي",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    },
+    "tomato_w": {
+      "ar": "في الأرض القديمة: خطوط 1–1.25 م، وبين الشتلات 30–50 سم حسب قوة الهجين",
+      "en": "Old-land field: 1–1.25 m rows and 30–50 cm between plants by hybrid vigor",
+      "sourceTitle": "خطوات يجب اتباعها في زراعة الطماطم — الأرض",
+      "sourceUrl": "https://www.elaard.com/116074",
+      "caveatAr": "العروة ونظام الري وقوة الهجين تغير المسافات.",
+      "sourceName": "خطوات يجب اتباعها في زراعة الطماطم — الأرض",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    },
+    "tomato_s": {
+      "ar": "في الأرض القديمة: خطوط 1–1.25 م، وبين الشتلات 30–50 سم حسب قوة الهجين",
+      "en": "Old-land field: 1–1.25 m rows and 30–50 cm between plants by hybrid vigor",
+      "sourceTitle": "خطوات يجب اتباعها في زراعة الطماطم — الأرض",
+      "sourceUrl": "https://www.elaard.com/116074",
+      "caveatAr": "العروة ونظام الري وقوة الهجين تغير المسافات.",
+      "sourceName": "خطوات يجب اتباعها في زراعة الطماطم — الأرض",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    },
+    "onion_w": {
+      "ar": "10 سم بين الشتلات و25–30 سم بين الخطوط (مسافة إرشادية عامة)",
+      "en": "10 cm between plants and 25–30 cm between rows (general extension guide)",
+      "sourceTitle": "Vegetable Plant Spacing Guide",
+      "sourceUrl": "https://gardenerplanner.com/blog/vegetable-plant-spacing-guide.html",
+      "caveatAr": "تختلف البذور عن الشتل؛ راجع الصنف والإرشاد المحلي.",
+      "sourceName": "Vegetable Plant Spacing Guide",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    },
+    "cucumber_s": {
+      "ar": "45 سم بين النباتات و90 سم بين الخطوط (دليل زراعة صفوف عام)",
+      "en": "45 cm between plants and 90 cm between rows (general row-crop guide)",
+      "sourceTitle": "Vegetable Plant Spacing Guide",
+      "sourceUrl": "https://gardenerplanner.com/blog/vegetable-plant-spacing-guide.html",
+      "caveatAr": "ليس توصية موحدة لكل الأصناف أو نظم الري في مصر.",
+      "sourceName": "Vegetable Plant Spacing Guide",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    },
+    "cucumber_gh": {
+      "ar": "45 سم بين النباتات و90 سم بين الخطوط (دليل زراعة صفوف عام)",
+      "en": "45 cm between plants and 90 cm between rows (general row-crop guide)",
+      "sourceTitle": "Vegetable Plant Spacing Guide",
+      "sourceUrl": "https://gardenerplanner.com/blog/vegetable-plant-spacing-guide.html",
+      "caveatAr": "الصوب والتربية الرأسية تحتاجان ضبطاً حسب التصميم.",
+      "sourceName": "Vegetable Plant Spacing Guide",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    },
+    "potato_w": {
+      "ar": "في الأرض الطينية: خطوط بعرض 60 سم ومسافة 20–25 سم بين الدرنات (وقد تصل إلى 30 سم للصنف كبير النمو)",
+      "en": "Clay soil: 60 cm rows and 20–25 cm between seed tubers (up to 30 cm for vigorous cultivars)",
+      "sourceTitle": "الأراضي الطينية والرملية.. ما هي مسافات زراعة البطاطس؟ — أجري توداي",
+      "sourceUrl": "https://agritoday24.com/1373/%d8%a7%d9%84%d8%a3%d8%b1%d8%a7%d8%b6%d9%8a-%d8%a7%d9%84%d8%b7%d9%8a%d9%86%d9%8a%d8%a9-%d9%88%d8%a7%d9%84%d8%b1%d9%85%d9%84%d9%8a%d8%a9-%d9%85%d8%a7-%d9%87%d9%8a-%d9%85%d8%b3%d8%a7%d9%81%d8%a7%d8%aa/",
+      "caveatAr": "مصدر صحفي ثانوي؛ تختلف المسافة باختلاف الصنف والعروة ونظام الري. راجع التقاوي والإرشاد المحلي.",
+      "sourceName": "الأراضي الطينية والرملية.. ما هي مسافات زراعة البطاطس؟ — أجري توداي",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    },
+    "maize": {
+      "ar": "70–80 سم بين الخطوط و20–25 سم بين الجور للزراعة اليدوية على خطوط",
+      "en": "70–80 cm between rows and 20–25 cm between hills for hand planting on ridges",
+      "sourceTitle": "نشرة الذرة الشامية — الإرشاد الزراعي المصري",
+      "sourceUrl": "https://misrelzraea.com/wp-content/uploads/2026/07/%D9%86%D8%B4%D8%B1%D8%A9-%D8%A7%D9%84%D8%B0%D8%B1%D8%A9-%D8%A7%D9%84%D8%B4%D8%A7%D9%85%D9%8A%D8%A9-_compressed.pdf",
+      "caveatAr": "النشرة تذكر اختلاف المسافة حسب طريقة الزراعة؛ التخطيط الآلي والمصاطب والري بالتنقيط لها كثافة مختلفة.",
+      "sourceName": "نشرة الذرة الشامية — الإرشاد الزراعي المصري",
+      "publicationDate": "",
+      "lastVerifiedDate": "",
+      "verificationStatus": "PENDING_REVIEW"
+    }
+  },
+  "annualTemplatesProvenance": {
+    "sourceName": "AgroPlan general care templates; source pending review",
+    "sourceUrl": "",
+    "publicationDate": "",
+    "lastVerifiedDate": "",
+    "verificationStatus": "PENDING_REVIEW"
+  },
+  "plantingStepsProvenance": {
+    "sourceName": "AgroPlan generic planting steps; source pending review",
+    "sourceUrl": "",
+    "publicationDate": "",
+    "lastVerifiedDate": "",
+    "verificationStatus": "PENDING_REVIEW"
   }
 }

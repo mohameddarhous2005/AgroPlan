@@ -8,7 +8,11 @@ Single module `app`, package `com.agroplan`.
 - `.../UiSettings.kt`: persisted performance, power-saver, and theme settings with a live Compose visual profile
 - `.../Spray.kt`: top farm card, spray card, tier/DIY boxes, risk animations
 - `.../Calc.kt`: pure dose math and Arabic digits
-- `.../FollowUp.kt`: WorkManager follow-up, 14-day plan review, and weather alerts
+- `.../FollowUp.kt`: WorkManager follow-up, power-aware plan review/weather polling, and official-feed refresh
+- `.../OfficialKnowledge.kt`: registered HTTPS sources, per-plot update review/rollback, learning, and planting-wizard persistence
+- `.../FarmNotifications.kt`: plot-scoped notification center and read state
+- `.../StructuredAiCards.kt`: bounded AI recommendation and non-chemical spray-advice cards
+- `.../PlantingWizardUi.kt` / `.../Phase5Dialogs.kt`: persistent planting workflow and source/learning/notification dialogs
 - `app/src/main/assets/plans.json`: crop plans
 - `app/src/main/assets/diseases_db.json`: offline disease starter library
 - `AiRouter.kt`: AI provider requests and fallback routing
@@ -52,6 +56,10 @@ Ids: orange, mandarin, mango, banana. Data is NOT agronomist-reviewed.
 - [ ] Treatment proposal comparison card with explicit user approval before replacing an existing treatment
 - [ ] Verified crop-specific planting spacing/depth guidance; current plans direct users to seed labels/local extension advice
 - [ ] Broader backup/restore and remaining follow-up actions
+- [x] Phase 5: source-attributed official update queue with explicit review, re-check-before-apply, guarded rollback, and notifications routed to the originating plot; AI scouting ideas are explicitly unverified and never saved as alerts
+- [x] Phase 5: per-plot learning from field/spray outcomes; unverified treatment details are excluded from AI context and legacy AI treatment proposals cannot be approved
+- [x] Phase 5: structured market and spray cards; AI output fields containing medicine, pesticide, dosage, or PHI language are withheld
+- [x] Phase 5: persisted six-step planting wizard with editable custom varieties and area allocations; spacing and seedling counts are not invented
 
 ## Rules
 AI requests try online providers first; when unavailable, search learned cases and then the bundled disease library. Never invent mixes, doses, prices or PHI. Output only changed files; update this file after each phase.
@@ -66,6 +74,16 @@ AI routing uses Gemini (`gemini-2.5-flash` / `gemini-2.5-flash-lite`) and OpenRo
 - Smart Camera previously lacked in-app CameraX capture, quality-aware extension selection, and complete durable image-path restoration. These are now provided with resolution fallback, user-visible capture hints/errors, EXIF-aware original-file crops, and LTR image coordinates. AI-suggested medicines/dosages remain gated from camera results.
 - Added focused unit tests for provider detection/health, coordinate rotation and non-mirroring, camera no-hazard/uncertainty safety, key sanitization, and unreviewed crop-plan data filtering.
 
+## Phase 5 audit and safety decisions
+- Phase 1–4 signing, private image storage, API-key sanitization, plot migration, and visual settings were retained. New learning, update, notification, and planting-wizard keys use the existing `PlotStore` plot-scoped preference mechanism; app-wide visual settings remain untouched.
+- The old scheduled AI plan-review and launch-time AI outbreak paths could create unverified alerts or treatment changes. Scheduled review now checks opt-in HTTPS JSON feeds from the built-in source allowlist (MOA, ARC, APC, EPPO, FAO); a feed URL is intentionally blank until configured. The on-demand AI feature remains as explicitly unverified scouting ideas only. Failed sources retain their check error and do not produce updates. ARC and APC endpoints could not be transport-verified during development, so they are not represented as content-verified sources.
+- Feed documents use an `updates` array. Each row must include an active plot crop `cropId`, `kind` (`treatment`, `withdrawal`, `outbreak`, or `guidance`), and at least one `sources` item with a registered `sourceId`/exact source name, official-host HTTPS `url`, `publicationDate`, and non-empty `summary`. Treatment rows additionally require `entryKey` (matching the plan entry's Arabic or English task), `currentValue`, and `proposedValue`. A reachable source URL is not proof that every recommendation is correct; the UI says so and requires farmer review. Treatment changes re-check the source and preserve before/after snapshots; rollback is refused if the plan changed after application.
+- Added per-plot learning and notification state. Spray-outcome treatment names enter future AI context only if the plan has official source reports; other learning is contextual observation, not a prescription. Legacy AI-generated treatment proposals are retained but no longer approved.
+- Existing unscoped AgroBrain lessons/advice migrate to the sole plot (or `legacy_farm`) when that association is unambiguous. Manual reports are bound to their plot and remain separate from official-source alerts; legacy AI alerts are not promoted.
+- Imported "official" alerts are demoted to manual/unverified reports; locally saved official alerts additionally require a registered source identity, official HTTPS host, and a verification timestamp.
+- Added a six-step per-plot planting wizard for area, soil, drainage, salinity, water source, date, varieties, and manual area allocations. Its arithmetic allocation is not a planting-density recommendation; verified spacing/depth remains unavailable until an eligible reviewed source is supplied.
+- Added focused tests for trusted HTTPS host checks, active-plot feed filtering, treatment provenance, recommendation/spray-card filtering, custom area allocations, plot-scoped Phase 5 preference keys, alert source/import gating, and safe legacy learning migration. The checkout has no Gradle wrapper or installed Gradle command; use the GitHub workflow's Gradle 8.7 test/build steps to validate.
+
 ## Resume here
-1. Run `gradle :app:compileDebugKotlin :app:testDebugUnitTest` with Gradle, JDK 17, and Android SDK installed; this checkout has no Gradle wrapper.
-2. Add the treatment comparison/approval flow and verified crop-specific spacing/treatment data only after suitable agronomic sources are available.
+1. Use the latest GitHub Actions run to confirm `:app:testDebugUnitTest` and `:app:assembleDebug`; local Gradle is unavailable in this checkout.
+2. Add verified crop-specific spacing/treatment data only after suitable agronomic sources are available.

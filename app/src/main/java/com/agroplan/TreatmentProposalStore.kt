@@ -3,7 +3,6 @@ package com.agroplan
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.UUID
 
 data class TreatmentProposal(
     val id: String,
@@ -40,47 +39,12 @@ object TreatmentProposalStore {
     fun pendingForCrop(context: Context, cropId: String): List<TreatmentProposal> =
         read(context).filter { it.cropId == cropId && it.status == "pending" }
 
-    fun parseAndSaveFromAi(context: Context, response: String): Int {
-        val existing = read(context).toMutableList()
-        val parsed = response.lines().mapNotNull { line ->
-            val fields = line.trim().split("||", limit = 7)
-            if (fields.size != 7 || !fields[0].equals("TREAT", ignoreCase = true)) return@mapNotNull null
-            val month = fields[2].trim().toIntOrNull()?.takeIf { it in 1..12 } ?: return@mapNotNull null
-            val proposal = TreatmentProposal(
-                id = UUID.randomUUID().toString(),
-                plotId = PlotStore.activePlotId(context).orEmpty(),
-                cropId = fields[1].trim(),
-                month = month,
-                entryKey = fields[3].trim(),
-                currentTreatment = fields[4].trim(),
-                proposedTreatment = fields[5].trim(),
-                reason = fields[6].trim(),
-                status = "pending",
-                createdAt = System.currentTimeMillis()
-            )
-            proposal.takeIf {
-                it.cropId.isNotBlank() && it.entryKey.isNotBlank() &&
-                    it.currentTreatment.isNotBlank() && it.proposedTreatment.isNotBlank() &&
-                    !it.currentTreatment.equals(it.proposedTreatment, ignoreCase = true)
-            }
-        }
-        var added = 0
-        parsed.forEach { proposal ->
-            val duplicate = existing.any {
-                it.cropId == proposal.cropId && it.month == proposal.month &&
-                    it.entryKey.equals(proposal.entryKey, ignoreCase = true) && it.status == "pending"
-            }
-            if (!duplicate) {
-                existing.add(proposal)
-                added++
-            }
-        }
-        if (added > 0) write(context, existing)
-        return added
-    }
+    @Deprecated("AI proposals without official source reports are not accepted.")
+    @Suppress("UNUSED_PARAMETER")
+    fun parseAndSaveFromAi(context: Context, response: String): Int = 0
 
     fun mark(context: Context, proposalId: String, status: String): Boolean {
-        require(status == "approved" || status == "kept")
+        require(status == "kept") { "Legacy proposals cannot be applied without an official source report." }
         val proposals = read(context)
         val index = proposals.indexOfFirst { it.id == proposalId && it.status == "pending" }
         if (index < 0) return false
